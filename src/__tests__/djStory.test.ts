@@ -56,8 +56,8 @@ test('isSameTake matches another ticker copy by take id, else by row id', () => 
 test('displayTimeOf prefers dj_display_time; formatET renders Eastern', () => {
   const r = row(1, { djDisplayTime: '2026-10-31T03:52:03.501Z' })
   assert.equal(displayTimeOf(r), '2026-10-31T03:52:03.501Z')
-  assert.equal(formatET('2026-10-31T03:52:03.501Z'), 'Oct 30, 11:52 PM ET') // EDT, UTC-4
-  assert.equal(formatET('2026-11-02T03:52:00Z'), 'Nov 1, 10:52 PM ET')      // EST after DST ends, UTC-5
+  assert.equal(formatET('2026-10-31T03:52:03.501Z'), 'Oct 30, 11:52 PM') // EDT, UTC-4
+  assert.equal(formatET('2026-11-02T03:52:00Z'), 'Nov 1, 10:52 PM')      // EST after DST ends, UTC-5
 })
 
 test('splitBody: plain text is one segment', () => {
@@ -83,4 +83,13 @@ test('splitBody: empty and multiple blocks', () => {
   assert.deepEqual(splitBody(''), [])
   const segs = splitBody('<pre class="dj-fixed">a</pre><pre class="dj-fixed">b</pre>')
   assert.deepEqual(segs.map(s => s.kind), ['pre', 'pre'])
+})
+
+// The detail view chains every take of a story, oldest first.
+test('detail chain keeps two takes sharing an accession number, ascending by seq', () => {
+  const rows = [
+    row(2, { djAccessionNumber: 'A', djSeq: 13121, djTakeId: '20261106:DN:13121' }),
+    row(1, { djAccessionNumber: 'A', djSeq: 13120, djTakeId: '20261106:DN:13120' }),
+  ]
+  assert.deepEqual(orderChain(rows).map(r => r.id), [1, 2])
 })

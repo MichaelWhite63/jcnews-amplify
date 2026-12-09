@@ -27,7 +27,7 @@ const takeOrder = (a: Take, b: Take) => {
 export const displayTimeOf = (a: { publishedDate: string } & DjFields): string =>
   a.djDisplayTime || a.publishedDate
 
-/** "Oct 30, 11:52 PM ET" */
+/** "Oct 30, 11:52 PM" (Eastern; no zone suffix) */
 export const formatET = (iso: string): string => {
   const d = new Date(iso)
   if (isNaN(d.getTime())) return ''
@@ -38,7 +38,7 @@ export const formatET = (iso: string): string => {
     hour: '2-digit',
     minute: '2-digit',
   })
-  return `${text} ET`
+  return text
 }
 
 /** Dow Jones product of a take ("20261030:DN:12349" -> "DN"). Accession numbers repeat across products. */

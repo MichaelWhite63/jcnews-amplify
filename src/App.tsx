@@ -13,6 +13,10 @@ import { useAccess } from './access/AccessProvider'
 import StoryDetail, { DjMarkers } from './StoryDetail'
 import { type NewsArticle, collapseToLatestTake, displayTimeOf, formatET, pickDj } from './djStory'
 import { isNewArticle, NEW_ARTICLE_TICK_MS } from './newArticle'
+import { groupStories } from './watchlistGroups'
+import { levelOf, passesLevel, type LevelFilter } from './watchlistViz'
+import WatchlistTimeline, { Segmented } from './WatchlistTimeline'
+import WatchlistHeatmap from './WatchlistHeatmap'
 import './App.css'
 import './access/access.css'
 
@@ -114,7 +118,7 @@ function App() {
   const [showIndustryDropdown, setShowIndustryDropdown] = useState(false)
   const [selectedArticle, setSelectedArticle] = useState<NewsArticle | null>(null)
   const [selectedDjArticle, setSelectedDjArticle] = useState<DowJonesArticle | null>(null)
-  const [activeView, setActiveView] = useState<'db' | 'oil_news' | 'rates_news' | 'fx_news' | 'inflation_news' | 'employment_news' | 'trade_news' | 'interest_list'>('db')
+  const [activeView, setActiveView] = useState<'db' | 'oil_news' | 'rates_news' | 'fx_news' | 'inflation_news' | 'employment_news' | 'trade_news' | 'interest_list' | 'watchlist_timeline' | 'watchlist_heatmap'>('db')
   const [interestTickers, setInterestTickers] = useState<string[]>(() => {
     try {
       const stored = JSON.parse(localStorage.getItem('interestTickers') || '[]')
@@ -126,6 +130,10 @@ function App() {
   })
   const [interestFeed, setInterestFeed] = useState<NewsArticle[]>([])
   const [selectedInterestArticle, setSelectedInterestArticle] = useState<NewsArticle | null>(null)
+  // Watchlist: show only stories tagged to this ticker (null = all).
+  const [interestTickerFilter, setInterestTickerFilter] = useState<string | null>(null)
+  // Watchlist: All / High + Med / High.
+  const [interestLevelFilter, setInterestLevelFilter] = useState<LevelFilter>('all')
   const interestTickersRef = useRef<string[]>([])
   const [macroArticles, setMacroArticles] = useState<DowJonesArticle[]>([])
   const [macroLoading, setMacroLoading] = useState(false)
@@ -558,7 +566,7 @@ function App() {
   }
 
   useEffect(() => {
-    if (activeView !== 'db' && activeView !== 'interest_list') {
+    if (activeView !== 'db' && activeView !== 'interest_list' && activeView !== 'watchlist_timeline' && activeView !== 'watchlist_heatmap') {
       // Wait for permissions to resolve before fetching when a userEmail is present
       if (!userEmail || allowedSources !== undefined) {
         fetchMacroNews(activeView)
@@ -621,12 +629,60 @@ function App() {
     employment_news: 'Employment',
     trade_news: 'Trade',
     interest_list: 'Watchlist',
+    watchlist_timeline: 'Watchlist Timeline',
+    watchlist_heatmap: 'Watchlist Heatmap',
   }
   const viewTitle = (view: string) =>
     VIEW_TITLES[view] ??
     view.replace(/_news$/, '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
 
   const displayTicker = (t: string) => t.replace(/ US$/, '')
+
+  // The expanded story (actions + StoryDetail), shared by the Watchlist table, Timeline and Heatmap.
+  const renderInterestStory = (article: NewsArticle) => (
+    <div className="accordion-detail">
+      <div className="accordion-detail-header">
+        <span className="article-summary-meta">
+          {article.source} · {rowTime(article, formatDateNoYear)}
+        </span>
+        <div className="accordion-detail-buttons">
+          <button
+            className="article-summary-link"
+            onClick={(e) => {
+              e.stopPropagation()
+              const subject = encodeURIComponent(article.headline || 'News Article')
+              const bodyParts = [`${article.headline}\n\n${article.article || article.summary || ''}`]
+              if (article.url) bodyParts.push(`Read more: ${article.url}`)
+              const body = encodeURIComponent(bodyParts.join('\n\n'))
+              window.location.href = `mailto:?subject=${subject}&body=${body}`
+            }}
+          >
+            Send Email
+          </button>
+          <button
+            className="article-summary-link"
+            onClick={(e) => {
+              e.stopPropagation()
+              const text = [article.headline, article.article || article.summary || ''].filter(Boolean).join('\n\n')
+              navigator.clipboard.writeText(text)
+            }}
+          >
+            Copy
+          </button>
+          {article.url && (
+            <button
+              className="article-summary-link"
+              onClick={(e) => { e.stopPropagation(); openArticle(article.url) }}
+            >
+              Full Story
+            </button>
+          )}
+        </div>
+      </div>
+      <StoryDetail article={article} loadChain={loadChain} />
+    </div>
+  )
+
 
   const formatDateNoYear = (dateString: string) => {
     return new Date(dateString).toLocaleDateString('en-US', {
@@ -717,98 +773,110 @@ function App() {
       <div className="split-container">
         {/* Left Side - News Table */}
         <section className="news-table-section">
-          {activeView === 'interest_list' ? (
+          {activeView === 'watchlist_timeline' ? (
+            <WatchlistTimeline
+              feed={interestFeed}
+              nowMs={nowMs}
+              watching={interestTickers}
+              displayTicker={displayTicker}
+              renderStory={renderInterestStory}
+            />
+          ) : activeView === 'watchlist_heatmap' ? (
+            <WatchlistHeatmap
+              feed={interestFeed}
+              nowMs={nowMs}
+              watching={interestTickers}
+              displayTicker={displayTicker}
+              renderStory={renderInterestStory}
+            />
+          ) : activeView === 'interest_list' ? (
+            <>
+            <div className="watchlist-toolbar">
+              <p className="viz-sub">One row per story: a story tagged to several tickers, or updated several times, shows once. Click a ticker to filter to it.</p>
+              <Segmented
+                label="Show"
+                options={[['all', 'All'], ['hm', 'High + Med'], ['high', 'High']]}
+                value={interestLevelFilter}
+                onChange={setInterestLevelFilter}
+              />
+            </div>
             <div className="news-table-scroll" ref={tableScrollRef}>
               <div className="news-table interest-table">
                 <table>
                   <thead>
                     <tr>
                       <th>Date</th>
-                      <th>Ticker</th>
-                      <th>Headline</th>
-                      <th>Importance</th>
-                      <th>Category</th>
+                      <th>Tickers</th>
+                      <th>
+                        Headline
+                        {interestTickerFilter && (
+                          <button className="watchlist-filter-clear" onClick={() => setInterestTickerFilter(null)}>
+                            Showing {displayTicker(interestTickerFilter)} only · Show all
+                          </button>
+                        )}
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
                     {interestFeed.length === 0 ? (
                       <tr>
-                        <td colSpan={5} style={{ padding: '1rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                        <td colSpan={3} style={{ padding: '1rem', textAlign: 'center', color: 'var(--text-muted)' }}>
                           No activity yet this session.
                           {interestTickers.length === 0
                             ? ' Waiting for ticker-of-interest events…'
                             : ` Watching: ${interestTickers.map(displayTicker).join(', ')}`}
                         </td>
                       </tr>
-                    ) : [...interestFeed].sort(byShownTimeDesc).flatMap((article) => {
-                      const isExpanded = selectedInterestArticle?.id === article.id
+                    ) : groupStories(interestFeed)
+                      .filter(group => !interestTickerFilter || group.tickers.includes(interestTickerFilter))
+                      .filter(group => passesLevel(levelOf(group.importance), interestLevelFilter))
+                      .flatMap((group) => {
+                      // A group is one story: the newest take shows; every ticker it is tagged to gets a chip.
+                      const article = group.latest
+                      const isExpanded = !!selectedInterestArticle && group.rows.some(r => r.id === selectedInterestArticle.id)
                       const articleText = article.article || article.summary || ''
                       const hasDetail = articleText.length > 0
+                      const updates = group.times.length
                       const rows = [(
                         <tr
-                          key={article.id}
+                          key={group.key}
                           className={`article-row${isExpanded ? ' expanded' : ''}${isNewArticle(displayTimeOf(article), nowMs) ? ' article-row--new' : ''}`}
-                          onClick={() => hasDetail && setSelectedInterestArticle(prev => prev?.id === article.id ? null : article)}
+                          onClick={() => hasDetail && setSelectedInterestArticle(isExpanded ? null : article)}
                           style={{ cursor: hasDetail ? 'pointer' : 'default' }}
                         >
                           <td className="date-cell"><DateTime text={rowTime(article, formatDateNoYear)} /></td>
-                          <td className="ticker-cell">{displayTicker(article.ticker)}</td>
-                          <td className={`headline-cell${headlineImportanceClass(article.importance)}`}>
+                          <td className="ticker-cell">
+                            <div className="ticker-chips">
+                              {group.tickers.map(t => (
+                                <button
+                                  key={t}
+                                  className="ticker-chip"
+                                  aria-pressed={interestTickerFilter === t}
+                                  title={interestTickerFilter === t ? 'Show all tickers' : `Show only ${displayTicker(t)}`}
+                                  onClick={(e) => { e.stopPropagation(); setInterestTickerFilter(prev => prev === t ? null : t) }}
+                                >
+                                  {displayTicker(t)}
+                                </button>
+                              ))}
+                            </div>
+                          </td>
+                          <td className={`headline-cell${headlineImportanceClass(group.importance)}`}>
                             {hasDetail && <span className="accordion-chevron">{isExpanded ? '▾' : '▸'}</span>}
                             {article.headline}
+                            {updates > 1 && (
+                              <span className="updated-pill" title={`Updated at ${group.times.slice().reverse().map(ms => formatET(new Date(ms).toISOString())).join(', ')}`}>
+                                Updated {updates}×
+                              </span>
+                            )}
                             <DjMarkers a={article} />
                           </td>
-                          <td className="importance-cell">
-                            {article.importance ? importanceBadge(article.importance) : '-'}
-                          </td>
-                          <td className="category-cell">{article.category || '-'}</td>
                         </tr>
                       )]
                       if (isExpanded) {
                         rows.push(
-                          <tr key={`${article.id}-detail`} className="accordion-detail-row">
-                            <td colSpan={5}>
-                              <div className="accordion-detail">
-                                <div className="accordion-detail-header">
-                                  <span className="article-summary-meta">
-                                    {article.source} · {rowTime(article, formatDateNoYear)}
-                                  </span>
-                                  <div className="accordion-detail-buttons">
-                                    <button
-                                      className="article-summary-link"
-                                      onClick={(e) => {
-                                        e.stopPropagation()
-                                        const subject = encodeURIComponent(article.headline || 'News Article')
-                                        const bodyParts = [`${article.headline}\n\n${article.article || article.summary || ''}`]
-                                        if (article.url) bodyParts.push(`Read more: ${article.url}`)
-                                        const body = encodeURIComponent(bodyParts.join('\n\n'))
-                                        window.location.href = `mailto:?subject=${subject}&body=${body}`
-                                      }}
-                                    >
-                                      Send Email
-                                    </button>
-                                    <button
-                                      className="article-summary-link"
-                                      onClick={(e) => {
-                                        e.stopPropagation()
-                                        const text = [article.headline, article.article || article.summary || ''].filter(Boolean).join('\n\n')
-                                        navigator.clipboard.writeText(text)
-                                      }}
-                                    >
-                                      Copy
-                                    </button>
-                                    {article.url && (
-                                      <button
-                                        className="article-summary-link"
-                                        onClick={(e) => { e.stopPropagation(); openArticle(article.url) }}
-                                      >
-                                        Full Story
-                                      </button>
-                                    )}
-                                  </div>
-                                </div>
-                                <StoryDetail article={article} loadChain={loadChain} />
-                              </div>
+                          <tr key={`${group.key}-detail`} className="accordion-detail-row">
+                            <td colSpan={3}>
+                              {renderInterestStory(article)}
                             </td>
                           </tr>
                         )
@@ -819,6 +887,7 @@ function App() {
                 </table>
               </div>
             </div>
+            </>
           ) : activeView !== 'db' ? (
             <>
             <div className="news-table-scroll">
@@ -946,7 +1015,6 @@ function App() {
                         )}
                       </div>
                     </th>
-                    {data.security?.ticker !== 'ZXYZ US' && <th>Category</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -973,7 +1041,7 @@ function App() {
                         separatorInserted = true
                         rows.push(
                           <tr key="separator" className="trade-date-separator">
-                            <td colSpan={4}>
+                            <td colSpan={data.security?.ticker === 'ZXYZ US' ? 4 : 3}>
                               <span>Before 4PM {cutoff.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span>
                             </td>
                           </tr>
@@ -1018,13 +1086,12 @@ function App() {
                                 : '-'
                             ) : article.importance ? importanceBadge(article.importance) : '-'}
                           </td>
-                          {data.security?.ticker !== 'ZXYZ US' && <td className="category-cell">{article.category || '-'}</td>}
                         </tr>
                       )
                       if (isExpanded) {
                         rows.push(
                           <tr key={`${article.id}-detail`} className="accordion-detail-row">
-                            <td colSpan={4}>
+                            <td colSpan={data.security?.ticker === 'ZXYZ US' ? 4 : 3}>
                               <div className="accordion-detail">
                                 <div className="accordion-detail-header">
                                   <span className="article-summary-meta">
@@ -1244,6 +1311,8 @@ function App() {
             ['employment_news', 'employment', 'EMPLOYMENT'],
             ['trade_news',      'trade',        'TRADE'],
             ['interest_list',    'interest_list',   'WATCHLIST'],
+            ['watchlist_timeline', 'watchlist_timeline', 'WATCHLIST TIMELINE'],
+            ['watchlist_heatmap',  'watchlist_heatmap',  'WATCHLIST HEATMAP'],
           ] as [string, string, string][]).map(([view, key, label]) => (
             <button
               key={view}

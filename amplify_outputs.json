@@ -30,6 +30,7 @@
     "aws_region": "us-east-2",
     "default_authorization_type": "AWS_IAM",
     "authorization_types": [
+      "AWS_LAMBDA",
       "AMAZON_COGNITO_USER_POOLS"
     ],
     "model_introspection": {
@@ -37,6 +38,94 @@
       "models": {},
       "enums": {},
       "nonModels": {
+        "AccessSession": {
+          "name": "AccessSession",
+          "fields": {
+            "status": {
+              "name": "status",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true,
+              "attributes": []
+            },
+            "session": {
+              "name": "session",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "sessionExpiresAt": {
+              "name": "sessionExpiresAt",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": false,
+              "attributes": []
+            },
+            "email": {
+              "name": "email",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "allowedSources": {
+              "name": "allowedSources",
+              "isArray": true,
+              "type": "String",
+              "isRequired": false,
+              "attributes": [],
+              "isArrayNullable": true
+            },
+            "department": {
+              "name": "department",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "linkToken": {
+              "name": "linkToken",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "linkTokenExpiresAt": {
+              "name": "linkTokenExpiresAt",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": false,
+              "attributes": []
+            },
+            "rotated": {
+              "name": "rotated",
+              "isArray": false,
+              "type": "Boolean",
+              "isRequired": false,
+              "attributes": []
+            }
+          }
+        },
+        "TickerInterest": {
+          "name": "TickerInterest",
+          "fields": {
+            "email": {
+              "name": "email",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "ticker": {
+              "name": "ticker",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            }
+          }
+        },
         "NewsArticle": {
           "name": "NewsArticle",
           "fields": {
@@ -112,6 +201,62 @@
             },
             "screen": {
               "name": "screen",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "djAccessionNumber": {
+              "name": "djAccessionNumber",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "djSeq": {
+              "name": "djSeq",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": false,
+              "attributes": []
+            },
+            "djTakeId": {
+              "name": "djTakeId",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "djHot": {
+              "name": "djHot",
+              "isArray": false,
+              "type": "Boolean",
+              "isRequired": false,
+              "attributes": []
+            },
+            "djCorrected": {
+              "name": "djCorrected",
+              "isArray": false,
+              "type": "Boolean",
+              "isRequired": false,
+              "attributes": []
+            },
+            "djTemp": {
+              "name": "djTemp",
+              "isArray": false,
+              "type": "Boolean",
+              "isRequired": false,
+              "attributes": []
+            },
+            "djDisplayTime": {
+              "name": "djDisplayTime",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": false,
+              "attributes": []
+            },
+            "djCodes": {
+              "name": "djCodes",
               "isArray": false,
               "type": "String",
               "isRequired": false,
@@ -272,53 +417,6 @@
             }
           }
         },
-        "CompanyTheme": {
-          "name": "CompanyTheme",
-          "fields": {
-            "display_name": {
-              "name": "display_name",
-              "isArray": false,
-              "type": "String",
-              "isRequired": false,
-              "attributes": []
-            },
-            "description": {
-              "name": "description",
-              "isArray": false,
-              "type": "String",
-              "isRequired": false,
-              "attributes": []
-            },
-            "expectation": {
-              "name": "expectation",
-              "isArray": false,
-              "type": "String",
-              "isRequired": false,
-              "attributes": []
-            },
-            "sensitivity_weight": {
-              "name": "sensitivity_weight",
-              "isArray": false,
-              "type": "Float",
-              "isRequired": false,
-              "attributes": []
-            },
-            "theme_type": {
-              "name": "theme_type",
-              "isArray": false,
-              "type": "String",
-              "isRequired": false,
-              "attributes": []
-            },
-            "status": {
-              "name": "status",
-              "isArray": false,
-              "type": "String",
-              "isRequired": false,
-              "attributes": []
-            }
-          }
-        },
         "MacroNewsArticle": {
           "name": "MacroNewsArticle",
           "fields": {
@@ -393,9 +491,92 @@
               "attributes": []
             }
           }
+        },
+        "CompanyTheme": {
+          "name": "CompanyTheme",
+          "fields": {
+            "display_name": {
+              "name": "display_name",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "description": {
+              "name": "description",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "expectation": {
+              "name": "expectation",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "sensitivity_weight": {
+              "name": "sensitivity_weight",
+              "isArray": false,
+              "type": "Float",
+              "isRequired": false,
+              "attributes": []
+            },
+            "theme_type": {
+              "name": "theme_type",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            },
+            "status": {
+              "name": "status",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            }
+          }
+        },
+        "UserProfile": {
+          "name": "UserProfile",
+          "fields": {
+            "allowedSources": {
+              "name": "allowedSources",
+              "isArray": true,
+              "type": "String",
+              "isRequired": false,
+              "attributes": [],
+              "isArrayNullable": true
+            },
+            "department": {
+              "name": "department",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false,
+              "attributes": []
+            }
+          }
         }
       },
       "queries": {
+        "getUserProfile": {
+          "name": "getUserProfile",
+          "isArray": false,
+          "type": {
+            "nonModel": "UserProfile"
+          },
+          "isRequired": false,
+          "arguments": {
+            "email": {
+              "name": "email",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            }
+          }
+        },
         "getTickerNews": {
           "name": "getTickerNews",
           "isArray": false,
@@ -415,6 +596,43 @@
               "isArray": false,
               "type": "Int",
               "isRequired": false
+            },
+            "allowedSources": {
+              "name": "allowedSources",
+              "isArray": true,
+              "type": "String",
+              "isRequired": false,
+              "isArrayNullable": true
+            }
+          }
+        },
+        "getStoryTakes": {
+          "name": "getStoryTakes",
+          "isArray": true,
+          "type": {
+            "nonModel": "NewsArticle"
+          },
+          "isRequired": false,
+          "isArrayNullable": true,
+          "arguments": {
+            "accessionNumber": {
+              "name": "accessionNumber",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "takeId": {
+              "name": "takeId",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false
+            },
+            "allowedSources": {
+              "name": "allowedSources",
+              "isArray": true,
+              "type": "String",
+              "isRequired": false,
+              "isArrayNullable": true
             }
           }
         },
@@ -429,23 +647,6 @@
           "arguments": {
             "industry": {
               "name": "industry",
-              "isArray": false,
-              "type": "String",
-              "isRequired": true
-            }
-          }
-        },
-        "getCompanyProfile": {
-          "name": "getCompanyProfile",
-          "isArray": true,
-          "type": {
-            "nonModel": "CompanyTheme"
-          },
-          "isRequired": false,
-          "isArrayNullable": true,
-          "arguments": {
-            "ticker": {
-              "name": "ticker",
               "isArray": false,
               "type": "String",
               "isRequired": true
@@ -472,11 +673,88 @@
               "isArray": false,
               "type": "Int",
               "isRequired": false
+            },
+            "allowedSources": {
+              "name": "allowedSources",
+              "isArray": true,
+              "type": "String",
+              "isRequired": false,
+              "isArrayNullable": true
+            }
+          }
+        },
+        "getCompanyProfile": {
+          "name": "getCompanyProfile",
+          "isArray": true,
+          "type": {
+            "nonModel": "CompanyTheme"
+          },
+          "isRequired": false,
+          "isArrayNullable": true,
+          "arguments": {
+            "ticker": {
+              "name": "ticker",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            }
+          }
+        },
+        "getTickersOfInterest": {
+          "name": "getTickersOfInterest",
+          "isArray": true,
+          "type": "String",
+          "isRequired": false,
+          "isArrayNullable": true,
+          "arguments": {
+            "email": {
+              "name": "email",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
             }
           }
         }
       },
       "mutations": {
+        "exchangeToken": {
+          "name": "exchangeToken",
+          "isArray": false,
+          "type": {
+            "nonModel": "AccessSession"
+          },
+          "isRequired": false,
+          "arguments": {
+            "token": {
+              "name": "token",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            }
+          }
+        },
+        "notifyTickerOfInterest": {
+          "name": "notifyTickerOfInterest",
+          "isArray": false,
+          "type": {
+            "nonModel": "TickerInterest"
+          },
+          "isRequired": false,
+          "arguments": {
+            "email": {
+              "name": "email",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            },
+            "ticker": {
+              "name": "ticker",
+              "isArray": false,
+              "type": "String",
+              "isRequired": true
+            }
+          }
+        },
         "publishNewArticle": {
           "name": "publishNewArticle",
           "isArray": false,
@@ -550,11 +828,67 @@
               "isArray": false,
               "type": "String",
               "isRequired": false
+            },
+            "djAccessionNumber": {
+              "name": "djAccessionNumber",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false
+            },
+            "djSeq": {
+              "name": "djSeq",
+              "isArray": false,
+              "type": "Int",
+              "isRequired": false
+            },
+            "djTakeId": {
+              "name": "djTakeId",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false
+            },
+            "djHot": {
+              "name": "djHot",
+              "isArray": false,
+              "type": "Boolean",
+              "isRequired": false
+            },
+            "djCorrected": {
+              "name": "djCorrected",
+              "isArray": false,
+              "type": "Boolean",
+              "isRequired": false
+            },
+            "djTemp": {
+              "name": "djTemp",
+              "isArray": false,
+              "type": "Boolean",
+              "isRequired": false
+            },
+            "djDisplayTime": {
+              "name": "djDisplayTime",
+              "isArray": false,
+              "type": "AWSDateTime",
+              "isRequired": false
+            },
+            "djCodes": {
+              "name": "djCodes",
+              "isArray": false,
+              "type": "String",
+              "isRequired": false
             }
           }
         }
       },
       "subscriptions": {
+        "onTickerOfInterest": {
+          "name": "onTickerOfInterest",
+          "isArray": false,
+          "type": {
+            "nonModel": "TickerInterest"
+          },
+          "isRequired": false
+        },
         "onNewArticle": {
           "name": "onNewArticle",
           "isArray": false,
@@ -566,5 +900,5 @@
       }
     }
   },
-  "version": "1.3"
+  "version": "1.4"
 }
