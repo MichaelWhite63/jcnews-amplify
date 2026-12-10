@@ -8,5 +8,7 @@ interface ImportMetaEnv {
   readonly VITE_ACCESS_DEV_BYPASS?: string
   readonly VITE_ACCESS_DEV_BYPASS_EMAIL?: string
   readonly VITE_ACCESS_DEV_BYPASS_SOURCES?: string
+  /** Single news tab handoff (src/viewer/handoff.ts). Only the exact value 'true' turns it on. */
+  readonly VITE_SINGLE_TAB_HANDOFF?: string
 }
 interface ImportMeta { readonly env: ImportMetaEnv }
