@@ -11,7 +11,7 @@ import HandedOffScreen from './viewer/HandedOffScreen'
 
 const root = ReactDOM.createRoot(document.getElementById('root')!)
 
-function renderApp(access?: { bootstrapped?: AccessController; syncAcrossTabs?: boolean }) {
+function renderApp(access?: { bootstrapped?: AccessController }) {
   root.render(
     <React.StrictMode>
       <AccessProvider {...access}>
@@ -54,9 +54,8 @@ if (!isHandoffEnabled(SINGLE_TAB_FLAG)) {
   })
     .then((r) => {
       if (r.kind === 'handed-off') root.render(<HandedOffScreen ticker={r.ticker} />)
-      else if (r.kind === 'continue') renderApp({ bootstrapped: r.controller, syncAcrossTabs: true })
-      else if (r.kind === 'main') renderApp({ syncAcrossTabs: true })
-      else renderApp() // browser lacks Web Locks / BroadcastChannel: as today
+      else if (r.kind === 'continue') renderApp({ bootstrapped: r.controller })
+      else renderApp() // MAIN tab, or browser lacks Web Locks / BroadcastChannel
     })
     .catch((e) => {
       console.error('[handoff] failed, continuing as a normal tab:', e)

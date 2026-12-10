@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
 import { AccessController, STORAGE_KEY, type Env } from './accessSession'
 import { exchangeViaAppSync } from './exchangeClient'
 import AccessScreens from './AccessScreens'
@@ -58,21 +58,25 @@ export function browserEnv(): Env {
 }
 
 /**
- * Both props are only passed when VITE_SINGLE_TAB_HANDOFF is on; omitted = today's behaviour.
- * `bootstrapped`: an AccessController whose bootstrap() already ran (a NEW tab that ended up staying open).
- * `syncAcrossTabs`: keep a `storage` listener attached so this tab adopts a session another tab wrote.
- *   (The listeners in the mount effect below are removed again when `started` flips; see docs/viewer/SINGLE_TAB_HANDOFF.md.)
+ * `bootstrapped` is only passed when VITE_SINGLE_TAB_HANDOFF is on: an AccessController whose bootstrap()
+ * already ran (a NEW tab that ended up staying open). Omitted = create one here and bootstrap it on mount.
  */
-export function AccessProvider({ children, bootstrapped, syncAcrossTabs }: { children: ReactNode; bootstrapped?: AccessController; syncAcrossTabs?: boolean }) {
+export function AccessProvider({ children, bootstrapped }: { children: ReactNode; bootstrapped?: AccessController }) {
   if (DEV_BYPASS_VALUE) return <AccessContext.Provider value={DEV_BYPASS_VALUE}>{children}</AccessContext.Provider>
   const controller = useMemo(() => bootstrapped ?? new AccessController(browserEnv()), [bootstrapped])
   const state = useSyncExternalStore(controller.subscribe.bind(controller), controller.getState)
-  const [started, setStarted] = useState(false)
+  // Bootstrap exactly once per controller (StrictMode runs mount effects twice in dev; refs survive that).
+  const bootstrappedRef = useRef<AccessController | null>(bootstrapped ?? null)
 
   useEffect(() => {
-    if (started) return
-    setStarted(true)
-    if (!bootstrapped) void controller.bootstrap(window.location.search)
+    if (bootstrappedRef.current === controller) return
+    bootstrappedRef.current = controller
+    void controller.bootstrap(window.location.search)
+  }, [controller])
+
+  // Kept separate from the bootstrap so the listeners stay attached for the life of the provider.
+  // (They used to share an effect keyed on a `started` flag, whose re-run removed them right after mount.)
+  useEffect(() => {
     const onStorage = (e: StorageEvent) => { if (e.key === STORAGE_KEY || e.key === null) controller.onStorageChanged() }
     const onVisible = () => { if (document.visibilityState === 'visible') void controller.refresh() }
     window.addEventListener('storage', onStorage)
@@ -83,14 +87,7 @@ export function AccessProvider({ children, bootstrapped, syncAcrossTabs }: { chi
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('online', onVisible)
     }
-  }, [controller, started, bootstrapped])
-
-  useEffect(() => {
-    if (!syncAcrossTabs) return
-    const onStorage = (e: StorageEvent) => { if (e.key === STORAGE_KEY || e.key === null) controller.onStorageChanged() }
-    window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
-  }, [controller, syncAcrossTabs])
+  }, [controller])
 
   // Context value is rebuilt only when the session changes (every ~10h), so App re-subscribes then.
   const value = useMemo<AccessContextValue | null>(() => {
