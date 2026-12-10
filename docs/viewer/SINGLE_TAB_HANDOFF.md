@@ -44,13 +44,12 @@ History rule (Chrome): a tab opened from outside the browser can call `window.cl
 
 If `navigator.locks` or `BroadcastChannel` is missing, the result is `disabled` and the app renders as before.
 
-## Known issue in AccessProvider (affects all users, flag on or off)
+## AccessProvider listeners
 
-The mount effect in `AccessProvider` has deps `[controller, started]` and calls `setStarted(true)`. The re-run
-that follows runs the cleanup, which **removes** the `storage`, `visibilitychange` and `online` listeners, and then
-returns early. So today `onStorageChanged` and the refresh when the tab becomes visible never run. With the flag
-on, `AccessProvider` gets `syncAcrossTabs` and attaches its own `storage` listener, so the MAIN tab adopts a
-session that a NEW tab wrote. The flag-off path was left unchanged on purpose; fix the general bug separately.
+The MAIN tab adopts a session written by a NEW tab through `AccessProvider`'s `storage` listener
+(`onStorageChanged`). Those listeners (`storage`, `visibilitychange`, `online`) used to be removed right after
+mount by a re-run of the effect keyed on a `started` flag. That is fixed for everyone: bootstrap runs once per
+controller (a ref), and the listeners live in their own effect for the life of the provider.
 
 ## Local check
 

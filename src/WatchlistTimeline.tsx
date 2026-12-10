@@ -88,7 +88,8 @@ export default function WatchlistTimeline({ feed, nowMs, watching, displayTicker
   const rawStart = win === 'session' ? firstMs : nowMs - Number(win) * 60000
   const pad = Math.max((latestMs - rawStart) * 0.03, 60000)
   const startMs = win === 'session' ? rawStart - pad : rawStart
-  const endMs = latestMs + pad
+  // Less room after "now" than before the first story, so the headline column starts close to the now-line.
+  const endMs = latestMs + Math.max((latestMs - rawStart) * 0.01, 20000)
   const xOf = (ms: number) => `${(((ms - startMs) / (endMs - startMs)) * 100).toFixed(2)}%`
   const ticks = timeTicks(startMs, endMs)
 
@@ -120,9 +121,12 @@ export default function WatchlistTimeline({ feed, nowMs, watching, displayTicker
           <div className="viz-lane viz-lane-head">
             <div>Ticker</div>
             <div className="viz-axis">
-              {ticks.map(t => <span key={t} style={{ left: xOf(t) }}>{fmtTimeET(t)}</span>)}
+              {ticks.map(t => (
+                // Labels near the right edge end at their tick instead of centring on it, so they stay out of the headline column.
+                <span key={t} style={{ left: xOf(t), transform: (t - startMs) / (endMs - startMs) > 0.92 ? 'translateX(-100%)' : undefined }}>{fmtTimeET(t)}</span>
+              ))}
             </div>
-            <div>Latest headline</div>
+            <div className="viz-latest-h">Latest headline</div>
             <div className="viz-right">Last</div>
           </div>
           {lanes.length === 0 && <p className="viz-empty">No stories in this window at this importance.</p>}
