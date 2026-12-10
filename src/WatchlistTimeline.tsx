@@ -88,8 +88,9 @@ export default function WatchlistTimeline({ feed, nowMs, watching, displayTicker
   const rawStart = win === 'session' ? firstMs : nowMs - Number(win) * 60000
   const pad = Math.max((latestMs - rawStart) * 0.03, 60000)
   const startMs = win === 'session' ? rawStart - pad : rawStart
-  // Less room after "now" than before the first story, so the headline column starts close to the now-line.
-  const endMs = latestMs + Math.max((latestMs - rawStart) * 0.01, 20000)
+  // The now-line sits at the right edge of the track, right next to the headline column. A time-based pad here
+  // became a big empty stretch when the session is short; the room for the newest dot is a fixed CSS margin instead.
+  const endMs = latestMs
   const xOf = (ms: number) => `${(((ms - startMs) / (endMs - startMs)) * 100).toFixed(2)}%`
   const ticks = timeTicks(startMs, endMs)
 
@@ -101,7 +102,6 @@ export default function WatchlistTimeline({ feed, nowMs, watching, displayTicker
   return (
     <div className="viz">
       <div className="viz-toolbar">
-        <p className="viz-sub">One lane per ticker. Each dot is a story: size and color show importance. Click a dot or a headline to open it.</p>
         <div className="viz-controls">
           <Segmented label="Window" options={WINDOWS} value={win} onChange={setWin} />
           <Segmented label="Show" options={FILTERS} value={filter} onChange={setFilter} />
