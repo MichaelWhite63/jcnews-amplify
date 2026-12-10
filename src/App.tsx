@@ -10,6 +10,8 @@ import type { Schema } from '../amplify/data/resource'
 // import TradePanel from './components/TradePanel'
 import { type DowJonesArticle } from './data/dowJonesData'
 import { useAccess } from './access/AccessProvider'
+import { registerTickerHandler } from './viewer/handoff'
+import { applyTickerSearch } from './viewer/tickerSearch'
 import StoryDetail, { DjMarkers } from './StoryDetail'
 import { type NewsArticle, collapseToLatestTake, displayTimeOf, formatET, pickDj } from './djStory'
 import { isNewArticle, NEW_ARTICLE_TICK_MS } from './newArticle'
@@ -439,6 +441,13 @@ function App() {
     localStorage.setItem('tickerSearchHistory', JSON.stringify(newHistory))
   }
 
+  // The Search button / Enter key path. The single-tab handoff (flag on) feeds tickers from other tabs through it too.
+  const runSearch = (rawTicker: string) =>
+    applyTickerSearch(rawTicker, { processTicker, setTicker, setSearchTicker, fetchTickerNews })
+  const runSearchRef = useRef(runSearch)
+  runSearchRef.current = runSearch
+  useEffect(() => registerTickerHandler((t) => runSearchRef.current(t)), [])
+
   const fetchTickerNews = async (tickerToFetch?: string, sourcesOverride?: string[]) => {
     const tickerValue = tickerToFetch || searchTicker
     const sources = sourcesOverride !== undefined ? sourcesOverride : allowedSources
@@ -731,21 +740,11 @@ function App() {
             onChange={(e) => setTicker(e.target.value.toUpperCase())}
             onFocus={(e) => e.target.select()}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                const processedTicker = processTicker(ticker)
-                setTicker(processedTicker.split(' ')[0])
-                setSearchTicker(processedTicker)
-                fetchTickerNews(processedTicker)
-              }
+              if (e.key === 'Enter') runSearch(ticker)
             }}
             placeholder="Enter ticker (e.g., AAPL)"
           />
-          <button onClick={() => {
-            const processedTicker = processTicker(ticker)
-            setTicker(processedTicker.split(' ')[0])
-            setSearchTicker(processedTicker)
-            fetchTickerNews(processedTicker)
-          }}>Search</button>
+          <button onClick={() => runSearch(ticker)}>Search</button>
           <button className="theme-toggle" onClick={() => setDarkMode(d => !d)} title="Toggle dark mode">
             {darkMode ? '☀' : '☾'}
           </button>

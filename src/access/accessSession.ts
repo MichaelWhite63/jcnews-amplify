@@ -9,7 +9,7 @@
 export const STORAGE_KEY = 'jcnews.access.v1'
 const REFRESH_MARGIN_SEC = 120      // refresh this long before the session expires
 const MIN_VALID_SEC = 30            // a session with less than this left is treated as expired
-const SKIP_EXCHANGE_MIN_SEC = 300   // ?token= for the already-signed-in person skips the exchange if the session has more than this left
+export const SKIP_EXCHANGE_MIN_SEC = 300   // ?token= for the already-signed-in person skips the exchange if the session has more than this left
 const LEGACY_CLEAR_KEYS = ['interestTickers', 'unreadScreens', 'tickerSearchHistory'] // per-user UI state
 
 export interface ExchangeOk {
@@ -77,6 +77,25 @@ export function linkTokenPersonId(token: string): number | null {
   } catch { return null }
 }
 
+const sec = (ms: number) => Math.floor(ms / 1000)
+
+/** The link token and the stored credentials belong to the same person (decode only: NOT verified). */
+export function isSamePerson(token: string, stored: StoredAccess): boolean {
+  const id = linkTokenPersonId(token)
+  return id !== null && id === linkTokenPersonId(stored.linkToken)
+}
+
+/** The stored session has more than SKIP_EXCHANGE_MIN_SEC left and its link token has not expired. */
+export function hasFreshSession(stored: StoredAccess, nowMs: number): boolean {
+  const now = sec(nowMs)
+  return stored.sessionExp - now > SKIP_EXCHANGE_MIN_SEC && stored.linkTokenExp > now
+}
+
+/** ?token= for the already-signed-in person with a healthy session: no exchange needed. */
+export function isSamePersonWithFreshSession(token: string, stored: StoredAccess, nowMs: number): boolean {
+  return hasFreshSession(stored, nowMs) && isSamePerson(token, stored)
+}
+
 export interface Env {
   storage: StorageLike
   exchange: ExchangeFn
@@ -88,8 +107,6 @@ export interface Env {
   setTimer?: (fn: () => void, ms: number) => unknown
   clearTimer?: (h: unknown) => void
 }
-
-const sec = (ms: number) => Math.floor(ms / 1000)
 
 export function readStored(storage: StorageLike): StoredAccess | null {
   try {
@@ -154,10 +171,7 @@ export class AccessController {
   }
 
   private isSamePersonWithFreshSession(token: string, stored: StoredAccess): boolean {
-    const now = sec(this.env.now())
-    if (stored.sessionExp - now <= SKIP_EXCHANGE_MIN_SEC || stored.linkTokenExp <= now) return false
-    const id = linkTokenPersonId(token)
-    return id !== null && id === linkTokenPersonId(stored.linkToken)
+    return isSamePersonWithFreshSession(token, stored, this.env.now())
   }
 
   /** Use stored session if still valid, else silently exchange the stored link token. */
