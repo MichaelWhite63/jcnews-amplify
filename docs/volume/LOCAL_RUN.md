@@ -1,0 +1,172 @@
+# Volume page: run it locally (phase 1)
+
+Everything here runs on the Mac. Nothing in these steps touches AWS. No `ampx`, `aws`, sandbox or deploy.
+The design is in [VOLUME_PAGE_DESIGN.md](VOLUME_PAGE_DESIGN.md).
+
+```
+fake-publisher.ts ──POST /publishVolumeBatch──▶ dev-server.ts (127.0.0.1:8790) ──SSE /events──▶ UI (localhost:5173)
+ (or the detector)                              │ store: DynamoDB Local :8000          ◀─POST /getVolumeSnapshot─┘
+                                                │     or JSON file (fallback)
+```
+
+| Piece | File |
+|---|---|
+| Dev server (stand-in for AppSync `publishVolumeBatch` / `onVolumeBatch` / `getVolumeSnapshot`) | `amplify/scripts/volume/dev-server.ts` |
+| Fake publisher / replay (stand-in for the detector) | `amplify/scripts/volume/fake-publisher.ts` |
+| Watchlist file (stand-in for the SQS queue) | `amplify/scripts/volume/watchlist.example.txt`, or your own `watchlist.local.txt` (gitignored) |
+| UI | `src/volume/`, behind `VITE_VOLUME_PAGE=true` |
+
+Live updates use **Server-Sent Events** (`GET /events`): one-way is all the UI needs, browsers have `EventSource`
+built in, and Node needs no extra package.
+
+## 1. Store: DynamoDB Local in Docker (optional)
+
+```bash
+docker run --rm -d --name jcnews-volume-ddb -p 127.0.0.1:8000:8000 amazon/dynamodb-local -jar DynamoDBLocal.jar -inMemory -sharedDb
+```
+
+The dev server creates its table (`jcnews-volume-local`) on first start. Add `-v "$PWD/local-dev/volume/ddb:/home/dynamodblocal/data"`
+and replace `-inMemory` with `-dbPath /home/dynamodblocal/data` if you want the data to survive a container restart.
+
+**Docker not running?** Nothing to do: the dev server tries `http://127.0.0.1:8000`, says so when it gets no answer,
+and falls back to a JSON file at `local-dev/volume/volume-store.json` (gitignored). The ingest and snapshot code is
+the same for both (one `VolumeStore` interface). To reset the JSON store, stop the dev server and delete that file.
+
+## 2. Start the dev server
+
+```bash
+cd ~/Documents/jcnews/Amplify/amplify
+npx tsx scripts/volume/dev-server.ts                    # http://127.0.0.1:8790
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `VOLUME_STORE` | `auto` | `auto` (DynamoDB Local if it answers, else JSON), `dynamo`, `json`, `memory` |
+| `VOLUME_DEV_PORT` | `8790` | Port (the access dev server uses 8787) |
+| `VOLUME_DEV_ORIGIN` | `http://localhost:5173` | The only browser origin allowed (CORS). Open the UI at exactly this origin. |
+| `VOLUME_DYNAMO_ENDPOINT` | `http://127.0.0.1:8000` | Must be on this machine; anything else is refused |
+| `VOLUME_DYNAMO_TABLE` | `jcnews-volume-local` | |
+| `VOLUME_JSON_FILE` | `local-dev/volume/volume-store.json` | |
+
+It listens on 127.0.0.1 only, logs one line per batch (counts only, no payloads) and `GET /health` shows the store
+and the number of connected UI tabs. Bad batches get HTTP 400 with the reasons.
+
+## 3. Start the fake publisher
+
+In a second terminal (each command runs until 16:00 simulated, or Ctrl-C):
+
+```bash
+cd ~/Documents/jcnews/Amplify/amplify
+npx tsx scripts/volume/fake-publisher.ts --scenario normal  --speed 10   # 09:44 -> 16:00, one batch per simulated 15 s
+npx tsx scripts/volume/fake-publisher.ts --scenario busy    --speed 10   # median ~1.3x: "market tilt" and "rel" values
+npx tsx scripts/volume/fake-publisher.ts --scenario stale   --stale-after 3   # stops sending after 3 simulated minutes
+npx tsx scripts/volume/fake-publisher.ts --scenario closed               # one final batch, session "closed"
+npx tsx scripts/volume/fake-publisher.ts --scenario preopen --speed 20   # 09:20: pre-market, then warm-up, then live
+```
+
+Useful options: `--start 11:00` (or `--start now`) to begin mid-day, `--end 10:30`, `--speed 1` for real time,
+`--date 2026-12-10`, `--size 2800`, `--once`, `--dry-run`, `--watchlist <file>`.
+
+- **Scale:** ~2,800 names; on the normal day about 52% / 34% / 19% cross 1.2x / 1.5x / 2.0x at some point (design
+  doc: 48 / 32 / 18). The first scored poll (09:45) carries ~570 crosses.
+- **Detector rules emulated:** cross at 1.2x for every name, `update` on +0.5x or after 15 min, `clear` below 1.1x,
+  nothing scored before 09:45, a `tick` once a minute for watchlist names, `firstCrossedAt12/2/5`, `status` with
+  median and `countAtOrAbove`.
+- **Spikes (`spike5m`):** by default the newest `~/Documents/newsTrades/live/alerts/*.csv` is **read** (never
+  written) and replayed on the simulated date at its own ET times. `--csv <file>` picks a file,
+  `--spikes generated` makes ~400 synthetic ones, `--spikes none` turns them off.
+- **Watchlist file:** re-read every poll, so adding a line mid-run is like a new symbol arriving on the SQS queue.
+  Names in it get ticks. A name that is on the **UI** watchlist but not in this file gets no ticks: it shows
+  greyed as "no volume data" (the decided behaviour).
+
+## 4. Start the UI
+
+In a third terminal, from the repo root:
+
+```bash
+cd ~/Documents/jcnews/Amplify
+VITE_VOLUME_PAGE=true VITE_VOLUME_DEV_API=http://localhost:8790 VITE_ACCESS_DEV_BYPASS=1 npm run dev
+```
+
+Open **http://localhost:5173** (not 127.0.0.1: the dev server's CORS allows exactly `http://localhost:5173`).
+A **VOLUME** button appears with the other view buttons.
+
+**Signing in locally** ([docs/access/LOCAL_TESTING.md](../access/LOCAL_TESTING.md)):
+- Quickest: `VITE_ACCESS_DEV_BYPASS=1` (above). It needs `vite dev` and a localhost host. The user is
+  `dev-review@localhost` unless you set `VITE_ACCESS_DEV_BYPASS_EMAIL`.
+- Full flow: run the access dev exchange server and docker MySQL from LOCAL_TESTING.md section 3, start the UI with
+  `VITE_ACCESS_DEV_API=http://localhost:8787 VITE_ACCESS_DATA_AUTH=iam` **plus** the two `VITE_VOLUME_*` variables,
+  and open a link minted with `access-admin.ts mint`.
+
+Either way, news and the server watchlist are still read from the deployed API as today; only volume data comes
+from the local dev server.
+
+**Your watchlist decides the 1.2x / 2.0x threshold**: `interestTickers` in localStorage plus `getTickersOfInterest`.
+Locally that list is usually empty, so set it in the DevTools console to match the watchlist file (plus one name
+with no ticks):
+
+```js
+localStorage.setItem('interestTickers', JSON.stringify(
+  ['AAPL US', 'NVDA US', 'TSLA US', 'MSFT US', 'AMD US', 'MEI US', 'COTY US', 'JACK US', 'QUIET US']
+    .map(ticker => ({ ticker, ts: Date.now() }))))
+location.reload()
+```
+
+What to check:
+
+| Check | Expected |
+|---|---|
+| Tab title | `(N) JC News - AAPL`, N = watchlist names at >= 1.2x (cleared below 1.1x). No prefix when N = 0, after the `closed` scenario, and after Sign out |
+| VOLUME button | Same N as a count; an unread dot when a watchlist name newly crosses while you are on another view |
+| Watchlist scope | Flagged names first; names with a spike today (◆) even if below 1.2x; "Quiet (n)" collapsed and greyed; QUIET shows "no volume data" |
+| Market scope | "Top 100 by ratio; N names at or above 2.0x"; rows below their threshold dimmed; ★ = your watchlist (1.2x); "Show more" up to 300 |
+| Rows | Bar on a square-root scale to 6x, marks at 1.0x and at the row's threshold, ratio and ▲ count printed; arrow keys move between rows |
+| Re-sort | At most every 5 s; frozen while the mouse is over the list or a row is selected ("Apply sort" appears) |
+| Detail pane | Sparkline (today vs normal, shaded above normal, ◆ at spike minutes), crossed-at times, news, "Open news for X" |
+| Spike feed / heatmap | Newest spikes first, click selects the ticker; heatmap collapsible, top 25 rows |
+| Chips | "Vol 1.4x" beside watchlist tickers in the WATCHLIST table and beside the search box (only at or above the threshold) |
+| States | `preopen`: "Market not open", then "Warming up"; `stale`: amber "Volume feed delayed" after 90 s; `closed`: "Closed. Final ratios as of …" |
+| Reload | The page comes back from the snapshot, not blank |
+
+The simulated clock can differ from the real one (for example a 09:45 replay at 8 PM). The page takes the session
+phase from the detector's `status`, and staleness from when the browser last received a batch, so a replay looks
+like a live day. Right after a reload in a replay, "stale" can show for a moment until the next batch arrives.
+
+## 5. Stop everything
+
+```bash
+# Ctrl-C the UI, the fake publisher and the dev server (it flushes the JSON store on exit), then:
+docker stop jcnews-volume-ddb          # only if you started DynamoDB Local
+git status                             # amplify_outputs.json must not show up as staged
+```
+
+## 6. Check the flag-off build
+
+```bash
+cd ~/Documents/jcnews/Amplify
+npm run test:dj && npm run test:viewer && npm run test:access && npm run test:volume
+npm run build                          # VITE_VOLUME_PAGE unset (or anything but "true")
+```
+
+With the flag off there is no VOLUME button, no chips, no title prefix, and no volume request of any kind. The
+main CSS is byte-identical to `main`. The build still writes the (never requested) `VolumePage` / `VolumeChip` /
+`volume.css` chunk files, and the main bundle preloads one shared chunk, because Vite splits chunks before it
+removes the dead lazy imports. To see the page in a production-style build, rebuild with
+`VITE_VOLUME_PAGE=true npm run build`. That build has no data source until the AppSync operations exist
+(sandbox phase): `VITE_VOLUME_DEV_API` only works under `vite dev`.
+
+## Notes for the sandbox phase
+
+- **Table key.** One table, partition key `VOL#<sessionDate>`, sort key `STATE#<ticker>` / `CURVE#<ticker>` /
+  `SPIKE#<ticker>#<time>#<alertId>` / `STATUS`, plus `VOL#META / LATEST`. The doc's "key `sessionDate#ticker`" is
+  the partition and sort key together. The date is the partition so the snapshot can rank a whole day with one Query
+  (the doc's alternative, `sessionDate#ticker` as the partition, would need a Scan or a GSI for the top 300). TTL
+  attribute `ttl`, 3 days. All of a day's writes go to one partition. That is fine at ~1,300 small items per poll
+  (on-demand mode), but watch it in the sandbox.
+- **DynamoDB client.** `amplify/functions/volume-ingest/dynamoHttp.ts` is a small fetch + SigV4 client (checked
+  against aws4fetch in the tests) so no new package was needed. It can be swapped for `@aws-sdk/client-dynamodb`
+  behind the same `DynamoApi` interface.
+- **AppSync transport.** `src/volume/volumeTransport.ts` (`appsyncTransport`) is written but untested. With today's
+  `amplify_outputs.json` the client has no volume operations, so it reports "not available" and makes no call.
+  Check in the sandbox that the generated selection set includes the nested `status` / `alerts` / `curves` fields
+  and that `countAtOrAbove` (AWSJSON) arrives as a string (the UI accepts both).
