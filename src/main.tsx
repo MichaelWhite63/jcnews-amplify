@@ -8,6 +8,7 @@ import './index.css'
 import StoryFontPicker from './StoryFontPicker'
 import { isHandoffEnabled, startHandoff, type ChannelLike, type LocksLike } from './viewer/handoff'
 import HandedOffScreen from './viewer/HandedOffScreen'
+import { titleOwner } from './volume/titleOwner'
 
 const root = ReactDOM.createRoot(document.getElementById('root')!)
 
@@ -48,7 +49,8 @@ if (!isHandoffEnabled(SINGLE_TAB_FLAG)) {
     closeWindow: () => window.close(),
     // replaceState only: any new history entry would stop window.close() from working.
     replaceUrl: (search) => window.history.replaceState(window.history.state, '', `${window.location.pathname}${search}${window.location.hash}`),
-    setTitle: (t) => { document.title = t },
+    // One title owner (src/volume/titleOwner.ts): the flash ends on the base title, which restores any volume prefix.
+    setTitle: (t) => titleOwner.show(t),
     setTimer: (fn, ms) => window.setTimeout(fn, ms),
     clearTimer: (h) => window.clearTimeout(h as number),
   })
