@@ -1,0 +1,97 @@
+// Render smoke test: the Volume page and its detail pane render real simulated data without throwing.
+// Run with the CSS stub: node --import tsx --import ./src/volume/__tests__/cssStub.mjs --test ...
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { buildUniverse, DetectorSim, generateSpikes } from '../../../amplify/scripts/volume/fakeModel'
+import { etToUtcMs } from '../../../amplify/functions/volume-ingest/volumeCore'
+import type { VolumeFeed } from '../useVolumeFeed'
+import VolumePage, { Detail, type VolumePageProps } from '../VolumePage'
+import { applyBatch, emptyFeed, marketPhase, pruneMarket, recomputeFlags, titleCount, watchFlaggedCount } from '../volumeModel'
+
+const DATE = '2026-12-11'
+const watch = new Set(['AAPL US', 'NVDA US', 'TSLA US', 'QUIET US'])
+
+function simulatedFeed(untilMinute: number): VolumeFeed {
+  const universe = buildUniverse({ size: 2800, seed: 7, scenario: 'normal', include: watch })
+  const sim = new DetectorSim({ date: DATE, scenario: 'normal', universe, spikes: generateSpikes(DATE, universe, 400, 7) })
+  const s = emptyFeed()
+  s.loaded = true
+  let last = 0
+  for (let m = 585; m <= untilMinute; m++) {
+    last = etToUtcMs(DATE, m)
+    applyBatch(s, sim.poll(last, new Set([...watch].filter(t => t !== 'QUIET US'))), last)
+    recomputeFlags(s, watch)
+    pruneMarket(s, watch)
+  }
+  const phase = marketPhase(s, last + 5000)
+  return {
+    enabled: true, version: 1, state: s, watch, phase,
+    flaggedWatchCount: watchFlaggedCount(s, watch), titleCount: titleCount(s, watch, phase),
+    crossSeq: 0, lastCrossed: [], error: null, transportKind: 'dev',
+  }
+}
+
+const props = (feed: VolumeFeed): VolumePageProps => ({
+  feed, nowMs: Date.parse(feed.state.status!.asOf) + 5000, displayTicker: t => t.replace(/ US$/, ''),
+  interestFeed: [], renderStory: () => null, loadTickerNews: async () => [], onOpenNews: () => {},
+  focusTicker: null, onFocusHandled: () => {},
+})
+
+test('Volume page renders a simulated morning: rows, quiet group, spike feed, heatmap', () => {
+  const feed = simulatedFeed(11 * 60)
+  assert.equal(feed.phase, 'live')
+  const html = renderToStaticMarkup(<VolumePage {...props(feed)} />)
+  assert.match(html, /As of <b>11:00:00 ET<\/b> \(live\)/)
+  assert.match(html, /Market tilt: median/)
+  assert.match(html, /class="vol-row /)
+  assert.match(html, /Quiet \(\d+\)/)
+  assert.match(html, /QUIET<\/span>.*?no volume data/s, 'a watchlist name without ticks is listed, greyed')
+  assert.match(html, /Spike feed \(\d+ today\)/)
+  assert.match(html, /Ratio by time of day/)
+  assert.ok(!/#f87171|#fbbf24|importance-high/.test(html), 'no news-importance colors')
+})
+
+test('Market scope renders the top 100 and the 2.0x count', () => {
+  const store = new Map([['volume.scope', 'market']])
+  ;(globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: () => {} }
+  try {
+    const feed = simulatedFeed(10 * 60 + 30)
+    const html = renderToStaticMarkup(<VolumePage {...props(feed)} />)
+    assert.match(html, /Top 100 by ratio; [\d,]+ names at or above 2\.0x/)
+    assert.equal((html.match(/class="vol-row /g) ?? []).length, 100)
+    assert.match(html, /Show more/)
+  } finally {
+    delete (globalThis as any).localStorage
+  }
+})
+
+test('Detail pane: sparkline, crossing times, news link', () => {
+  const feed = simulatedFeed(11 * 60)
+  const ticker = [...feed.state.latest.values()].sort((a, b) => (b.cumRatio ?? 0) - (a.cumRatio ?? 0))[0].ticker
+  const html = renderToStaticMarkup(<Detail {...props(feed)} ticker={ticker} onClose={() => {}} spikesOn />)
+  assert.match(html, /<polyline class="vol-spark-today" points="[\d.,\s]+"/)
+  assert.match(html, /<polyline class="vol-spark-base"/)
+  assert.match(html, /Crossed 1\.2x at/)
+  assert.match(html, new RegExp(`Open news for ${ticker}`))
+})
+
+test('States: warm-up, stale and closed banners', () => {
+  const warm = simulatedFeed(584) // nothing scored yet; status from the last poll is 09:44
+  warm.state.status = { ...warm.state.status!, asOf: new Date(etToUtcMs(DATE, 580)).toISOString().replace('.000', ''), session: 'open', sessionDate: DATE }
+  warm.state.lastUpdateMs = etToUtcMs(DATE, 580)
+  warm.phase = marketPhase(warm.state, etToUtcMs(DATE, 580) + 1000)
+  assert.equal(warm.phase, 'warmup')
+  assert.match(renderToStaticMarkup(<VolumePage {...props(warm)} />), /Warming up: the first 15 minutes are not scored/)
+
+  const stale = simulatedFeed(10 * 60)
+  stale.phase = marketPhase(stale.state, stale.state.lastUpdateMs! + 120_000)
+  assert.equal(stale.phase, 'stale')
+  assert.match(renderToStaticMarkup(<VolumePage {...props(stale)} nowMs={stale.state.lastUpdateMs! + 120_000} />), /Volume feed delayed, last update 10:00:00 ET/)
+
+  const closed = simulatedFeed(10 * 60)
+  closed.state.status = { ...closed.state.status!, session: 'closed' }
+  closed.phase = marketPhase(closed.state, closed.state.lastUpdateMs! + 1000)
+  assert.equal(titleCount(closed.state, watch, closed.phase), 0, 'title prefix removed at the close')
+  assert.match(renderToStaticMarkup(<VolumePage {...props(closed)} />), /Closed\. Final ratios as of/)
+})

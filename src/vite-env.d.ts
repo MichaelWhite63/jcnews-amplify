@@ -10,5 +10,9 @@ interface ImportMetaEnv {
   readonly VITE_ACCESS_DEV_BYPASS_SOURCES?: string
   /** Single news tab handoff (src/viewer/handoff.ts). Only the exact value 'true' turns it on. */
   readonly VITE_SINGLE_TAB_HANDOFF?: string
+  /** Volume page (src/volume). Only the exact value 'true' turns it on. */
+  readonly VITE_VOLUME_PAGE?: string
+  /** LOCAL TESTING ONLY: base URL of amplify/scripts/volume/dev-server.ts (ignored in production builds). */
+  readonly VITE_VOLUME_DEV_API?: string
 }
 interface ImportMeta { readonly env: ImportMetaEnv }

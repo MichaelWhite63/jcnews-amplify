@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, lazy, Suspense, Fragment } from 'react'
 import { generateClient } from 'aws-amplify/data'
 import type { Schema } from '../amplify/data/resource'
 // Macro panels — imports retained for future live data integration
@@ -19,6 +19,10 @@ import { groupStories } from './watchlistGroups'
 import { levelOf, passesLevel, type LevelFilter } from './watchlistViz'
 import WatchlistTimeline, { Segmented } from './WatchlistTimeline'
 import WatchlistHeatmap from './WatchlistHeatmap'
+import { titleOwner } from './volume/titleOwner'
+import { VOLUME_DEV_API, VOLUME_PAGE_ON } from './volume/flag'
+import { useVolumeFeed } from './volume/useVolumeFeed'
+import { appsyncTransport, devTransport } from './volume/volumeTransport'
 import './App.css'
 import './access/access.css'
 
@@ -54,6 +58,11 @@ interface RelatedCompany {
 // the AppSync Lambda authorizer validates the signed session. The legacy guest-IAM mode is
 // no longer used by the UI (it stays enabled on the API until phase 2).
 const client = generateClient<Schema>()
+
+// Volume page (VITE_VOLUME_PAGE, default off): page, chips and nav count load only when the flag is on.
+const VolumePage = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumePage')) : null
+const VolumeChip = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip')) : null
+const VolumeNavCount = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip').then(m => ({ default: m.VolumeNavCount }))) : null
 
 const VIEW_TO_SCREEN_KEY: Record<string, string> = {
   oil_news:        'oil',
@@ -120,7 +129,7 @@ function App() {
   const [showIndustryDropdown, setShowIndustryDropdown] = useState(false)
   const [selectedArticle, setSelectedArticle] = useState<NewsArticle | null>(null)
   const [selectedDjArticle, setSelectedDjArticle] = useState<DowJonesArticle | null>(null)
-  const [activeView, setActiveView] = useState<'db' | 'oil_news' | 'rates_news' | 'fx_news' | 'inflation_news' | 'employment_news' | 'trade_news' | 'interest_list' | 'watchlist_timeline' | 'watchlist_heatmap'>('db')
+  const [activeView, setActiveView] = useState<'db' | 'oil_news' | 'rates_news' | 'fx_news' | 'inflation_news' | 'employment_news' | 'trade_news' | 'interest_list' | 'watchlist_timeline' | 'watchlist_heatmap' | 'volume'>('db')
   const [interestTickers, setInterestTickers] = useState<string[]>(() => {
     try {
       const stored = JSON.parse(localStorage.getItem('interestTickers') || '[]')
@@ -145,6 +154,15 @@ function App() {
     const id = setInterval(() => setNowMs(Date.now()), NEW_ARTICLE_TICK_MS)
     return () => clearInterval(id)
   }, [])
+  // Volume feed lives at App level (nav count, tab title, chips). Inert when VITE_VOLUME_PAGE is off.
+  const volumeFeed = useVolumeFeed({
+    enabled: VOLUME_PAGE_ON,
+    watchTickers: interestTickers,
+    nowMs,
+    sessionKey: access.session,
+    makeTransport: () => (VOLUME_DEV_API ? devTransport(VOLUME_DEV_API) : appsyncTransport(client, authOpts)),
+  })
+  const [volumeFocus, setVolumeFocus] = useState<string | null>(null)
   const [importanceFilter, setImportanceFilter] = useState<string>('All')
   const [zxyzTypeFilter, setZxyzTypeFilter] = useState<string>('Both')
   const [dropdownPosition, setDropdownPosition] = useState({ top: 0, left: 0 })
@@ -330,8 +348,23 @@ function App() {
   }, [access.session])
 
   useEffect(() => {
-    document.title = `JC News - ${ticker}`
+    titleOwner.setBaseTitle(`JC News - ${ticker}`)
   }, [ticker])
+
+  // Tab title "(N) JC News - TICKER": N = watchlist names flagged right now (0 = no prefix). Removed on unmount
+  // (sign-out). Spikes and market names never count.
+  useEffect(() => {
+    if (!VOLUME_PAGE_ON) return
+    titleOwner.setPrefix(volumeFeed.titleCount > 0 ? `(${volumeFeed.titleCount})` : '')
+  }, [volumeFeed.titleCount])
+  useEffect(() => () => { if (VOLUME_PAGE_ON) titleOwner.setPrefix('') }, [])
+
+  // Unread dot on the VOLUME button for a new cross of a watchlist name.
+  useEffect(() => {
+    if (VOLUME_PAGE_ON && volumeFeed.crossSeq > 0 && activeView !== 'volume') {
+      setUnreadScreens(prev => ({ ...prev, volume: true }))
+    }
+  }, [volumeFeed.crossSeq])
 
   useEffect(() => {
     if (!tableScrollRef.current) return
@@ -575,7 +608,7 @@ function App() {
   }
 
   useEffect(() => {
-    if (activeView !== 'db' && activeView !== 'interest_list' && activeView !== 'watchlist_timeline' && activeView !== 'watchlist_heatmap') {
+    if (activeView !== 'db' && activeView !== 'interest_list' && activeView !== 'watchlist_timeline' && activeView !== 'watchlist_heatmap' && activeView !== 'volume') {
       // Wait for permissions to resolve before fetching when a userEmail is present
       if (!userEmail || allowedSources !== undefined) {
         fetchMacroNews(activeView)
@@ -640,12 +673,29 @@ function App() {
     interest_list: 'Watchlist',
     watchlist_timeline: 'Watchlist Timeline',
     watchlist_heatmap: 'Watchlist Heatmap',
+    volume: 'Volume',
   }
   const viewTitle = (view: string) =>
     VIEW_TITLES[view] ??
     view.replace(/_news$/, '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
 
   const displayTicker = (t: string) => t.replace(/ US$/, '')
+
+  // Volume page helpers (only used when VITE_VOLUME_PAGE is on).
+  const openVolume = (t: string) => {
+    setVolumeFocus(t.trim().toUpperCase())
+    clearUnread('volume')
+    setActiveView('volume')
+  }
+  const loadTickerNewsForVolume = async (t: string): Promise<NewsArticle[]> => {
+    const { data: result, errors } = await client.queries.getTickerNews({
+      ticker: t,
+      limit: 10,
+      ...(allowedSources !== undefined && { allowedSources }),
+    }, authOpts())
+    if (errors) throw new Error(errors[0].message)
+    return collapseToLatestTake(((result as TickerNewsData | null)?.newsArticles ?? []).filter(Boolean))
+  }
 
   // The expanded story (actions + StoryDetail), shared by the Watchlist table, Timeline and Heatmap.
   const renderInterestStory = (article: NewsArticle) => (
@@ -745,6 +795,11 @@ function App() {
             placeholder="Enter ticker (e.g., AAPL)"
           />
           <button onClick={() => runSearch(ticker)}>Search</button>
+          {VolumeChip && (
+            <Suspense fallback={null}>
+              <VolumeChip feed={volumeFeed} ticker={searchTicker} onOpen={openVolume} />
+            </Suspense>
+          )}
           <button className="theme-toggle" onClick={() => setDarkMode(d => !d)} title="Toggle dark mode">
             {darkMode ? '☀' : '☾'}
           </button>
@@ -772,7 +827,21 @@ function App() {
       <div className="split-container">
         {/* Left Side - News Table */}
         <section className="news-table-section">
-          {activeView === 'watchlist_timeline' ? (
+          {activeView === 'volume' && VolumePage ? (
+            <Suspense fallback={<p className="viz-empty">Loading…</p>}>
+              <VolumePage
+                feed={volumeFeed}
+                nowMs={nowMs}
+                displayTicker={displayTicker}
+                interestFeed={interestFeed}
+                renderStory={renderInterestStory}
+                loadTickerNews={loadTickerNewsForVolume}
+                onOpenNews={(t) => runSearch(t)}
+                focusTicker={volumeFocus}
+                onFocusHandled={() => setVolumeFocus(null)}
+              />
+            </Suspense>
+          ) : activeView === 'watchlist_timeline' ? (
             <WatchlistTimeline
               feed={interestFeed}
               nowMs={nowMs}
@@ -847,8 +916,8 @@ function App() {
                           <td className="ticker-cell">
                             <div className="ticker-chips">
                               {group.tickers.map(t => (
+                                <Fragment key={t}>
                                 <button
-                                  key={t}
                                   className="ticker-chip"
                                   aria-pressed={interestTickerFilter === t}
                                   title={interestTickerFilter === t ? 'Show all tickers' : `Show only ${displayTicker(t)}`}
@@ -856,6 +925,12 @@ function App() {
                                 >
                                   {displayTicker(t)}
                                 </button>
+                                {VolumeChip && (
+                                  <Suspense fallback={null}>
+                                    <VolumeChip feed={volumeFeed} ticker={t} onOpen={openVolume} />
+                                  </Suspense>
+                                )}
+                                </Fragment>
                               ))}
                             </div>
                           </td>
@@ -1151,7 +1226,7 @@ function App() {
 
         {/* Right Side - Security Panel + Oil Button */}
         {/* No company box on the watchlist views, so the buttons don't need its width: narrow the column */}
-        <div className={`right-column${activeView === 'interest_list' || activeView === 'watchlist_timeline' || activeView === 'watchlist_heatmap' ? ' right-column--narrow' : ''}`}>
+        <div className={`right-column${activeView === 'interest_list' || activeView === 'watchlist_timeline' || activeView === 'watchlist_heatmap' || activeView === 'volume' ? ' right-column--narrow' : ''}`}>
         {/* Macro panels hidden until live data source is available
         {activeView === 'oil_news' ? <OilPanel /> :
          activeView === 'rates_news' ? <RatesPanel /> :
@@ -1313,6 +1388,7 @@ function App() {
             ['interest_list',    'interest_list',   'WATCHLIST'],
             ['watchlist_timeline', 'watchlist_timeline', 'WATCHLIST TIMELINE'],
             ['watchlist_heatmap',  'watchlist_heatmap',  'WATCHLIST HEATMAP'],
+            ...(VOLUME_PAGE_ON ? [['volume', 'volume', 'VOLUME']] : []),
           ] as [string, string, string][]).map(([view, key, label]) => (
             <button
               key={view}
@@ -1320,6 +1396,9 @@ function App() {
               onClick={() => { clearUnread(key); setActiveView(v => v === view ? 'db' : view as any) }}
             >
               {label}
+              {view === 'volume' && VolumeNavCount && (
+                <Suspense fallback={null}><VolumeNavCount count={volumeFeed.flaggedWatchCount} /></Suspense>
+              )}
               {unreadScreens[key] && <span className="unread-dot" />}
             </button>
           ))}

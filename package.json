@@ -11,7 +11,8 @@
     "sandbox": "npx ampx sandbox --dir-to-watch amplify",
     "test:access": "node --import tsx --test src/access/__tests__/*.test.ts && npm --prefix amplify run -s test:access",
     "test:dj": "node --import tsx --test src/__tests__/*.test.ts",
-    "test:viewer": "node --import tsx --test src/viewer/__tests__/*.test.ts"
+    "test:viewer": "node --import tsx --test src/viewer/__tests__/*.test.ts",
+    "test:volume": "node --import tsx --import ./src/volume/__tests__/cssStub.mjs --test src/volume/__tests__/*.test.ts src/volume/__tests__/*.test.tsx && npm --prefix amplify run -s test:volume"
   },
   "dependencies": {
     "@aws-amplify/ui-react": "^6.0.0",

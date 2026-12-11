@@ -1,0 +1,155 @@
+/* Volume page (docs/volume/VOLUME_PAGE_DESIGN.md 2.3, 2.7). Own hue family, cyan to magenta: red/amber already
+   mean news importance. Tier text colors are checked for 4.5:1 contrast in src/volume/__tests__ (TIER_TEXT). */
+
+:root {
+  --vol-t1: #67e8f9;
+  --vol-t2: #06b6d4;
+  --vol-t3: #e879f9;
+  --vol-on-t2: #04222b;
+  --vol-spike: #818cf8;
+  --vol-track: rgba(255, 255, 255, 0.06);
+}
+:root.light {
+  --vol-t1: #0e7490;
+  --vol-t2: #155e75;
+  --vol-t3: #a21caf;
+  --vol-on-t2: #ffffff;
+  --vol-spike: #6366f1;
+  --vol-track: rgba(0, 0, 0, 0.06);
+}
+@media (prefers-color-scheme: light) {
+  :root:not(.dark) {
+    --vol-t1: #0e7490;
+    --vol-t2: #155e75;
+    --vol-t3: #a21caf;
+    --vol-on-t2: #ffffff;
+    --vol-spike: #6366f1;
+    --vol-track: rgba(0, 0, 0, 0.06);
+  }
+}
+
+.vol-t0 { color: var(--text-muted); }
+.vol-t1 { color: var(--vol-t1); }
+.vol-t2 { color: var(--vol-t2); }
+.vol-t3 { color: var(--vol-t3); }
+.vol-bg0 { background: var(--text-muted); }
+.vol-bg1 { background: var(--vol-t1); }
+.vol-bg2 { background: var(--vol-t2); }
+.vol-bg3 { background: var(--vol-t3); }
+
+/* Chip beside tickers elsewhere in the app */
+.vol-chip { margin-left: 0.25rem; padding: 0.05rem 0.45rem; border: 1px solid currentColor; border-radius: 999px; background: transparent; font: inherit; font-size: 0.75rem; font-weight: 700; line-height: 1.4; white-space: nowrap; cursor: pointer; }
+.vol-chip.vol-t2 { background: var(--vol-t2); border-color: var(--vol-t2); color: var(--vol-on-t2); }
+.vol-chip.vol-t3 { background: transparent; color: var(--vol-t3); }
+
+/* Nav count on the VOLUME button */
+.vol-nav-count { display: inline-block; min-width: 1.4em; margin-left: 0.4rem; padding: 0 0.35rem; border-radius: 999px; background: var(--vol-t1); color: #04222b; font-size: 0.75rem; font-weight: 700; line-height: 1.5; text-align: center; }
+:root.light .vol-nav-count { color: #fff; }
+
+/* Page */
+.vol .viz-controls { row-gap: 0.5rem; }
+.vol-search { width: 6.5rem; min-height: 32px; padding: 0 0.5rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-secondary); color: var(--text-primary); font: inherit; font-size: 0.8125rem; text-transform: uppercase; }
+.vol-banner { margin: 0; padding: 0.6rem 1rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); color: var(--text-secondary); font-size: 0.875rem; }
+.vol-banner--stale { border-color: #f59e0b; color: #fbbf24; }
+:root.light .vol-banner--stale { color: #92400e; }
+.vol-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.vol-layout { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
+.vol-main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.vol-side { flex: 1 1 320px; }
+.vol-side h3 { margin: 0; }
+.vol-side h4 { margin: 0.75rem 0 0.25rem; font-size: 0.8125rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-secondary); }
+
+.vol-list-head, .vol-row { display: grid; grid-template-columns: 82px 104px minmax(120px, 1fr) 92px 150px; align-items: center; gap: 0.5rem; }
+.vol-list-head { padding: 0 0.75rem; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); }
+.vol-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); overflow: hidden; }
+.vol-list li + li { border-top: 1px solid var(--border); }
+.vol-row { width: 100%; min-height: 40px; padding: 0.25rem 0.75rem; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 0.875rem; text-align: left; cursor: pointer; }
+.vol-row:hover { background: var(--bg-hover); }
+.vol-row:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: -2px; }
+.vol-row.sel { background: var(--accent-dim); }
+.vol-row.quiet .vol-tk, .vol-row.quiet .vol-crossed { color: var(--text-muted); }
+.vol-row.quiet .vol-fill { opacity: 0.45; }
+.vol-row.new { animation: vol-glow 1.6s ease-in-out infinite; }
+@keyframes vol-glow { 0%, 100% { box-shadow: inset 3px 0 0 transparent; } 50% { box-shadow: inset 3px 0 0 var(--vol-t1); } }
+.vol--dim .vol-list { opacity: 0.6; }
+.vol-tk { font-weight: 700; white-space: nowrap; }
+.vol-star { margin-left: 0.25rem; color: var(--text-secondary); font-size: 0.75rem; }
+.vol-ratio { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vol-tier { margin-left: 0.2rem; font-size: 0.6875rem; letter-spacing: -0.05em; }
+.vol-nodata { color: var(--text-muted); font-weight: 400; font-size: 0.8125rem; }
+.vol-rel { margin-left: 0.35rem; color: var(--text-secondary); font-weight: 400; font-size: 0.75rem; }
+.vol-crossed { color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.vol-newscol { display: flex; gap: 0.35rem; align-items: center; overflow: hidden; }
+
+/* Bullet bar: sqrt scale 0..6x, marks at 1.0x and at the row's threshold */
+.vol-bar { position: relative; display: block; height: 12px; border-radius: 3px; background: var(--vol-track); }
+.vol-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
+.vol-mark { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text-secondary); }
+.vol-mark.thr { width: 0; border-left: 2px dashed var(--text-primary); background: transparent; }
+.vol-cap { position: absolute; right: 2px; top: -2px; font-size: 0.625rem; font-weight: 700; color: var(--bg-card); }
+.vol-mark-key { display: inline-block; height: 14px; }
+.vol-mark-key.one { width: 2px; background: var(--text-secondary); }
+.vol-mark-key.thr { border-left: 2px dashed var(--text-primary); }
+.vol-swatch { display: block; width: 14px; height: 10px; border-radius: 2px; }
+
+/* Spikes: outlined indigo diamond, filled when strict10 (5-min volume >= 10x) */
+.vol-diamond { display: inline-block; width: 8px; height: 8px; margin: 0 3px; border: 1.5px solid var(--vol-spike); transform: rotate(45deg); }
+.vol-diamond.strict { background: var(--vol-spike); }
+.vol-spike-mark { margin-left: 0.3rem; color: var(--vol-spike); font-size: 0.75rem; }
+
+.vol-signal, .vol-news, .vol-nonews, .vol-tag { padding: 0.05rem 0.4rem; border-radius: var(--radius-sm); font-size: 0.6875rem; font-weight: 600; white-space: nowrap; }
+.vol-signal { border: 1px solid var(--vol-t3); color: var(--vol-t3); }
+.vol-signal.solid { background: var(--vol-t2); border-color: var(--vol-t2); color: var(--vol-on-t2); }
+.vol-news { border: 1px solid var(--border-accent); color: var(--accent-hover); }
+.vol-nonews { border: 1px dashed var(--text-muted); color: var(--text-secondary); }
+.vol-tag { border: 1px solid var(--border); color: var(--text-secondary); }
+.vol-up { color: var(--green); }
+.vol-down { color: var(--text-secondary); }
+
+.vol-quiet summary, .vol-panel summary { cursor: pointer; padding: 0.4rem 0; color: var(--text-secondary); font-size: 0.875rem; font-weight: 600; }
+.vol-panel { border-top: 1px solid var(--border); }
+.vol-more { align-self: flex-start; margin-left: 0; }
+.vol-skeleton { display: flex; flex-direction: column; gap: 6px; }
+.vol-skeleton span { height: 36px; border-radius: var(--radius-sm); background: var(--bg-hover); animation: vol-skel 1.2s ease-in-out infinite; }
+@keyframes vol-skel { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
+
+/* Sparkline */
+.vol-spark { margin: 0; }
+.vol-spark svg { display: block; width: 100%; height: auto; }
+.vol-spark-today { fill: none; stroke: var(--vol-t1); stroke-width: 2; }
+.vol-spark-base { fill: none; stroke: var(--text-secondary); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.vol-spark-above { fill: var(--vol-t1); opacity: 0.18; }
+.vol-spark-spike { fill: var(--bg-card); stroke: var(--vol-spike); stroke-width: 1.5; }
+.vol-spark-spike.strict { fill: var(--vol-spike); }
+.vol-spark-axis { position: relative; height: 16px; font-size: 0.6875rem; color: var(--text-secondary); }
+.vol-spark-axis span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.vol-spark-legend { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; font-size: 0.75rem; color: var(--text-secondary); }
+.vol-spark-legend span { display: inline-flex; align-items: center; gap: 0.3rem; }
+.vol-key { display: inline-block; width: 14px; height: 0; border-top: 2px solid var(--vol-t1); }
+.vol-key.base { border-top: 2px dashed var(--text-secondary); }
+.vol-key.above { height: 8px; border: 0; background: var(--vol-t1); opacity: 0.3; }
+.vol-detail-spikes { margin: 0.25rem 0; padding-left: 1rem; font-size: 0.8125rem; color: var(--text-secondary); }
+.vol-open-news { margin: 0.75rem 0 0; }
+
+/* Ratio-by-time heatmap */
+.vol-heat { display: flex; flex-direction: column; gap: 2px; overflow-x: auto; padding-bottom: 0.5rem; }
+.vol-heat-row { display: grid; grid-template-columns: 72px repeat(25, minmax(14px, 1fr)); gap: 2px; align-items: center; min-width: 520px; }
+.vol-heat-head span { font-size: 0.6875rem; color: var(--text-secondary); white-space: nowrap; }
+.vol-heat-tk { border: 0; padding: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 0.8125rem; font-weight: 600; text-align: left; cursor: pointer; }
+.vol-heat-cell { height: 16px; border-radius: 2px; }
+.vol-heat-cell.vol-bg0 { opacity: 0.25; }
+.vol-heat-cell.empty { background: var(--vol-track); }
+
+/* Spike feed */
+.vol-spikes { display: flex; flex-direction: column; gap: 0.5rem; }
+.vol-spike-list { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); }
+.vol-spike-list li + li { border-top: 1px solid var(--border); }
+.vol-spike-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; width: 100%; min-height: 34px; padding: 0.25rem 0.75rem; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 0.8125rem; text-align: left; cursor: pointer; }
+.vol-spike-line:hover { background: var(--bg-hover); }
+.vol-spike-line.new { animation: vol-glow 1.6s ease-in-out infinite; }
+.vol-spike-time { color: var(--text-secondary); font-variant-numeric: tabular-nums; min-width: 4.5rem; }
+
+@media (prefers-reduced-motion: reduce) {
+  .vol-row.new, .vol-spike-line.new, .vol-skeleton span { animation: none; }
+}

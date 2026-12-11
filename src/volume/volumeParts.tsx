@@ -1,0 +1,116 @@
+// Hand-built SVG/CSS pieces of the Volume page: sparkline, ratio-by-time heatmap, spike feed (sections 2.3, 2.10).
+import { useState } from 'react'
+import { CLOSE_MIN, etParts, etToUtcMs, OPEN_MIN } from '../../amplify/functions/volume-ingest/volumeCore'
+import { isNewArticle } from '../newArticle'
+import { timeTicks } from '../watchlistViz'
+import { fmtTimeET, Segmented } from '../WatchlistTimeline'
+import {
+  fmtRatio, HEAT_BUCKETS, ratioBuckets, sparkGeometry, spikeLabel, SPIKE_FEED, tierOf, TIER_NAME,
+  type CurvePoint, type VolRow, type VolumeAlert,
+} from './volumeModel'
+
+const W = 320
+const H = 120
+
+/** Cumulative volume today vs the normal (20-day) curve on a fixed 09:30-16:00 axis, with spike diamonds. */
+export function VolumeSparkline({ points, spikes, sessionDate, ticker }: {
+  points: CurvePoint[]; spikes: VolumeAlert[]; sessionDate: string | null; ticker: string
+}) {
+  if (points.length < 2) return <p className="viz-sub">Not enough data yet for a volume curve.</p>
+  const g = sparkGeometry(points, spikes, W, H)
+  const ticks = sessionDate ? timeTicks(etToUtcMs(sessionDate, OPEN_MIN), etToUtcMs(sessionDate, CLOSE_MIN), 5) : []
+  return (
+    <figure className="vol-spark">
+      <svg viewBox={`0 0 ${W} ${H}`} role="img"
+        aria-label={`${ticker}: cumulative volume today against normal. ${spikes.length} spike${spikes.length === 1 ? '' : 's'} today.`}>
+        {g.above.map((pts, i) => <polygon key={i} className="vol-spark-above" points={pts} />)}
+        <polyline className="vol-spark-base" points={g.base} />
+        <polyline className="vol-spark-today" points={g.today} />
+        {g.markers.map(m => (
+          <g key={m.spike.alertId} transform={`translate(${m.x.toFixed(1)} ${m.y.toFixed(1)})`}>
+            <rect className={`vol-spark-spike${m.spike.strict10 ? ' strict' : ''}`} x={-4} y={-4} width={8} height={8} transform="rotate(45)" />
+            <title>{spikeLabel(m.spike)}</title>
+          </g>
+        ))}
+      </svg>
+      <div className="vol-spark-axis" aria-hidden="true">
+        {ticks.map(t => <span key={t} style={{ left: `${(g.xOf(etParts(t).minute) / W) * 100}%` }}>{fmtTimeET(t)}</span>)}
+      </div>
+      <figcaption className="vol-spark-legend">
+        <span><i className="vol-key today" />today</span>
+        <span><i className="vol-key base" />normal (20d)</span>
+        <span><i className="vol-key above" />above normal</span>
+        <span><i className="vol-diamond" />5-min spike</span>
+      </figcaption>
+    </figure>
+  )
+}
+
+/** Rows = tickers, columns = 15-minute buckets from 09:45, cell = ratio at the bucket end (tier colors). */
+export function VolumeHeatmap({ rows, curves, displayTicker, onSelect }: {
+  rows: VolRow[]; curves: Map<string, CurvePoint[]>; displayTicker: (t: string) => string; onSelect: (t: string) => void
+}) {
+  if (!rows.length) return <p className="viz-empty">No rows to show.</p>
+  const label = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`
+  return (
+    <div className="vol-heat" role="group" aria-label="Ratio by time of day">
+      <div className="vol-heat-row vol-heat-head" aria-hidden="true">
+        <span />
+        {HEAT_BUCKETS.map((b, i) => <span key={b}>{i % 4 === 0 ? label(b) : ''}</span>)}
+      </div>
+      {rows.map(r => {
+        const cells = ratioBuckets(curves.get(r.ticker) ?? [])
+        return (
+          <div key={r.ticker} className="vol-heat-row">
+            <button className="vol-heat-tk" onClick={() => onSelect(r.ticker)}>{displayTicker(r.ticker)}</button>
+            {cells.map((v, i) => (
+              <span key={HEAT_BUCKETS[i]} className={`vol-heat-cell${v === null ? ' empty' : ` vol-bg${tierOf(v)}`}`}
+                title={v === null ? undefined : `${displayTicker(r.ticker)} ${label(HEAT_BUCKETS[i] + 15)} ET: ${fmtRatio(v)} (${TIER_NAME[tierOf(v)]})`} />
+            ))}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+type SpikeScope = 'all' | 'watch' | 'market'
+
+/** Newest first, one line per spike; click selects the ticker. Spikes do not change any count. */
+export function SpikeFeed({ spikes, watch, nowMs, displayTicker, onSelect }: {
+  spikes: VolumeAlert[]; watch: Set<string>; nowMs: number; displayTicker: (t: string) => string; onSelect: (t: string) => void
+}) {
+  const [scope, setScope] = useState<SpikeScope>('all')
+  const shown = spikes
+    .filter(s => scope === 'all' || (scope === 'watch') === watch.has(s.ticker))
+    .slice(0, SPIKE_FEED)
+  return (
+    <div className="vol-spikes">
+      <Segmented label="Show" options={[['all', 'All'], ['watch', 'Watchlist'], ['market', 'Market']]} value={scope} onChange={setScope} />
+      {shown.length === 0 ? <p className="viz-empty">No 5-minute spikes yet today.</p> : (
+        <ul className="vol-spike-list">
+          {shown.map(s => {
+            const up = (s.ret5ExcessPct ?? 0) >= 0
+            const isNew = isNewArticle(s.detectedAt, nowMs)
+            return (
+              <li key={s.alertId}>
+                <button className={`vol-spike-line${isNew ? ' new' : ''}`} onClick={() => onSelect(s.ticker)} aria-label={`${displayTicker(s.ticker)}: ${spikeLabel(s)}`}>
+                  <span className="vol-spike-time">{fmtTimeET(Date.parse(s.detectedAt))}</span>
+                  <i className={`vol-diamond${s.strict10 ? ' strict' : ''}`} aria-hidden="true" />
+                  <b>{displayTicker(s.ticker)}</b>
+                  {watch.has(s.ticker) && <span className="vol-star" title="On your watchlist">★</span>}
+                  <span>{s.volMult === null ? '–' : `${s.volMult.toFixed(1)}x vol`}</span>
+                  <span className={up ? 'vol-up' : 'vol-down'}>{up ? '▲' : '▼'} {s.ret5ExcessPct === null ? '–' : `${Math.abs(s.ret5ExcessPct).toFixed(1)}%`} vs SPY</span>
+                  <span>{s.price === null ? '' : `$${s.price.toFixed(2)}`}</span>
+                  {s.strict10 && <span className="vol-tag">10x</span>}
+                  {s.optFlag && <span className="vol-tag">options</span>}
+                  <span className={s.newsPrior120m ? 'vol-news' : 'vol-nonews'}>{s.newsPrior120m ? 'News' : 'Unexplained spike'}</span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,330 @@
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import type { NewsArticle } from '../djStory'
+import { isNewArticle } from '../newArticle'
+import { levelOf } from '../watchlistViz'
+import { fmtTimeET, Segmented } from '../WatchlistTimeline'
+import type { VolumeFeed } from './useVolumeFeed'
+import { useSavedSetting } from './useSavedSetting'
+import {
+  barFraction, BAR_CAP, buildRow, fmtClockEt, fmtRatio, marketTilt, MARKET_KEEP, MARKET_PAGE, OTHER_ON, RESORT_MS,
+  selectRows, spikeLabel, spikesByTicker, stableOrder, TIER_MARK, TIER_NAME, WATCH_ON,
+  type NewsFilter, type Phase, type RowQuery, type Scope, type ShowFilter, type SortKey, type SpikeFilter, type VolRow,
+} from './volumeModel'
+import { SpikeFeed, VolumeHeatmap, VolumeSparkline } from './volumeParts'
+import '../watchlistViz.css'
+import './volume.css'
+
+export interface VolumePageProps {
+  feed: VolumeFeed
+  nowMs: number
+  displayTicker: (t: string) => string
+  /** Session watchlist news (High/Medium stories are listed in the detail pane). */
+  interestFeed: NewsArticle[]
+  renderStory: (a: NewsArticle) => ReactNode
+  /** Fallback after a reload (interestFeed is empty): getTickerNews for the selected ticker. */
+  loadTickerNews: (ticker: string) => Promise<NewsArticle[]>
+  /** "Open news for X": same path as the Search button. */
+  onOpenNews: (ticker: string) => void
+  /** Ticker to select when the page opens from a chip. */
+  focusTicker: string | null
+  onFocusHandled: () => void
+}
+
+const SCOPES: [Scope, string][] = [['watchlist', 'Watchlist'], ['market', 'Market']]
+const SHOWS: [ShowFilter, string][] = [['all', 'All'], ['flagged', 'Flagged']]
+const SPIKES: [SpikeFilter, string][] = [['on', 'On'], ['off', 'Off']]
+const NEWS: [NewsFilter, string][] = [['any', 'Any'], ['with', 'With news'], ['without', 'No news']]
+const SORTS: [SortKey, string][] = [['ratio', 'Ratio'], ['crossed', 'Crossed'], ['dollar', '$ Vol'], ['pct', '% Chg'], ['az', 'A-Z'], ['news', 'News first']]
+const ids = <T extends string>(o: [T, string][]) => o.map(([v]) => v)
+
+const fmtAge = (ms: number) => (ms < 60000 ? `${Math.round(ms / 1000)}s ago` : `${Math.round(ms / 60000)}m ago`)
+const fmtVol = (n: number | null) => (n === null ? '–' : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)}k` : String(Math.round(n)))
+
+function Banner({ phase, feed }: { phase: Phase; feed: VolumeFeed }) {
+  const st = feed.state.status
+  const asOf = st ? fmtClockEt(st.asOf) : ''
+  switch (phase) {
+    case 'loading': return null
+    case 'offline': return <p className="vol-banner">No volume data for today.{st ? ` Showing the last session (${st.sessionDate}), dimmed.` : ''}</p>
+    case 'premarket': return <p className="vol-banner">Market not open. Volume starts after 09:45 ET.{st && st.session !== 'pre' ? ` Showing closing ratios from ${st.sessionDate}, dimmed.` : ''}</p>
+    case 'warmup': return <p className="vol-banner">Warming up: the first 15 minutes are not scored.</p>
+    case 'stale': return <p className="vol-banner vol-banner--stale" role="status">Volume feed delayed, last update {asOf} ET.</p>
+    case 'closed': return <p className="vol-banner">Closed. Final ratios as of {asOf} ET, {st?.sessionDate}.</p>
+    default: return null
+  }
+}
+
+function Bar({ row }: { row: VolRow }) {
+  const pct = (r: number) => `${(barFraction(r) * 100).toFixed(1)}%`
+  return (
+    <span className="vol-bar" aria-hidden="true">
+      {row.ratio !== null && <span className={`vol-fill vol-bg${row.tier}`} style={{ width: pct(row.ratio) }} />}
+      <i className="vol-mark one" style={{ left: pct(1) }} title="1.0x normal" />
+      <i className="vol-mark thr" style={{ left: pct(row.threshold) }} title={`${row.threshold.toFixed(1)}x threshold`} />
+      {row.ratio !== null && row.ratio > BAR_CAP && <span className="vol-cap">6x+</span>}
+    </span>
+  )
+}
+
+function rowLabel(r: VolRow, displayTicker: (t: string) => string): string {
+  const parts = [displayTicker(r.ticker)]
+  if (r.isWatch) parts.push('on your watchlist')
+  if (r.noData) parts.push('no volume data')
+  else parts.push(`${fmtRatio(r.ratio)} normal, ${TIER_NAME[r.tier]}`, r.flagged ? `flagged at ${r.threshold.toFixed(1)}x` : `below ${r.threshold.toFixed(1)}x`)
+  if (r.crossedAtMs !== null) parts.push(`crossed ${r.threshold.toFixed(1)}x at ${fmtTimeET(r.crossedAtMs)}`)
+  if (r.spikes.length) parts.push(`${r.spikes.length} five-minute spike${r.spikes.length > 1 ? 's' : ''}`)
+  if (r.thin) parts.push('thin volume')
+  parts.push(r.news ? 'news in the prior 2 hours' : 'no news')
+  return parts.join(', ')
+}
+
+export default function VolumePage(p: VolumePageProps) {
+  const { feed, nowMs, displayTicker } = p
+  const [scope, setScope] = useSavedSetting<Scope>('volume.scope', ids(SCOPES), 'watchlist')
+  const [show, setShow] = useSavedSetting<ShowFilter>('volume.show', ids(SHOWS), 'all')
+  const [spikes, setSpikes] = useSavedSetting<SpikeFilter>('volume.spikes', ids(SPIKES), 'on')
+  const [news, setNews] = useSavedSetting<NewsFilter>('volume.news', ids(NEWS), 'any')
+  const [sort, setSort] = useSavedSetting<SortKey>('volume.sort', ids(SORTS), 'ratio')
+  const [search, setSearch] = useState('')
+  const [marketLimit, setMarketLimit] = useState(MARKET_PAGE)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [hovering, setHovering] = useState(false)
+  const [resortTick, setResortTick] = useState(0)
+  const listRef = useRef<HTMLUListElement>(null)
+
+  const query: RowQuery = { scope, show, spikes, news, sort, search, marketLimit }
+  const queryKey = JSON.stringify(query)
+  const sel = useMemo(() => selectRows(feed.state, feed.watch, query), [feed.version, feed.watch, queryKey])
+
+  // Re-sort at most every 5 s, never while hovering or with a row selected ("Apply sort" forces it).
+  const paused = hovering || selected !== null
+  useEffect(() => {
+    if (paused) return
+    const id = setInterval(() => setResortTick(t => t + 1), RESORT_MS)
+    return () => clearInterval(id)
+  }, [paused])
+  const orderRef = useRef<{ tick: number; key: string; order: string[] }>({ tick: -1, key: '', order: [] })
+  if (orderRef.current.key !== queryKey || orderRef.current.tick !== resortTick) {
+    orderRef.current = { tick: resortTick, key: queryKey, order: sel.rows.map(r => r.ticker) }
+  }
+  const rows = stableOrder(orderRef.current.order, sel.rows, false)
+  const outOfOrder = rows.some((r, i) => r.ticker !== sel.rows[i]?.ticker)
+
+  // Opened from a chip: select that ticker, in the scope where it has a row.
+  useEffect(() => {
+    if (!p.focusTicker) return
+    setSelected(p.focusTicker)
+    setScope(feed.watch.has(p.focusTicker) ? 'watchlist' : 'market')
+    p.onFocusHandled()
+  }, [p.focusTicker])
+
+  // Announce only new crosses of watchlist names (not every update).
+  const [announce, setAnnounce] = useState('')
+  useEffect(() => {
+    if (feed.crossSeq > 0 && feed.lastCrossed.length) {
+      setAnnounce(`Volume above 1.2x normal: ${feed.lastCrossed.map(displayTicker).join(', ')}`)
+    }
+  }, [feed.crossSeq])
+
+  const onListKey = (e: KeyboardEvent<HTMLUListElement>) => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    const buttons = Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>('button.vol-row') ?? [])
+    const i = buttons.indexOf(document.activeElement as HTMLButtonElement)
+    const next = buttons[Math.max(0, Math.min(buttons.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))]
+    if (next) { e.preventDefault(); next.focus() }
+  }
+
+  const phase = feed.phase
+  const st = feed.state.status
+  const dim = phase === 'stale' || phase === 'premarket' || phase === 'offline'
+  const tilt = marketTilt(st)
+  const count20 = st?.countAtOrAbove?.['2.0'] ?? null
+  const select = (t: string) => setSelected(prev => (prev === t ? null : t))
+
+  const renderRow = (r: VolRow) => {
+    const isNew = r.flagged && r.crossedAtMs !== null && isNewArticle(new Date(r.crossedAtMs).toISOString(), nowMs)
+    const age = phase === 'stale' && r.alert ? fmtAge(nowMs - Date.parse(r.alert.detectedAt)) : null
+    return (
+      <li key={r.ticker}>
+        <button
+          className={`vol-row${r.flagged ? ' flagged' : ' quiet'}${selected === r.ticker ? ' sel' : ''}${isNew ? ' new' : ''}`}
+          aria-pressed={selected === r.ticker}
+          aria-label={rowLabel(r, displayTicker)}
+          onClick={() => select(r.ticker)}
+        >
+          <span className="vol-tk">{displayTicker(r.ticker)}{r.isWatch && scope === 'market' && <span className="vol-star" aria-hidden="true">★</span>}</span>
+          <span className={`vol-ratio vol-t${r.flagged ? r.tier : 0}`}>
+            {r.noData ? <span className="vol-nodata">no volume data</span> : <>
+              {fmtRatio(r.ratio)}<span className="vol-tier">{TIER_MARK[r.tier]}</span>
+              {r.spikes.length > 0 && <span className="vol-spike-mark" title={r.spikes.map(spikeLabel).join('\n')}>
+                <i className={`vol-diamond${r.spikes.some(s => s.strict10) ? ' strict' : ''}`} />{r.spikes.length > 1 ? r.spikes.length : ''}
+              </span>}
+              {r.relative !== null && <span className="vol-rel">{r.relative.toFixed(1)} rel</span>}
+            </>}
+          </span>
+          <Bar row={r} />
+          <span className="vol-crossed">{r.crossedAtMs !== null ? fmtTimeET(r.crossedAtMs) : '--'}{age && <small> · {age}</small>}</span>
+          <span className="vol-newscol" title={r.alert?.newsHeadline ?? undefined}>
+            {r.thin && <span className="vol-tag">thin</span>}
+            {r.signal === 'newsvol' ? <span className="vol-signal solid">News + Vol</span>
+              : r.signal === 'unexplained' ? <span className="vol-signal">Unexplained vol</span>
+              : r.news ? <span className="vol-news">News</span> : null}
+          </span>
+        </button>
+      </li>
+    )
+  }
+
+  const noWatchlist = scope === 'watchlist' && feed.watch.size === 0
+  const anyFlagged = scope === 'watchlist' ? sel.rows.some(r => r.flagged) : sel.rows.some(r => r.flagged)
+
+  return (
+    <div className={`viz vol${dim ? ' vol--dim' : ''}`}>
+      <div className="viz-toolbar">
+        <p className="viz-sub">
+          {st ? <>As of <b>{fmtClockEt(st.asOf)} ET</b> ({phase === 'live' ? 'live' : phase})</> : feed.error ?? 'Waiting for volume data…'}
+          {tilt.median !== null && <> · Market tilt: median <b>{fmtRatio(tilt.median)}</b>{tilt.relativeMode ? ' (busy day: "rel" = ratio ÷ median)' : ''}</>}
+          {' '}· Flag: normal 1.0x | watchlist {WATCH_ON.toFixed(1)}x | others {OTHER_ON.toFixed(1)}x
+        </p>
+        {outOfOrder && <button className="viz-close" onClick={() => setResortTick(t => t + 1)}>Apply sort</button>}
+      </div>
+      <div className="viz-controls">
+        <Segmented label="Scope" options={SCOPES} value={scope} onChange={(v) => { setScope(v); setMarketLimit(MARKET_PAGE) }} />
+        <Segmented label="Show" options={SHOWS} value={show} onChange={setShow} />
+        <Segmented label="Spikes" options={SPIKES} value={spikes} onChange={setSpikes} />
+        <Segmented label="News" options={NEWS} value={news} onChange={setNews} />
+        <Segmented label="Sort" options={SORTS} value={sort} onChange={setSort} />
+        <label className="viz-ctl">
+          <span className="viz-ctl-label">Find</span>
+          <input className="vol-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Ticker" aria-label="Find ticker" />
+        </label>
+      </div>
+      <div className="viz-legend">
+        <span><i className="vol-mark-key one" />1.0x normal</span>
+        <span><i className="vol-mark-key thr" />threshold (1.2x watchlist / 2.0x others)</span>
+        <span><i className="vol-swatch vol-bg1" />▲ 1.2-2x</span>
+        <span><i className="vol-swatch vol-bg2" />▲▲ 2-5x</span>
+        <span><i className="vol-swatch vol-bg3" />▲▲▲ 5x+</span>
+        <span><i className="vol-diamond" />5-min spike</span>
+        <span>grey = below its threshold</span>
+      </div>
+
+      <Banner phase={phase} feed={feed} />
+      <p className="vol-sr" aria-live="polite">{announce}</p>
+
+      <div className="vol-layout">
+        <div className="vol-main">
+          {scope === 'market' && (
+            <p className="viz-sub">Top {Math.min(marketLimit, sel.rows.length)} by ratio{count20 !== null ? `; ${count20.toLocaleString()} names at or above 2.0x` : ''}. Watchlist names (★) are flagged at 1.2x.</p>
+          )}
+          {phase === 'loading' ? (
+            <div className="vol-skeleton" aria-busy="true" aria-label="Loading volume data">{[0, 1, 2, 3].map(i => <span key={i} />)}</div>
+          ) : noWatchlist ? (
+            <p className="viz-empty">No watchlist yet. Waiting for ticker-of-interest events…</p>
+          ) : (
+            <>
+              {!anyFlagged && <p className="viz-empty">Nothing above {scope === 'watchlist' ? '1.2x' : '2.0x'} right now.</p>}
+              <div className="vol-list-head" aria-hidden="true">
+                <span>Ticker</span><span>Ratio</span><span>0x · 1x · T · 6x</span><span>Crossed</span><span>News</span>
+              </div>
+              <ul className="vol-list" ref={listRef} onKeyDown={onListKey}
+                onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
+                {rows.map(renderRow)}
+              </ul>
+              {scope === 'market' && sel.marketTotal > marketLimit && marketLimit < MARKET_KEEP && (
+                <button className="viz-close vol-more" onClick={() => setMarketLimit(l => Math.min(MARKET_KEEP, l + MARKET_PAGE))}>Show more</button>
+              )}
+              {sel.quiet.length > 0 && (
+                <details className="vol-quiet">
+                  <summary>Quiet ({sel.quiet.length})</summary>
+                  <ul className="vol-list" onKeyDown={onListKey}>{sel.quiet.map(renderRow)}</ul>
+                </details>
+              )}
+            </>
+          )}
+        </div>
+
+        <aside className="viz-side vol-side">
+          {selected ? <Detail key={selected} ticker={selected} {...p} onClose={() => setSelected(null)} spikesOn={spikes === 'on'} />
+            : <><h3>Details</h3><p className="viz-sub">Select a row for its volume curve, crossing times and news. Use the arrow keys to move between rows.</p></>}
+        </aside>
+      </div>
+
+      {spikes === 'on' && (
+        <details className="vol-panel" open>
+          <summary>Spike feed ({feed.state.spikes.length} today)</summary>
+          <SpikeFeed spikes={feed.state.spikes} watch={feed.watch} nowMs={nowMs} displayTicker={displayTicker} onSelect={(t) => setSelected(t)} />
+        </details>
+      )}
+      <details className="vol-panel">
+        <summary>Ratio by time of day (top 25)</summary>
+        <VolumeHeatmap rows={[...rows, ...sel.quiet].filter(r => !r.noData).slice(0, 25)} curves={feed.state.curves} displayTicker={displayTicker} onSelect={(t) => setSelected(t)} />
+      </details>
+    </div>
+  )
+}
+
+/** Detail pane for one ticker (exported for the render test). */
+export function Detail({ ticker, feed, displayTicker, interestFeed, renderStory, loadTickerNews, onOpenNews, onClose, spikesOn }: VolumePageProps & {
+  ticker: string; onClose: () => void; spikesOn: boolean
+}) {
+  const row = buildRow(feed.state, ticker, feed.watch, spikesOn ? spikesByTicker(feed.state.spikes) : new Map())
+  const a = row.alert
+  const stories = interestFeed.filter(s => s.ticker === ticker && levelOf(s.importance) !== 'Low')
+  const [fetched, setFetched] = useState<NewsArticle[] | null>(null)
+  const [openId, setOpenId] = useState<number | null>(null)
+  useEffect(() => {
+    if (stories.length) return
+    let alive = true
+    loadTickerNews(ticker).then(r => { if (alive) setFetched(r) }).catch(() => { if (alive) setFetched([]) })
+    return () => { alive = false }
+  }, [ticker])
+  const list = stories.length ? stories : (fetched ?? []).slice().sort((x, y) =>
+    (levelOf(x.importance) === 'Low' ? 1 : 0) - (levelOf(y.importance) === 'Low' ? 1 : 0)).slice(0, 10)
+  const crossed = ([[a?.firstCrossedAt12, '1.2x'], [a?.firstCrossedAt2, '2x'], [a?.firstCrossedAt5, '5x']] as const)
+    .filter(([t]) => !!t).map(([t, l]) => `${l} at ${fmtTimeET(Date.parse(t!))}`)
+
+  return (
+    <div className="vol-detail">
+      <div className="viz-detail-meta">
+        <h3>{displayTicker(ticker)}</h3>
+        <span className={`vol-ratio vol-t${row.flagged ? row.tier : 0}`}>{row.noData ? 'no volume data' : `${fmtRatio(row.ratio)} ${TIER_MARK[row.tier]}`}</span>
+        {a?.price != null && <span>${a.price.toFixed(2)}</span>}
+        {a?.pctChange != null && <span className={a.pctChange >= 0 ? 'vol-up' : 'vol-down'}>{a.pctChange >= 0 ? '+' : ''}{a.pctChange.toFixed(1)}%</span>}
+        <button className="viz-close" onClick={onClose}>Close</button>
+      </div>
+      <p className="viz-sub">
+        {row.isWatch ? 'On your watchlist: flagged at 1.2x.' : 'Not on your watchlist: flagged at 2.0x.'}
+        {row.signal === 'newsvol' && <> <span className="vol-signal solid">News + Vol</span></>}
+        {row.signal === 'unexplained' && <> <span className="vol-signal">Unexplained vol</span></>}
+        {row.thin && <> <span className="vol-tag">thin</span> small baseline, ratio is noisy.</>}
+      </p>
+      <h4>Cumulative volume vs normal (today)</h4>
+      <VolumeSparkline points={feed.state.curves.get(ticker) ?? []} spikes={row.spikes} sessionDate={feed.state.sessionDate} ticker={displayTicker(ticker)} />
+      <p className="viz-sub">
+        {crossed.length ? `Crossed ${crossed.join(', ')} ET.` : 'Has not crossed 1.2x today.'}
+        {a && <> Volume {fmtVol(a.cumVol)} vs normal {fmtVol(a.baseCumVol)} by {fmtTimeET(Date.parse(a.detectedAt))}.</>}
+      </p>
+      {row.spikes.length > 0 && (
+        <ul className="vol-detail-spikes">
+          {row.spikes.map(s => <li key={s.alertId}><i className={`vol-diamond${s.strict10 ? ' strict' : ''}`} /> Spike {s.volMult?.toFixed(1)}x vol, {(s.ret5ExcessPct ?? 0) >= 0 ? '+' : ''}{s.ret5ExcessPct?.toFixed(1)}% vs SPY, {fmtTimeET(Date.parse(s.detectedAt))}{s.newsPrior120m ? '' : ' (unexplained)'}</li>)}
+        </ul>
+      )}
+      <h4>News in the prior 120 min</h4>
+      {a?.newsPrior120m ? (
+        <p className="viz-sub">{a.newsAt ? `${fmtTimeET(Date.parse(a.newsAt))} ET: ` : ''}{a.newsHeadline ?? 'News reported by the detector.'}</p>
+      ) : <p className="viz-sub">None reported by the detector.</p>}
+      {list.map(s => (
+        <div key={s.id} className="viz-story">
+          <small>{levelOf(s.importance)} · {fmtTimeET(Date.parse(s.publishedDate))}</small>
+          <button className={`viz-story-h lvl-${levelOf(s.importance) === 'High' ? 'high' : levelOf(s.importance) === 'Medium' ? 'mid' : 'low'}`}
+            aria-expanded={openId === s.id} onClick={() => setOpenId(id => (id === s.id ? null : s.id))}>
+            <span className="accordion-chevron">{openId === s.id ? '▾' : '▸'}</span>{s.headline}
+          </button>
+          {openId === s.id && renderStory(s)}
+        </div>
+      ))}
+      <button className="viz-close vol-open-news" onClick={() => onOpenNews(ticker)}>Open news for {ticker}</button>
+    </div>
+  )
+}
