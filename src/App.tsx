@@ -1150,7 +1150,8 @@ function App() {
         </section>
 
         {/* Right Side - Security Panel + Oil Button */}
-        <div className="right-column">
+        {/* No company box on the watchlist views, so the buttons don't need its width: narrow the column */}
+        <div className={`right-column${activeView === 'interest_list' || activeView === 'watchlist_timeline' || activeView === 'watchlist_heatmap' ? ' right-column--narrow' : ''}`}>
         {/* Macro panels hidden until live data source is available
         {activeView === 'oil_news' ? <OilPanel /> :
          activeView === 'rates_news' ? <RatesPanel /> :
