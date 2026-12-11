@@ -1,0 +1,11 @@
+# Local stand-in for the detector's watchlist (the future SQS queue on sendTickerFromApolloServerToAmplify).
+# One "XXX US" per line. The fake publisher re-reads this file every poll, so edits take effect live.
+# To keep your own list out of git, copy this file to watchlist.local.txt (gitignored); it is used when present.
+AAPL US
+NVDA US
+TSLA US
+MSFT US
+AMD US
+MEI US
+COTY US
+JACK US
