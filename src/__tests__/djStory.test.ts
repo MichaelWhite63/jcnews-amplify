@@ -1,39 +1,34 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { collapseToLatestTake, orderChain, splitBody, formatET, displayTimeOf, isSameTake } from '../djStory'
+import { prependTake, orderChain, splitBody, formatET, displayTimeOf, isSameTake } from '../djStory'
 
 const row = (id: number, o: Record<string, unknown> = {}) => ({
   id, ticker: 'MVLY US', publishedDate: `2026-10-31T03:${String(id % 60).padStart(2, '0')}:00.000Z`, ...o,
 })
 
-test('collapse keeps the latest take per story and ticker, preserving order', () => {
+test('prependTake keeps every take of a chain as its own row', () => {
   const rows = [
-    row(5, { djAccessionNumber: 'A', djSeq: 3 }),
-    row(4, { djAccessionNumber: 'A', djSeq: 2 }),
-    row(3, { djAccessionNumber: 'B', djSeq: 1 }),
-    row(2, { djAccessionNumber: 'A', djSeq: 1 }),
-    row(1, { djAccessionNumber: 'A', djSeq: 9, ticker: 'BAC US' }),
+    row(4, { djAccessionNumber: 'A', djSeq: 2, djTakeId: '20261210:DN:2' }),
+    row(3, { djAccessionNumber: 'A', djSeq: 1, djTakeId: '20261210:DN:1' }),
   ]
-  assert.deepEqual(collapseToLatestTake(rows).map(r => r.id), [5, 3, 1])
+  const live = row(5, { djAccessionNumber: 'A', djSeq: 3, djTakeId: '20261210:DN:3' })
+  assert.deepEqual(prependTake(live, rows).map(r => r.id), [5, 4, 3])
 })
 
-test('collapse keeps different products that share an accession number apart', () => {
+test('prependTake replaces a redelivered or corrected copy of the same take and ticker', () => {
   const rows = [
-    row(2, { djAccessionNumber: 'A', djSeq: 12353, djTakeId: '20261030:DN:12353' }),
-    row(1, { djAccessionNumber: 'A', djSeq: 12353, djTakeId: '20261030:SN:12353' }),
+    row(4, { djAccessionNumber: 'A', djTakeId: '20261210:DN:2' }),
+    row(3, { djAccessionNumber: 'A', djTakeId: '20261210:DN:1' }),
+    row(2, { djAccessionNumber: 'A', djTakeId: '20261210:DN:1', ticker: 'BAC US' }),
+    row(1, { djAccessionNumber: 'A', djTakeId: '20261210:SN:1' }),
   ]
-  assert.equal(collapseToLatestTake(rows).length, 2)
-})
-
-test('collapse: live take without dj_seq still wins over older rows that have one', () => {
-  const older = row(10, { djAccessionNumber: 'A', djSeq: 4 })
-  const live = { ...row(11, { djAccessionNumber: 'A' }), publishedDate: '2026-10-31T04:30:00.000Z' }
-  assert.deepEqual(collapseToLatestTake([live, older]).map(r => r.id), [11])
+  const corrected = row(9, { djAccessionNumber: 'A', djTakeId: '20261210:DN:1', djCorrected: true })
+  assert.deepEqual(prependTake(corrected, rows).map(r => r.id), [9, 4, 2, 1])
 })
 
 test('rows with NULL dj fields pass through untouched', () => {
   const rows = [row(3), row(2, { djAccessionNumber: null }), row(1, { djAccessionNumber: undefined })]
-  assert.deepEqual(collapseToLatestTake(rows), rows)
+  assert.deepEqual(prependTake(row(4), rows), [row(4), ...rows])
   assert.equal(displayTimeOf(rows[0]), rows[0].publishedDate)
 })
 
