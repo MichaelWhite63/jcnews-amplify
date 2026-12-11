@@ -1,0 +1,329 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  applyBatch, applySnapshot, barFraction, chipFor, contrastRatio, cumAt, emptyFeed, formatTitle, isVolumePageEnabled,
+  marketPhase, nextFlag, pruneMarket, ratioBuckets, recomputeFlags, selectRows, sparkGeometry, stableOrder,
+  tierOf, TIER_TEXT, titleCount, watchFlaggedCount, type FeedState, type RowQuery, type VolumeAlert,
+  type VolumeBatch, type VolumeStatus,
+} from '../volumeModel'
+
+const DATE = '2026-12-11'
+const T = (hhmmss: string, date = DATE) => `${date}T${hhmmss}Z`
+const ms = (hhmmss: string, date = DATE) => Date.parse(T(hhmmss, date))
+
+function cum(ticker: string, at: string, x: Partial<VolumeAlert> = {}): VolumeAlert {
+  return {
+    alertId: `${DATE}:${ticker}:cumVolume:update:${at}`, alertKind: 'cumVolume', eventType: 'update', ticker,
+    onWatchlist: false, detectedAt: at, minuteEt: 630, cumVol: 1_000_000, baseCumVol: 500_000, cumRatio: 2,
+    price: 10, pctChange: 1, firstCrossedAt12: null, firstCrossedAt2: null, firstCrossedAt5: null,
+    newsPrior120m: false, newsHeadline: null, newsAt: null, volMult: null, moveMult: null, ret5ExcessPct: null,
+    ret5RawPct: null, vol5: null, baseVol5: null, strict10: null, optFlag: null, optDtdRatio: null, optContractsDtd: null,
+    ...x,
+  }
+}
+const spike = (ticker: string, at: string, x: Partial<VolumeAlert> = {}): VolumeAlert => ({
+  ...cum(ticker, at), alertId: `${DATE}:${ticker}:spike5m:${at}`, alertKind: 'spike5m', eventType: 'cross',
+  cumVol: null, baseCumVol: null, cumRatio: null, volMult: 6.8, ret5ExcessPct: 5.8, minuteEt: 612, ...x,
+})
+const status = (asOf: string, x: Partial<VolumeStatus> = {}): VolumeStatus => ({
+  sessionDate: DATE, asOf, session: 'open', universeCount: 2812, medianRatio: 1.08,
+  countAtOrAbove: { '2.0': 506 }, baselineDays: 20, baselineMethod: 'median', thresholdFloor: 1.2, ...x,
+})
+const batch = (asOf: string, alerts: VolumeAlert[], x: Partial<VolumeStatus> = {}): VolumeBatch => ({ status: status(asOf, x), alerts })
+
+function feed(alerts: VolumeAlert[], watch: Set<string>, asOf = '15:42:15'): FeedState {
+  const s = applyBatch(emptyFeed(), batch(T(asOf), alerts), ms(asOf))
+  s.loaded = true
+  recomputeFlags(s, watch)
+  return s
+}
+
+const Q: RowQuery = { scope: 'watchlist', show: 'all', spikes: 'on', news: 'any', sort: 'ratio', search: '', marketLimit: 100 }
+
+// ── flag ─────────────────────────────────────────────────────────────────────
+
+test('flag: only the exact value "true" turns the page on', () => {
+  assert.deepEqual(['true', 'TRUE', '1', 'yes', '', undefined, null, 'false'].map(isVolumePageEnabled),
+    [true, false, false, false, false, false, false, false])
+})
+
+// ── thresholds and hysteresis ────────────────────────────────────────────────
+
+test('watchlist names: flag at 1.2, stay flagged down to 1.1, clear below 1.1', () => {
+  const walk = (ratios: number[]) => {
+    let m: ReturnType<typeof nextFlag> | undefined
+    return ratios.map(r => (m = nextFlag(m, r, true)).flagged)
+  }
+  assert.deepEqual(walk([1.19, 1.2, 1.15, 1.1, 1.09, 1.15, 1.2]), [false, true, true, true, false, false, true])
+})
+
+test('other names: flag at 2.0, stay flagged down to 1.8, clear below 1.8', () => {
+  let m: ReturnType<typeof nextFlag> | undefined
+  const seq = [1.5, 1.99, 2.0, 1.85, 1.8, 1.79, 1.9].map(r => (m = nextFlag(m, r, false)).flagged)
+  assert.deepEqual(seq, [false, false, true, true, true, false, false])
+  assert.equal(nextFlag(undefined, null, true).flagged, false, 'no data is never flagged')
+})
+
+test('membership change re-decides the flag under the new threshold', () => {
+  // 1.5x, not on the watchlist: not flagged. Joins the watchlist: flagged at once.
+  const a = nextFlag(undefined, 1.5, false)
+  assert.equal(a.flagged, false)
+  assert.equal(nextFlag(a, 1.5, true).flagged, true)
+  // 1.9x flagged as a watchlist name, then leaves the watchlist: below 2.0, so not flagged (no 1.8 hysteresis).
+  const b = nextFlag(nextFlag(undefined, 1.9, true), 1.9, true)
+  assert.equal(b.flagged, true)
+  assert.equal(nextFlag(b, 1.9, false).flagged, false)
+})
+
+// ── tiers, bars, colors ──────────────────────────────────────────────────────
+
+test('tiers: 1.2 / 2 / 5 boundaries', () => {
+  assert.deepEqual([null, 0.7, 1.19, 1.2, 1.99, 2, 4.99, 5, 12].map(tierOf), [0, 0, 0, 1, 1, 2, 2, 3, 3])
+})
+
+test('bar: square-root scale, capped at 6x', () => {
+  assert.equal(barFraction(0), 0)
+  assert.equal(barFraction(6), 1)
+  assert.equal(barFraction(20), 1)
+  assert.ok(Math.abs(barFraction(1.5) - 0.5) < 1e-9, '1.5x is half the bar')
+  assert.ok(barFraction(1.2) > 0.4 && barFraction(5) < 0.95, 'both readable')
+})
+
+test('tier text colors meet 4.5:1 in both themes and step in lightness', () => {
+  for (const theme of ['dark', 'light'] as const) {
+    const c = TIER_TEXT[theme]
+    for (const t of [1, 2, 3] as const) assert.ok(contrastRatio(c[t], c.bg) >= 4.5, `${theme} tier ${t}: ${contrastRatio(c[t], c.bg).toFixed(2)}`)
+    assert.ok(Math.abs(contrastRatio(c[1], c.bg) - contrastRatio(c[2], c.bg)) > 1, `${theme}: tiers 1 and 2 differ in lightness`)
+  }
+})
+
+// ── batch reduction and snapshot merge ───────────────────────────────────────
+
+test('batches: latest state per ticker, curve points, deduped spikes; older session ignored', () => {
+  const s = emptyFeed()
+  applyBatch(s, batch(T('15:30:15'), [cum('AAPL US', T('15:30:00'), { cumRatio: 1.25, firstCrossedAt12: T('15:30:00'), minuteEt: 630 })]), 1)
+  applyBatch(s, batch(T('15:42:15'), [
+    cum('AAPL US', T('15:42:00'), { eventType: 'tick', cumRatio: 1.3, minuteEt: 642 }),
+    spike('MEI US', T('15:41:02')),
+  ]), 2)
+  applyBatch(s, batch(T('15:42:30'), [spike('MEI US', T('15:41:02'))]), 3)
+  assert.equal(s.latest.get('AAPL US')!.cumRatio, 1.3)
+  assert.equal(s.latest.get('AAPL US')!.firstCrossedAt12, T('15:30:00'))
+  assert.deepEqual(s.curves.get('AAPL US')!.map(p => p.m), [630, 642])
+  assert.equal(s.spikes.length, 1)
+  assert.equal(s.lastUpdateMs, 3)
+  applyBatch(s, { ...batch(T('20:00:00', '2026-12-10'), [cum('OLD US', T('20:00:00', '2026-12-10'))]), status: status(T('20:00:00', '2026-12-10'), { sessionDate: '2026-12-10' }) }, 4)
+  assert.ok(!s.latest.has('OLD US'), 'a batch from an earlier session is ignored')
+})
+
+test('snapshot then buffered events; a new session date resets everything', () => {
+  const s = emptyFeed()
+  applySnapshot(s, {
+    sessionDate: DATE, status: status(T('15:40:00')),
+    latest: [cum('NVDA US', T('15:40:00'), { cumRatio: 3.0, minuteEt: 640 })],
+    curves: [{ ticker: 'NVDA US', points: [{ m: 600, cum: 5, base: 4 }, { m: 640, cum: 9, base: 4 }] }],
+    spikes: [spike('MEI US', T('15:00:00'))],
+  }, ms('15:40:05'))
+  assert.equal(s.loaded, true)
+  assert.equal(s.lastUpdateMs, ms('15:40:00'), 'until a live batch arrives, staleness counts from the snapshot asOf')
+  // buffered live event newer than the snapshot
+  applyBatch(s, batch(T('15:41:00'), [cum('NVDA US', T('15:41:00'), { cumRatio: 3.4, minuteEt: 641 })]), ms('15:41:01'))
+  assert.equal(s.latest.get('NVDA US')!.cumRatio, 3.4)
+  assert.deepEqual(s.curves.get('NVDA US')!.map(p => p.m), [600, 641], '640 and 641 share a bucket')
+  // a refetched (older) snapshot does not roll the state back
+  applySnapshot(s, { sessionDate: DATE, status: status(T('15:40:00')), latest: [cum('NVDA US', T('15:40:00'), { cumRatio: 3.0 })], curves: [], spikes: [] }, ms('15:41:30'))
+  assert.equal(s.latest.get('NVDA US')!.cumRatio, 3.4)
+  // next trading day
+  applyBatch(s, { status: status('2026-12-14T14:45:15Z', { sessionDate: '2026-12-14' }), alerts: [] }, ms('15:42:00'))
+  assert.equal(s.sessionDate, '2026-12-14')
+  assert.equal(s.latest.size, 0)
+  assert.equal(s.spikes.length, 0)
+})
+
+test('prune keeps watchlist names and the top 300 market names', () => {
+  const watch = new Set(['LOW US'])
+  const s = feed([cum('LOW US', T('15:00:00'), { cumRatio: 0.5 }), ...Array.from({ length: 400 }, (_, i) => cum(`M${i} US`, T('15:00:00'), { cumRatio: 1 + i / 100 }))], watch)
+  pruneMarket(s, watch)
+  assert.equal(s.latest.size, 301)
+  assert.ok(s.latest.has('LOW US') && s.latest.has('M399 US') && !s.latest.has('M99 US'))
+})
+
+// ── title count, nav count, resets ───────────────────────────────────────────
+
+test('title count = watchlist names flagged; market names and spikes never count', () => {
+  const watch = new Set(['AAPL US', 'NVDA US', 'IBM US'])
+  const s = feed([
+    cum('AAPL US', T('15:42:00'), { cumRatio: 1.3 }),
+    cum('NVDA US', T('15:42:00'), { cumRatio: 3.4 }),
+    cum('IBM US', T('15:42:00'), { cumRatio: 0.7 }),
+    cum('MEI US', T('15:42:00'), { cumRatio: 6.8 }),        // market name
+    spike('IBM US', T('15:41:00')),                         // spike on a quiet watchlist name
+  ], watch)
+  assert.equal(watchFlaggedCount(s, watch), 2)
+  const phase = marketPhase(s, ms('15:42:20'))
+  assert.equal(phase, 'live')
+  assert.equal(titleCount(s, watch, phase), 2)
+  assert.equal(formatTitle('JC News - AAPL', 2), '(2) JC News - AAPL')
+  assert.equal(formatTitle('JC News - AAPL', 0), 'JC News - AAPL')
+
+  // AAPL falls to 1.15: still flagged (clear level 1.1). Then 1.05: cleared, count drops.
+  applyBatch(s, batch(T('15:43:00'), [cum('AAPL US', T('15:43:00'), { cumRatio: 1.15 })]), ms('15:43:00'))
+  recomputeFlags(s, watch)
+  assert.equal(watchFlaggedCount(s, watch), 2)
+  applyBatch(s, batch(T('15:44:00'), [cum('AAPL US', T('15:44:00'), { eventType: 'clear', cumRatio: 1.05 })]), ms('15:44:00'))
+  recomputeFlags(s, watch)
+  assert.equal(watchFlaggedCount(s, watch), 1)
+
+  // Session close: prefix removed even though names are still above 1.2.
+  applyBatch(s, batch(T('21:05:00'), [], { session: 'closed' }), ms('21:05:00'))
+  assert.equal(titleCount(s, watch, marketPhase(s, ms('21:05:10'))), 0)
+})
+
+test('recomputeFlags reports new watchlist crosses once', () => {
+  const watch = new Set(['AAPL US'])
+  const s = feed([cum('AAPL US', T('15:42:00'), { cumRatio: 1.0 })], watch)
+  applyBatch(s, batch(T('15:43:00'), [cum('AAPL US', T('15:43:00'), { eventType: 'cross', cumRatio: 1.25 })]), 1)
+  assert.deepEqual(recomputeFlags(s, watch), ['AAPL US'])
+  assert.deepEqual(recomputeFlags(s, watch), [], 'not reported twice')
+})
+
+// ── phases ───────────────────────────────────────────────────────────────────
+
+test('phases: loading, offline, warm-up, live, stale, closed, pre-market, yesterday data', () => {
+  assert.equal(marketPhase(emptyFeed(), ms('15:00:00')), 'loading')
+  const none = emptyFeed(); none.loaded = true
+  assert.equal(marketPhase(none, ms('15:00:00')), 'offline')
+
+  const s = feed([], new Set(), '14:40:00') // 09:40 ET
+  assert.equal(marketPhase(s, ms('14:40:10')), 'warmup')
+  applyBatch(s, batch(T('15:42:15'), []), ms('15:42:15'))
+  assert.equal(marketPhase(s, ms('15:43:44')), 'live', '89 s')
+  assert.equal(marketPhase(s, ms('15:43:46')), 'stale', 'no batch for more than 90 s')
+
+  const pre = feed([], new Set(), '14:20:00'); pre.status = status(T('14:20:00'), { session: 'pre' })
+  assert.equal(marketPhase(pre, ms('14:20:05')), 'premarket')
+
+  // Yesterday's closing data, viewed on Monday 2026-12-14 at 09:00 ET (pre-market), 11:00 ET (detector
+  // offline today) and on Saturday (closed).
+  const old = feed([], new Set(), '21:00:00'); old.status = status(T('21:00:00'), { session: 'closed' })
+  assert.equal(marketPhase(old, Date.parse('2026-12-14T14:00:00Z')), 'premarket')
+  assert.equal(marketPhase(old, Date.parse('2026-12-14T16:00:00Z')), 'offline')
+  assert.equal(marketPhase(old, Date.parse('2026-12-12T16:00:00Z')), 'closed')
+})
+
+// ── rows: ranking, caps, sort, filter ────────────────────────────────────────
+
+test('watchlist scope: every watchlist name; flagged first; spikes never hidden; quiet group greyed', () => {
+  const watch = new Set(['AAPL US', 'NVDA US', 'IBM US', 'DELL US', 'NODATA US'])
+  const s = feed([
+    cum('AAPL US', T('15:42:00'), { cumRatio: 1.3 }),
+    cum('NVDA US', T('15:42:00'), { cumRatio: 3.4, newsPrior120m: true }),
+    cum('IBM US', T('15:42:00'), { cumRatio: 0.7 }),
+    cum('DELL US', T('15:42:00'), { cumRatio: 1.0 }),
+    spike('DELL US', T('15:30:00')),
+  ], watch)
+  const r = selectRows(s, watch, Q)
+  assert.deepEqual(r.rows.map(x => x.ticker), ['NVDA US', 'AAPL US', 'DELL US'])
+  assert.equal(r.rows[2].flagged, false, 'DELL shows for its spike but is not flagged')
+  assert.deepEqual(r.quiet.map(x => x.ticker), ['IBM US', 'NODATA US'])
+  assert.equal(r.quiet[1].noData, true)
+  assert.equal(r.rows[0].signal, 'newsvol')
+  assert.equal(r.rows[1].signal, 'unexplained')
+
+  assert.deepEqual(selectRows(s, watch, { ...Q, show: 'flagged' }).rows.map(x => x.ticker), ['NVDA US', 'AAPL US'])
+  assert.deepEqual(selectRows(s, watch, { ...Q, show: 'flagged' }).quiet, [])
+  assert.deepEqual(selectRows(s, watch, { ...Q, spikes: 'off' }).rows.map(x => x.ticker), ['NVDA US', 'AAPL US'])
+  assert.deepEqual(selectRows(s, watch, { ...Q, news: 'with' }).rows.map(x => x.ticker), ['NVDA US'])
+  assert.deepEqual(selectRows(s, watch, { ...Q, news: 'without' }).rows.map(x => x.ticker), ['AAPL US', 'DELL US'])
+  assert.deepEqual(selectRows(s, watch, { ...Q, search: 'nv' }).rows.map(x => x.ticker), ['NVDA US'])
+})
+
+test('market scope: top 100 by ratio, 2.0x for other names, 1.2x for watchlist names, show more up to 300', () => {
+  const watch = new Set(['W US'])
+  const s = feed([
+    cum('W US', T('15:42:00'), { cumRatio: 1.5 }),
+    ...Array.from({ length: 350 }, (_, i) => cum(`M${i} US`, T('15:42:00'), { cumRatio: 0.5 + i / 100 })),
+  ], watch)
+  const q: RowQuery = { ...Q, scope: 'market' }
+  const top = selectRows(s, watch, q)
+  assert.equal(top.rows.length, 100)
+  assert.equal(top.marketTotal, 351)
+  assert.equal(top.rows[0].ticker, 'M349 US')
+  assert.equal(selectRows(s, watch, { ...q, marketLimit: 300 }).rows.length, 300)
+  assert.equal(selectRows(s, watch, { ...q, marketLimit: 1000 }).rows.length, 300, 'capped at 300')
+  const w = selectRows(s, watch, { ...q, marketLimit: 300 }).rows.find(r => r.ticker === 'W US')!
+  assert.equal(w.flagged, true)
+  assert.equal(w.threshold, 1.2)
+  const m160 = selectRows(s, watch, { ...q, marketLimit: 300 }).rows.find(r => r.ticker === 'M100 US')!
+  assert.equal(m160.ratio, 1.5)
+  assert.equal(m160.flagged, false, 'same ratio, not on the watchlist: below 2.0')
+  assert.equal(m160.threshold, 2.0)
+  assert.ok(selectRows(s, watch, { ...q, show: 'flagged', marketLimit: 300 }).rows.every(r => r.flagged))
+})
+
+test('sorting: thin names after normal ones; crossed, dollar volume, % change, A-Z, news-first', () => {
+  const watch = new Set(['A US', 'B US', 'C US', 'THIN US'])
+  const s = feed([
+    cum('A US', T('15:42:00'), { cumRatio: 2.5, price: 10, cumVol: 1e6, pctChange: -3, firstCrossedAt2: T('15:00:00') }),
+    cum('B US', T('15:42:00'), { cumRatio: 1.5, price: 100, cumVol: 1e6, pctChange: 4, newsPrior120m: true, firstCrossedAt12: T('15:30:00') }),
+    cum('C US', T('15:42:00'), { cumRatio: 1.6, price: 1, cumVol: 1e6, pctChange: 1, firstCrossedAt12: T('15:10:00') }),
+    cum('THIN US', T('15:42:00'), { cumRatio: 9, baseCumVol: 1000, cumVol: 9000 }),
+  ], watch)
+  const order = (sort: RowQuery['sort']) => selectRows(s, watch, { ...Q, sort }).rows.map(r => r.ticker)
+  assert.deepEqual(order('ratio'), ['A US', 'C US', 'B US', 'THIN US'])
+  assert.deepEqual(order('crossed'), ['B US', 'C US', 'A US', 'THIN US'])
+  assert.deepEqual(order('dollar'), ['B US', 'A US', 'C US', 'THIN US'])
+  assert.deepEqual(order('pct'), ['B US', 'C US', 'THIN US', 'A US'], 'C and THIN tie at +1%: thin last')
+  assert.deepEqual(order('az'), ['A US', 'B US', 'C US', 'THIN US'])
+  assert.deepEqual(order('news'), ['THIN US', 'A US', 'B US', 'C US'], 'tier*2 + news: 6, 4, 3, 2')
+})
+
+test('stable order: rows keep their place until a re-sort; new rows appended', () => {
+  const watch = new Set(['A US', 'B US', 'C US'])
+  const s = feed([cum('A US', T('15:42:00'), { cumRatio: 3 }), cum('B US', T('15:42:00'), { cumRatio: 2 })], watch)
+  const first = selectRows(s, watch, Q).rows
+  const prev = first.map(r => r.ticker)
+  applyBatch(s, batch(T('15:43:00'), [cum('B US', T('15:43:00'), { cumRatio: 4 }), cum('C US', T('15:43:00'), { cumRatio: 5 })]), 1)
+  recomputeFlags(s, watch)
+  const sorted = selectRows(s, watch, Q).rows
+  assert.deepEqual(sorted.map(r => r.ticker), ['C US', 'B US', 'A US'])
+  assert.deepEqual(stableOrder(prev, sorted, false).map(r => r.ticker), ['A US', 'B US', 'C US'])
+  assert.deepEqual(stableOrder(prev, sorted, true).map(r => r.ticker), ['C US', 'B US', 'A US'])
+  assert.equal(stableOrder(prev, sorted, false)[1].ratio, 4, 'values update in place')
+})
+
+test('chips: shown only at or above the threshold that applies', () => {
+  const watch = new Set(['AAPL US'])
+  const s = feed([
+    cum('AAPL US', T('15:42:00'), { cumRatio: 1.4, firstCrossedAt12: T('15:05:00') }),
+    cum('NVDA US', T('15:42:00'), { cumRatio: 1.9 }),
+    cum('MEI US', T('15:42:00'), { cumRatio: 2.4 }),
+  ], watch)
+  assert.deepEqual(chipFor(s, 'aapl us', watch), { ratio: 1.4, tier: 1, text: 'Vol 1.4x', title: 'Volume 1.4x normal since 10:05 AM ET' })
+  assert.equal(chipFor(s, 'NVDA US', watch), null)
+  assert.equal(chipFor(s, 'MEI US', watch)!.text, 'Vol 2.4x')
+  assert.equal(chipFor(s, 'NONE US', watch), null)
+})
+
+// ── sparkline and heatmap ────────────────────────────────────────────────────
+
+test('spike markers sit on the cumulative curve at the spike minute', () => {
+  const pts = [{ m: 600, cum: 100, base: 100 }, { m: 620, cum: 300, base: 150 }, { m: 640, cum: 500, base: 200 }]
+  assert.equal(cumAt(pts, 610), 200)
+  assert.equal(cumAt(pts, 500), 100, 'clamped before the first point')
+  assert.equal(cumAt(pts, 900), 500, 'clamped after the last point')
+  const g = sparkGeometry(pts, [spike('X US', T('15:10:00'), { minuteEt: 610 })], 390 + 8, 108, 4)
+  assert.equal(g.markers.length, 1)
+  assert.equal(g.markers[0].x, g.xOf(610))
+  assert.equal(g.xOf(570), 4)
+  assert.equal(g.xOf(960), 394)
+  assert.equal(g.markers[0].y, 108 - 4 - (200 / 500) * 100, 'y of the interpolated cum at 10:10')
+  assert.equal(g.above.length, 1, 'one shaded run where today is above normal')
+})
+
+test('heatmap buckets: ratio at each 15-minute bucket end, empty after the latest data', () => {
+  const pts = [{ m: 590, cum: 12, base: 10 }, { m: 600, cum: 30, base: 15 }, { m: 625, cum: 60, base: 20 }]
+  const b = ratioBuckets(pts)
+  assert.equal(b.length, 25)
+  assert.deepEqual(b.slice(0, 4), [2, 2, 3, null], '10:00 bucket ends 10:15: last point is still 10:00')
+})
