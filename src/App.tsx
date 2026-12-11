@@ -13,7 +13,7 @@ import { useAccess } from './access/AccessProvider'
 import { registerTickerHandler } from './viewer/handoff'
 import { applyTickerSearch } from './viewer/tickerSearch'
 import StoryDetail, { DjMarkers } from './StoryDetail'
-import { type NewsArticle, collapseToLatestTake, displayTimeOf, formatET, pickDj } from './djStory'
+import { type NewsArticle, displayTimeOf, formatET, pickDj, prependTake } from './djStory'
 import { isNewArticle, NEW_ARTICLE_TICK_MS } from './newArticle'
 import { groupStories } from './watchlistGroups'
 import { levelOf, passesLevel, type LevelFilter } from './watchlistViz'
@@ -257,7 +257,7 @@ function App() {
           // Interest list feed — independent of current view
           if (article.ticker && interestTickersRef.current.includes(article.ticker)) {
             const newId = article.id ?? Date.now()
-            setInterestFeed(prev => collapseToLatestTake([{
+            setInterestFeed(prev => prependTake({
               id:            newId,
               ticker:        article.ticker        || '',
               headline:      article.headline      || '',
@@ -269,7 +269,7 @@ function App() {
               importance:    article.importance    || '',
               category:      article.category      || '',
               ...pickDj(article),
-            }, ...prev]))
+            }, prev))
           }
 
           const key: string = article.screen || article.ticker
@@ -314,7 +314,7 @@ function App() {
                 category:      article.category       || '',
                 ...pickDj(article),
               }
-              return { ...prev, newsArticles: collapseToLatestTake([newArticle, ...(prev.newsArticles ?? [])]) }
+              return { ...prev, newsArticles: prependTake(newArticle, prev.newsArticles ?? []) }
             })
           } else {
             setUnreadScreens(prev => ({ ...prev, [key]: true }))
@@ -523,7 +523,7 @@ function App() {
       }
 
       const tickerData = result as TickerNewsData
-      setData(tickerData && { ...tickerData, newsArticles: collapseToLatestTake(tickerData.newsArticles ?? []) })
+      setData(tickerData && { ...tickerData, newsArticles: tickerData.newsArticles ?? [] })
 
       // Add to search history
       addToSearchHistory(tickerValue)

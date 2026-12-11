@@ -45,19 +45,13 @@ export const formatET = (iso: string): string => {
 export const productOf = (a: DjFields): string => a.djTakeId?.split(':')[1] ?? ''
 
 /**
- * One row per story (accession + product + ticker): keep only the latest take (highest dj_seq) of each accession number.
- * Rows with no accession number are kept as they are. Relative order of the survivors is preserved.
+ * Put a live row at the top of a list. Every Dow Jones take is its own row (a chain is never collapsed);
+ * only an existing copy of the same take for the same ticker (a redelivery or a correction: same dj_take_id)
+ * is replaced. Rows without a take id are simply prepended, as before.
  */
-export function collapseToLatestTake<T extends Take>(rows: T[]): T[] {
-  const keyOf = (r: T) => (r.djAccessionNumber ? `${r.djAccessionNumber}|${productOf(r)}|${r.ticker ?? ''}` : null)
-  const latest = new Map<string, T>()
-  for (const r of rows) {
-    const key = keyOf(r)
-    if (!key) continue
-    const cur = latest.get(key)
-    if (!cur || takeOrder(r, cur) > 0) latest.set(key, r)
-  }
-  return rows.filter(r => { const k = keyOf(r); return !k || latest.get(k) === r })
+export function prependTake<T extends Take>(row: T, rows: T[]): T[] {
+  const same = (r: T) => !!row.djTakeId && r.djTakeId === row.djTakeId && (r.ticker ?? '') === (row.ticker ?? '')
+  return [row, ...rows.filter(r => !same(r))]
 }
 
 /** Unique takes (by dj_take_id, falling back to row id), oldest first. */
