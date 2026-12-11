@@ -694,7 +694,7 @@ function App() {
       ...(allowedSources !== undefined && { allowedSources }),
     }, authOpts())
     if (errors) throw new Error(errors[0].message)
-    return collapseToLatestTake(((result as TickerNewsData | null)?.newsArticles ?? []).filter(Boolean))
+    return ((result as TickerNewsData | null)?.newsArticles ?? []).filter(Boolean)
   }
 
   // The expanded story (actions + StoryDetail), shared by the Watchlist table, Timeline and Heatmap.
