@@ -3,6 +3,7 @@ import { newsQuery } from '../functions/news-query/resource';
 import { valkeyQuery } from '../functions/valkey-query/resource';
 import { accessExchange } from '../functions/access-exchange/resource';
 import { accessAuthorizer } from '../functions/access-authorizer/resource';
+import { volumeIngest } from '../functions/volume-ingest/resource';
 import { parseDuration } from '../functions/access-shared/config';
 
 /**
@@ -235,6 +236,108 @@ const schema = a.schema({
     .returns(a.string().array())
     .authorization((allow) => [allow.guest(), allow.custom()])
     .handler(a.handler.function(valkeyQuery)),
+
+  // ── Volume page (docs/volume/VOLUME_PAGE_DESIGN.md section 4) ─────────────
+  // One VolumeAlert type for both alert kinds. Empty values are null, never "". Volumes are Float
+  // (AppSync Int is 32-bit). Times are AWSDateTime in UTC. The UI is behind VITE_VOLUME_PAGE (default off).
+  VolumeAlert: a.customType({
+    alertId:          a.string().required(),
+    alertKind:        a.string().required(),   // 'spike5m' | 'cumVolume'
+    eventType:        a.string().required(),   // 'cross' | 'update' | 'clear' | 'tick' (spike5m: 'cross')
+    ticker:           a.string().required(),   // "XXX US"
+    onWatchlist:      a.boolean(),             // informational only; the UI applies the viewer's own watchlist
+    detectedAt:       a.datetime().required(),
+    minuteEt:         a.integer(),             // minutes since 00:00 ET
+    // cumVolume
+    cumVol:           a.float(),
+    baseCumVol:       a.float(),
+    cumRatio:         a.float(),
+    price:            a.float(),
+    pctChange:        a.float(),
+    firstCrossedAt12: a.datetime(),
+    firstCrossedAt2:  a.datetime(),
+    firstCrossedAt5:  a.datetime(),
+    // news (both kinds)
+    newsPrior120m:    a.boolean(),
+    newsHeadline:     a.string(),
+    newsAt:           a.datetime(),
+    // spike5m
+    volMult:          a.float(),
+    moveMult:         a.float(),
+    ret5ExcessPct:    a.float(),
+    ret5RawPct:       a.float(),
+    vol5:             a.float(),
+    baseVol5:         a.float(),
+    strict10:         a.boolean(),
+    optFlag:          a.boolean(),
+    optDtdRatio:      a.float(),
+    optContractsDtd:  a.float(),
+  }),
+
+  VolumeStatus: a.customType({
+    sessionDate:    a.date().required(),
+    asOf:           a.datetime().required(),
+    session:        a.string().required(),     // 'pre' | 'open' | 'closed'
+    universeCount:  a.integer(),
+    medianRatio:    a.float(),
+    countAtOrAbove: a.json(),                  // { "1.2": n, "1.5": n, "2.0": n } (keys are not GraphQL names)
+    baselineDays:   a.integer(),
+    baselineMethod: a.string(),
+    thresholdFloor: a.float(),
+  }),
+
+  VolumeBatch: a.customType({
+    status: a.ref('VolumeStatus'),
+    alerts: a.ref('VolumeAlert').array(),
+  }),
+
+  VolumeCurvePoint: a.customType({
+    m:    a.integer(),                         // minutes since 00:00 ET, 5-minute points
+    cum:  a.float(),
+    base: a.float(),
+  }),
+
+  VolumeCurve: a.customType({
+    ticker: a.string(),
+    points: a.ref('VolumeCurvePoint').array(),
+  }),
+
+  VolumeSnapshot: a.customType({
+    sessionDate: a.date(),
+    status:      a.ref('VolumeStatus'),
+    latest:      a.ref('VolumeAlert').array(),  // latest cumVolume alert per ticker
+    curves:      a.ref('VolumeCurve').array(),
+    spikes:      a.ref('VolumeAlert').array(),  // today's spike5m alerts, newest first
+  }),
+
+  // Detector -> AppSync, one batch per 15 s poll. IAM only (like publishNewArticle); never callable by browsers.
+  publishVolumeBatch: a
+    .mutation()
+    .arguments({
+      status: a.ref('VolumeStatus').required(),
+      alerts: a.ref('VolumeAlert').array(),
+    })
+    .returns(a.ref('VolumeBatch'))
+    .authorization((allow) => [allow.guest()])
+    .handler(a.handler.function(volumeIngest)),
+
+  // Reads: session auth only (Lambda authorizer), no guest IAM, no per-user allow-list (section 4.2).
+  onVolumeBatch: a
+    .subscription()
+    .for(a.ref('publishVolumeBatch'))
+    .authorization((allow) => [allow.custom()])
+    .handler(a.handler.function(volumeIngest)),
+
+  getVolumeSnapshot: a
+    .query()
+    .arguments({
+      scope:       a.string(),                 // 'watchlist' = only `tickers`; otherwise plus the top market names
+      tickers:     a.string().array(),
+      sessionDate: a.date(),
+    })
+    .returns(a.ref('VolumeSnapshot'))
+    .authorization((allow) => [allow.custom()])
+    .handler(a.handler.function(volumeIngest)),
 });
 
 export type Schema = ClientSchema<typeof schema>;
