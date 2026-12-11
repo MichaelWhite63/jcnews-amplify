@@ -127,7 +127,6 @@ export default function WatchlistTimeline({ feed, nowMs, watching, displayTicker
               ))}
             </div>
             <div className="viz-latest-h">Latest headline</div>
-            <div className="viz-right">Last</div>
           </div>
           {lanes.length === 0 && <p className="viz-empty">No stories in this window at this importance.</p>}
           {lanes.map(lane => {
@@ -154,10 +153,6 @@ export default function WatchlistTimeline({ feed, nowMs, watching, displayTicker
                   onClick={() => select(lane.latest.row.id)}>
                   {lane.latest.row.headline}
                 </button>
-                <div className="viz-right viz-when">
-                  <strong>{fmtTimeET(lane.latest.ms)}</strong>
-                  <small>{lane.dots.length === 1 ? '1 story' : `${lane.dots.length} stories`}</small>
-                </div>
               </div>
             )
           })}

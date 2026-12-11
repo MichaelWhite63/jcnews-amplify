@@ -563,6 +563,11 @@
   height: 100%;
 }
 
+/* Watchlist views have no company box: just wide enough for the longest label */
+.right-column--narrow {
+  width: 220px;
+}
+
 /* ── Security Panel ─────────────────────────────────── */
 .security-panel {
   width: 100%;
