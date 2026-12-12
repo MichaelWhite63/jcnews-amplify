@@ -2,7 +2,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { VolumeAlert } from '../volumeModel'
-import { emptyFeed, OTHER_OFF, OTHER_ON, type Phase } from '../volumeModel'
+import { applyBatch, applySnapshot, dayChangeOf, emptyFeed, fmtDayChange, OTHER_OFF, OTHER_ON, type Phase } from '../volumeModel'
 import type { StripeFeed } from '../stripeModel'
 import {
   selectVolumeOnly, splitTiles, VOLUME_ONLY_KEEP_RATIO, VOLUME_ONLY_MAX_TILES, VOLUME_ONLY_MIN_RATIO,
@@ -114,4 +114,55 @@ test('cap of 12 and "+N more"', () => {
   assert.equal(shown.length, 12)
   assert.deepEqual(more.map(t => t.key), ['T02 US', 'T01 US', 'T00 US'])
   assert.deepEqual(splitTiles(tiles.slice(0, 12)).more, [])
+})
+
+// ── Day price change (CLAUDE_PROMPT_HEATMAP_II_TILE_PCT.md) ──
+
+const batch = (alerts: VolumeAlert[], atMs = T0) => ({
+  status: { sessionDate: '2026-12-11', asOf: new Date(atMs).toISOString(), session: 'open', universeCount: null } as any,
+  alerts,
+})
+const at = (ms: number) => new Date(ms).toISOString()
+
+test('day change: the newest non-null pctChange wins, from any cumVolume event; null never erases it', () => {
+  const s = emptyFeed()
+  applyBatch(s, batch([alert('MSFT US', 2.5, { eventType: 'cross', pctChange: 1.2, detectedAt: at(T0 - 120_000) })]), T0)
+  assert.equal(dayChangeOf(s, 'MSFT US'), 1.2)
+  applyBatch(s, batch([alert('MSFT US', 2.6, { eventType: 'tick', pctChange: 2.3, detectedAt: at(T0 - 60_000) })]), T0)
+  assert.equal(dayChangeOf(s, 'MSFT US'), 2.3)
+  applyBatch(s, batch([alert('MSFT US', 2.7, { eventType: 'update', pctChange: null, detectedAt: at(T0) })]), T0)
+  assert.equal(s.latest.get('MSFT US')!.pctChange, null, 'latest itself is unchanged (Volume page reads it)')
+  assert.equal(dayChangeOf(s, 'MSFT US'), 2.3, 'a newer null does not hide the last known change')
+  applyBatch(s, batch([alert('MSFT US', 2.7, { pctChange: 9, detectedAt: at(T0 - 300_000) })]), T0)
+  assert.equal(dayChangeOf(s, 'MSFT US'), 2.3, 'an older event does not overwrite a newer change')
+  applyBatch(s, batch([alert('MSFT US', 1.0, { eventType: 'clear', pctChange: -0.4, detectedAt: at(T0 + 60_000) })]), T0)
+  assert.equal(dayChangeOf(s, 'MSFT US'), -0.4, 'clear events count too')
+  applyBatch(s, batch([alert('MSFT US', null, { alertKind: 'spike5m', eventType: 'cross', pctChange: 7, detectedAt: at(T0 + 120_000) })]), T0)
+  assert.equal(dayChangeOf(s, 'MSFT US'), -0.4, 'spike5m events are ignored')
+  assert.equal(dayChangeOf(s, 'AAPL US'), null)
+  // Snapshot keeps it too; a new session date resets it.
+  const snap = emptyFeed()
+  applySnapshot(snap, { sessionDate: '2026-12-11', status: batch([]).status, latest: [alert('AAPL US', 2, { pctChange: -1.4 })], curves: [], spikes: [] } as any, T0)
+  assert.equal(dayChangeOf(snap, 'AAPL US'), -1.4)
+  applyBatch(snap, { ...batch([]), status: { ...batch([]).status, sessionDate: '2026-12-12' } }, T0)
+  assert.equal(dayChangeOf(snap, 'AAPL US'), null)
+})
+
+test('day change on the tile model: carried per tile, null when none', () => {
+  const f = feed([alert('MSFT US', 3.4), alert('AAPL US', 2.6)])
+  f.state.dayChange.set('MSFT US', { pct: -0.8, atMs: T0 })
+  const tiles = selectVolumeOnly(f, ['MSFT US', 'AAPL US'], WATCHING, NONE, T0)
+  assert.deepEqual(tiles.map(t => [t.key, t.dayChangePct]), [['MSFT US', -0.8], ['AAPL US', null]])
+})
+
+test('day change formatting: one decimal, arrow for direction, real minus sign, 0.0% without an arrow', () => {
+  assert.deepEqual(fmtDayChange(2.3), { arrow: '▲', num: '+2.3%' })
+  assert.deepEqual(fmtDayChange(2.25), { arrow: '▲', num: '+2.3%' })
+  assert.deepEqual(fmtDayChange(-1.4), { arrow: '▼', num: '−1.4%' })
+  assert.deepEqual(fmtDayChange(0), { arrow: '', num: '0.0%' })
+  assert.deepEqual(fmtDayChange(0.04), { arrow: '', num: '0.0%' })
+  assert.deepEqual(fmtDayChange(-0.04), { arrow: '', num: '0.0%' })
+  assert.deepEqual(fmtDayChange(-0.05), { arrow: '', num: '0.0%' })
+  assert.deepEqual(fmtDayChange(-0.06), { arrow: '▼', num: '−0.1%' })
+  assert.deepEqual(fmtDayChange(123.45), { arrow: '▲', num: '+123.5%' })
 })

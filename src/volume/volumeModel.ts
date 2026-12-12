@@ -119,11 +119,18 @@ export interface FeedState {
   flags: Map<string, FlagMemo>
   /** Browser time of the last live batch (or the snapshot's asOf until one arrives). */
   lastUpdateMs: number | null
+  /**
+   * Newest non-null day price change per ticker (pctChange, the detector's dayChangePct) from any cumVolume event.
+   * Kept apart from `latest` (whose newest event may carry null) so `latest` and the Volume page do not change.
+   */
+  dayChange: Map<string, DayChange>
 }
+
+export interface DayChange { pct: number; atMs: number }
 
 export const emptyFeed = (): FeedState => ({
   loaded: false, sessionDate: null, status: null, latest: new Map(), curves: new Map(), spikes: [], flags: new Map(),
-  lastUpdateMs: null,
+  lastUpdateMs: null, dayChange: new Map(),
 })
 
 function resetForDate(s: FeedState, date: string) {
@@ -133,6 +140,26 @@ function resetForDate(s: FeedState, date: string) {
   s.curves.clear()
   s.spikes = []
   s.flags.clear()
+  s.dayChange.clear()
+}
+
+/** Remembers a cumVolume event's pctChange when it is non-null and not older than the one kept. */
+function noteDayChange(s: FeedState, a: VolumeAlert) {
+  if (a.alertKind !== 'cumVolume' || a.pctChange === null || a.pctChange === undefined || !Number.isFinite(a.pctChange)) return
+  const at = Date.parse(a.detectedAt)
+  const atMs = Number.isFinite(at) ? at : 0
+  const prev = s.dayChange.get(a.ticker)
+  if (!prev || atMs >= prev.atMs) s.dayChange.set(a.ticker, { pct: a.pctChange, atMs })
+}
+
+/** The newest non-null day price change for a ticker, in percent (null = none seen today). */
+export const dayChangeOf = (s: FeedState, ticker: string): number | null => s.dayChange.get(ticker)?.pct ?? null
+
+/** "▲ +2.3%" / "▼ −1.4%" / "0.0%": one decimal, a real minus sign; the arrow carries the direction (no colour). */
+export function fmtDayChange(pct: number): { arrow: '▲' | '▼' | ''; num: string } {
+  const r = Math.round(pct * 10) / 10
+  if (r === 0) return { arrow: '', num: '0.0%' }
+  return r > 0 ? { arrow: '▲', num: `+${r.toFixed(1)}%` } : { arrow: '▼', num: `\u2212${Math.abs(r).toFixed(1)}%` }
 }
 
 /** Union of two curves by 5-minute bucket (later minute wins). */
@@ -165,7 +192,7 @@ export function applySnapshot(s: FeedState, snap: VolumeSnapshot, receivedMs: nu
   if (s.sessionDate !== snap.sessionDate) resetForDate(s, snap.sessionDate)
   const before = s.status
   s.status = newerStatus(s.status, snap.status)
-  for (const a of snap.latest) s.latest.set(a.ticker, mergeLatest(s.latest.get(a.ticker), a))
+  for (const a of snap.latest) { s.latest.set(a.ticker, mergeLatest(s.latest.get(a.ticker), a)); noteDayChange(s, a) }
   for (const c of snap.curves) s.curves.set(c.ticker, mergeCurves(s.curves.get(c.ticker) ?? [], c.points))
   addSpikes(s, snap.spikes)
   if (s.status && s.status !== before) {
@@ -185,6 +212,7 @@ export function applyBatch(s: FeedState, b: VolumeBatch, receivedMs: number): Fe
   for (const a of b.alerts) {
     if (a.alertKind === 'spike5m') { spikes.push(a); continue }
     s.latest.set(a.ticker, mergeLatest(s.latest.get(a.ticker), a))
+    noteDayChange(s, a)
     const before = s.curves.get(a.ticker) ?? []
     const after = addCurvePoint(before, a)
     if (after !== before) s.curves.set(a.ticker, after)
@@ -203,6 +231,7 @@ export function pruneMarket(s: FeedState, watch: Set<string>, keep = MARKET_KEEP
     s.latest.delete(a.ticker)
     s.curves.delete(a.ticker)
     s.flags.delete(a.ticker)
+    s.dayChange.delete(a.ticker)
   }
 }
 
