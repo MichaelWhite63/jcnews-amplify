@@ -77,7 +77,11 @@ export const STRIPE_COLORS = {
 
 export type StripeState = 'ok' | 'nodata' | 'warmup' | 'stale' | 'closed' | 'offline'
 
-/** A watchlist name ticks about once a minute; older than this while the feed is live = this name is delayed. */
+/**
+ * A watchlist name ticks about once a minute; an event this much older than the feed's latest poll (status.asOf)
+ * while the feed is live = this name is delayed. Measured against the feed's own clock, not the browser's, so a
+ * replay or a simulated time does not fade every stripe (whole-feed delay is phase 'stale', from browser receipt).
+ */
 export const STRIPE_STALE_MS = 150_000
 
 export interface StripeInfo {
@@ -150,9 +154,12 @@ export function stripeInfo(feed: StripeFeed, ticker: string, nowMs: number): Str
     return blank('nodata', feed.phase === 'closed' ? `No volume data for ${shortTicker(t)} today.` : `No volume data yet for ${shortTicker(t)}.`)
   }
 
+  const feedAsOf = msOf(feed.state.status?.asOf) ?? nowMs
   const state: StripeState = feed.phase === 'closed' ? 'closed'
-    : feed.phase === 'stale' || (asOfMs !== null && nowMs - asOfMs > STRIPE_STALE_MS) ? 'stale'
+    : feed.phase === 'stale' || (asOfMs !== null && feedAsOf - asOfMs > STRIPE_STALE_MS) ? 'stale'
       : 'ok'
+  // "(3 min ago)": against the browser clock when the whole feed is delayed, else against the feed's latest poll.
+  const agoRef = feed.phase === 'stale' ? nowMs : feedAsOf
   const tier = tierOf(ratio)
   const capped = stripeCapped(ratio)
 
@@ -163,7 +170,7 @@ export function stripeInfo(feed: StripeFeed, ticker: string, nowMs: number): Str
     if (crossed !== null) parts.push(`first at or above ${fmtX(threshold)} at ${fmtEt(crossed)}`)
     if (state === 'ok' && asOfMs !== null) parts.push(`as of ${fmtEt(asOfMs)}`)
   }
-  if (state === 'stale') parts.push(asOfMs !== null ? `as of ${fmtEt(asOfMs)} (${minsAgo(asOfMs, nowMs)})` : 'delayed')
+  if (state === 'stale') parts.push(asOfMs !== null ? `as of ${fmtEt(asOfMs)} (${minsAgo(asOfMs, agoRef)})` : 'delayed')
   if (state === 'closed') parts.push(asOfMs !== null ? `final as of ${fmtEt(asOfMs)}` : 'final')
   let label = `${parts.join(', ')}.`
   if (thin) label += ' Thin baseline, ratio is noisy.'

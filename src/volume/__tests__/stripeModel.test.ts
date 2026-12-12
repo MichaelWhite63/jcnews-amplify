@@ -150,9 +150,17 @@ test('warmup, offline and loading draw no fill', () => {
   }
 })
 
-test('stale: feed phase stale, or this name older than 150 s while live', () => {
-  const f = feed([alert('NVDA US', 1.5)])
-  assert.equal(stripeInfo(f, 'NVDA US', T0 + 150_000).state, 'ok')
+const withAsOf = (f: StripeFeed, ms: number): StripeFeed => {
+  f.state.status = { sessionDate: '2026-12-11', asOf: new Date(ms).toISOString(), session: 'open', universeCount: null,
+    medianRatio: null, countAtOrAbove: null, baselineDays: null, baselineMethod: null, thresholdFloor: null }
+  return f
+}
+
+test('stale: feed phase stale, or this name 150 s older than the feed\'s latest poll while live', () => {
+  assert.equal(stripeInfo(withAsOf(feed([alert('NVDA US', 1.5)]), T0 + 150_000), 'NVDA US', T0 + 150_000).state, 'ok')
+  const f = withAsOf(feed([alert('NVDA US', 1.5)]), T0 + 180_000)
+  // The browser clock alone does not fade a name (replays, simulated times): only the feed's own poll time does.
+  assert.equal(stripeInfo(withAsOf(feed([alert('NVDA US', 1.5)]), T0), 'NVDA US', T0 + 3_600_000).state, 'ok')
   const old = stripeInfo(f, 'NVDA US', T0 + 180_000)
   assert.equal(old.state, 'stale')
   assert.equal(old.label, 'Volume 1.5x normal, Elevated (watchlist flag 1.2x), as of 10:41 AM ET (3 min ago).')
