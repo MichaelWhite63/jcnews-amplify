@@ -297,6 +297,16 @@ Saturday steps (dev server and UI started as in steps 1-3 above; before 9:45 AM 
    news has arrived at all, the row still shows under the empty map.
    (If AAPL or MSFT already has High/Medium news in the window from step 4 above, it has a box instead of a tile: pick
    the 30 min window after that news is older than 30 min, or use names without news.)
+   **Day price change on the tiles.** Add `@PCT` to a `--set` pair, or `--pct N` to a `--ticker` event:
+   ```bash
+   node tests/publish-volume.mjs --set "AAPL US=2.6@+3.1,MSFT US=3.4@-0.8,GS US=1.5" --at 10:30
+   node tests/publish-volume.mjs --ticker "AAPL US" --ratio 2.6 --pct 0 --at 10:31
+   ```
+   Expect: under the ratio, **MSFT** shows `▼ −0.8%` and **AAPL** `▲ +3.1%`, then `0.0%` (no arrow) after the second
+   command. The text is in the tile's normal colour, not red or green (the arrow gives the direction). The tooltip and
+   the side panel (click the tile) add "Day change +3.1%". A name with no day change shows nothing in that line. The tile
+   keeps the newest non-null value, so a later event without `--pct` / `@PCT` (sent as null) leaves it as it was. After a
+   reload the snapshot holds only each name's newest event, so if that one had no change, the change is not shown.
 3. Hysteresis:
    ```bash
    node tests/publish-volume.mjs --ticker "AAPL US" --ratio 1.9 --at 10:31   # AAPL stays (above 1.8)
