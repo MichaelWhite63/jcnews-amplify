@@ -8,6 +8,7 @@ import { VolumeSparkline } from './volumeParts'
 import { VolumeStripe } from './VolumeStripe'
 import { feedStatusLine, gaugeGeom, stripeFill, stripeInfo, stripeTicks, type GaugeGeom, type StripeInfo } from './stripeModel'
 import { selectVolumeOnly } from './volumeOnlyModel'
+import { sectionTip } from './headlineTip'
 import { VolumeOnlyTiles } from './VolumeOnlyRow'
 
 export interface WatchlistHeatmapIIProps extends WatchlistVizProps {
@@ -47,7 +48,8 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
     return {
       width: (w, h) => gaugeGeom(w, h).reserve,
       // The badge length lets the gauge start below the ticker badge on boxes too narrow for both side by side.
-      node: (t, w, h) => <VolumeStripe info={info(t)} geom={gaugeGeom(w, h, displayTicker(t).length)} />,
+      // The gauge's own tooltip (hover the gauge) is the volume sentence plus the day change, when there is one.
+      node: (t, w, h) => <VolumeStripe info={gaugeTip(info(t), dayChangeOf(state, normTicker(t)))} geom={gaugeGeom(w, h, displayTicker(t).length)} />,
       label: t => info(t).label,
       side: t => <StripeSide info={info(t)} state={state} ticker={normTicker(t)} />,
     }
@@ -82,10 +84,20 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
     </div>
   )
 
-  return <Heatmap {...viz} stripe={stripe} windowKey="watchlistHeatmap2Window" subtitle={subtitle} volumeOnly={volumeOnly} />
+  return <Heatmap {...viz} stripe={stripe} windowKey="watchlistHeatmap2Window" subtitle={subtitle} volumeOnly={volumeOnly}
+    sectionTitle={sectionTitle} />
 }
 
 /** dayChangePct: given (volume-only tiles), adds "· Day change +2.3%" to the volume line; absent (map boxes), unchanged. */
+/** Section tooltips: the most recent High / Medium headline (box aria-label keeps the count + volume sentence). */
+const sectionTitle = (_ticker: string, level: 'High' | 'Medium', stories: Parameters<typeof sectionTip>[1]) => sectionTip(level, stories)
+
+/** The gauge's tooltip in a box: the volume sentence, plus "Day change +2.3%." when known. */
+export function gaugeTip(info: StripeInfo, dayChangePct: number | null): StripeInfo {
+  if (dayChangePct === null || info.ratio === null) return info
+  return { ...info, tooltip: `${info.tooltip} Day change ${fmtDayChange(dayChangePct).num}.` }
+}
+
 export function StripeSide({ info, state, ticker, dayChangePct = null }: {
   info: StripeInfo; state: FeedState; ticker: string; dayChangePct?: number | null
 }) {

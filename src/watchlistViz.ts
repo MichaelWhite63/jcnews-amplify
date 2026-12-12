@@ -115,6 +115,13 @@ export function heatmapCounts<T extends Row>(rows: T[], sinceMs = -Infinity): Ti
     (b.total - a.total) || (b.high - a.high) || (b.lastMs - a.lastMs) || a.ticker.localeCompare(b.ticker))
 }
 
+/**
+ * A box's stories at one level, newest first: the same groups, in the same order, as the side panel lists
+ * (after same-headline / accession merging, counted only from updates inside the window). [0] is the most recent.
+ */
+export const storiesOfLevel = <T extends Row>(c: TickerCount<T>, level: 'High' | 'Medium'): StoryGroup<T>[] =>
+  c.stories.filter(g => levelOf(g.importance) === level)
+
 export interface Box<T> { item: T; x: number; y: number; w: number; h: number }
 
 /**

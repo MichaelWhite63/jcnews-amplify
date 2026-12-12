@@ -7,7 +7,7 @@ import { FEED, NOW_MS, WATCHING, displayTicker, loadHeatmapII, seedSize } from '
 import { buildUniverse, DetectorSim, generateSpikes } from '../../../amplify/scripts/volume/fakeModel'
 import { etToUtcMs } from '../../../amplify/functions/volume-ingest/volumeCore'
 import type { VolumeFeed } from '../useVolumeFeed'
-import { applyBatch, emptyFeed, marketPhase, recomputeFlags, titleCount, watchFlaggedCount } from '../volumeModel'
+import { applyBatch, dayChangeOf, emptyFeed, fmtDayChange, marketPhase, recomputeFlags, titleCount, watchFlaggedCount } from '../volumeModel'
 import { gaugeGeom, stripeInfo } from '../stripeModel'
 
 const DATE = '2026-12-11'
@@ -65,9 +65,11 @@ test('Heatmap II: same boxes as the heatmap, a gauge inside each box, extended l
     if (!x.label.startsWith('AMD:')) labels += gaugeGeom(w, h).labels.length
   }
   // The news area is not narrowed any more (the box colour shows on all four sides of the gauge): the coloured
-  // sections render exactly as in Watchlist Heatmap I.
-  const secs = (h: string) => [...h.matchAll(/<div class="viz-secs"[^>]*>.*?<\/div><\/div>/gs)].map(m => m[0])
+  // sections render exactly as in Watchlist Heatmap I, apart from Heatmap II's headline tooltip on each section
+  // (headlineTip.test.ts).
+  const secs = (h: string) => [...h.matchAll(/<div class="viz-secs"[^>]*>.*?<\/div><\/div>/gs)].map(m => m[0].replace(/ title="[^"]*"/g, ''))
   assert.deepEqual(secs(html), secs(plain))
+  assert.ok(secs(html).length > 0)
   assert.equal((html.match(/<span class="vstripe /g) ?? []).length, 5 + 1, 'one gauge per box plus the legend sample')
   // Ruler: every drawn gauge (4 boxes + legend sample) has the bold 1x line; labels follow the box-size rules.
   assert.equal((html.match(/class="vstripe-one"/g) ?? []).length, 4 + 1)
@@ -83,7 +85,10 @@ test('Heatmap II: same boxes as the heatmap, a gauge inside each box, extended l
   const info = stripeInfo(volumeFeed, 'NVDA US', NOW_MS)
   assert.equal(info.state, 'ok')
   assert.ok(nvda.label.endsWith(`. ${info.label}`), nvda.label)
-  assert.match(html, new RegExp(`<span class="vstripe t${info.tier} s-ok[^"]*" style="right:\\d+px;top:\\d+px;bottom:\\d+px;width:\\d+px" title="${info.label.replace(/[.()]/g, '\\$&')}"`))
+  // The gauge's own tooltip: the volume sentence, plus the day change the simulated detector sends.
+  const pct = dayChangeOf(volumeFeed.state, 'NVDA US')
+  const gaugeTitle = pct === null ? info.label : `${info.label} Day change ${fmtDayChange(pct).num}.`
+  assert.match(html, new RegExp(`<span class="vstripe t${info.tier} s-ok[^"]*" style="right:\\d+px;top:\\d+px;bottom:\\d+px;width:\\d+px" title="${gaugeTitle.replace(/[.()+]/g, '\\$&')}"`))
 
   // A watchlist name the detector never ticked: hatched, no fill, wording says so.
   const amd = b.find(x => x.label.startsWith('AMD:'))!

@@ -1,7 +1,9 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { displayTimeOf } from './djStory'
 import { isNewArticle } from './newArticle'
-import { heatmapCounts, levelOf, shownMs, squarify } from './watchlistViz'
+import { heatmapCounts, levelOf, shownMs, squarify, storiesOfLevel } from './watchlistViz'
+import type { NewsArticle } from './djStory'
+import type { StoryGroup } from './watchlistGroups'
 import { EmptyFeed, fmtTimeET, Segmented, WINDOWS, windowStartMs, useSavedWindow, type WatchlistVizProps, type Win } from './WatchlistTimeline'
 import './watchlistViz.css'
 
@@ -57,11 +59,16 @@ export interface WatchlistHeatmapProps extends WatchlistVizProps {
   subtitle?: ReactNode
   /** Absent: no row, and the quiet line and the empty feed render exactly as they always have. */
   volumeOnly?: HeatmapVolumeOnly
+  /**
+   * Tooltip for a box's High or Medium section, from that section's stories (newest first, as the side panel lists
+   * them). When given, the box button keeps its sentence as aria-label only (no title). Absent: unchanged.
+   */
+  sectionTitle?(ticker: string, level: 'High' | 'Medium', stories: StoryGroup<NewsArticle>[]): string
 }
 
 /** One box per ticker, sized by its High + Medium story count and split into a High part and a Medium part. */
 export default function WatchlistHeatmap({
-  feed, nowMs, watching, displayTicker, renderStory, stripe, windowKey = 'watchlistHeatmapWindow', subtitle, volumeOnly,
+  feed, nowMs, watching, displayTicker, renderStory, stripe, windowKey = 'watchlistHeatmapWindow', subtitle, volumeOnly, sectionTitle,
 }: WatchlistHeatmapProps) {
   const [win, setWin] = useSavedWindow(windowKey)
   const [selTicker, setSelTicker] = useState<string | null>(null)
@@ -137,14 +144,15 @@ export default function WatchlistHeatmap({
             const sw = stripe ? stripe.width(w, h) : 0
             const boxStyle: CSSProperties = { left: x, top: y, width: w, height: h }
             if (sw > 0) (boxStyle as Record<string, string | number>)['--stripe-w'] = `${sw}px`
-            const section = (cls: string, n: number, text: string) => n > 0 && (
-              <div className={`viz-sec ${cls}`} style={{ flex: `${n} 1 0` }}>
+            const section = (cls: string, n: number, text: 'High' | 'Medium') => n > 0 && (
+              <div className={`viz-sec ${cls}`} style={{ flex: `${n} 1 0` }}
+                title={sectionTitle ? sectionTitle(c.ticker, text, storiesOfLevel(c, text)) : undefined}>
                 {!small && <><span className="viz-n" style={{ fontSize: nSize }}>{n}</span><span className="viz-lbl">{text}</span></>}
               </div>
             )
             return (
               <button key={c.ticker} className={`viz-box${selTicker === c.ticker ? ' sel' : ''}${isNew ? ' new' : ''}${sw > 0 ? (tall ? ' has-stripe stripe-col' : ' has-stripe') : ''}`}
-                style={boxStyle} aria-label={label} title={label}
+                style={boxStyle} aria-label={label} title={sectionTitle ? undefined : label}
                 aria-pressed={selTicker === c.ticker}
                 onClick={() => { setSelTicker(t => (t === c.ticker ? null : c.ticker)); setOpenKey(null) }}>
                 <div className="viz-secs" style={{ flexDirection: tall ? 'column' : 'row' }}>
