@@ -85,10 +85,12 @@ test('Heatmap II: same boxes as the heatmap, a gauge inside each box, extended l
   const nvda = b.find(x => x.label.startsWith('NVDA:'))!
   const info = stripeInfo(volumeFeed, 'NVDA US', NOW_MS)
   assert.equal(info.state, 'ok')
-  assert.ok(nvda.label.endsWith(`. ${info.label}`), nvda.label)
-  // The gauge's own tooltip: the volume sentence, plus the day change the simulated detector sends.
+  // The box's aria-label and the gauge's own tooltip: the volume sentence, plus the day change the simulated
+  // detector sends.
   const pct = dayChangeOf(volumeFeed.state, 'NVDA US')
-  const gaugeTitle = pct === null ? info.label : `${info.label} Day change ${fmtDayChange(pct).num}.`
+  assert.ok(pct !== null, 'the simulated detector sends a day change')
+  const gaugeTitle = `${info.label} Day change ${fmtDayChange(pct).num}.`
+  assert.ok(nvda.label.endsWith(`. ${gaugeTitle}`), nvda.label)
   assert.match(html, new RegExp(`<span class="vstripe t${info.tier} s-ok[^"]*" style="right:\\d+px;top:\\d+px;bottom:\\d+px;width:\\d+px" title="${gaugeTitle.replace(/[.()+]/g, '\\$&')}"`))
 
   // A watchlist name the detector never ticked: hatched, no fill, wording says so.

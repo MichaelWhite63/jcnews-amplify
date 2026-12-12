@@ -7,7 +7,7 @@ import type { NewsArticle } from '../../djStory'
 import type { HeatmapSectionGeom } from '../../WatchlistHeatmap'
 import type { VolumeFeed } from '../useVolumeFeed'
 import { emptyFeed, type VolumeAlert } from '../volumeModel'
-import { stripeInfo } from '../stripeModel'
+import { badgePctWidth, badgeWidth, gaugeGeom, stripeInfo } from '../stripeModel'
 import { fitHeadline, HL_MAX_LINES, HL_MAX_TEXT_W, HL_MIN_SECTION_W, HL_MIN_TEXT_W } from '../headlineFit'
 
 // ── fitHeadline ──
@@ -143,4 +143,40 @@ test('headline text is plain text', async () => {
   const { html } = await render({ w: 900, h: 520 }, feed)
   assert.ok(!html.includes('<b>bold') && !html.includes('<img'))
   assert.match(html, /<span class="vhl"[^>]*>Nvidia &lt;b&gt;bold&lt;\/b&gt; &amp; &lt;img src=x onerror=alert\(1\)&gt;<\/span>/)
+})
+
+// ── Day price change in the box badge ──
+
+test('Box badge: the day change after the ticker (neutral, arrow for direction); none when unknown, too narrow or no ratio', async () => {
+  const vf = handFeed({ 'NVDA US': 1.5, 'AAPL US': 0.6, 'TSLA US': 3, 'MEI US': 2.2 })
+  vf.state.dayChange.set('NVDA US', { pct: 2.4, atMs: NOW_MS })
+  vf.state.dayChange.set('AAPL US', { pct: -1.37, atMs: NOW_MS })
+  vf.state.dayChange.set('MEI US', { pct: 0, atMs: NOW_MS })
+  vf.state.dayChange.set('AMD US', { pct: 5, atMs: NOW_MS }) // AMD has no volume reading: not shown
+  const { WatchlistHeatmap, WatchlistHeatmapII, renderToStaticMarkup, createElement } = await loadHeatmapII()
+  const viz = { feed: FEED, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null }
+  const draw = (size: { w: number; h: number }) => {
+    seedSize(size)
+    const plain = renderToStaticMarkup(createElement(WatchlistHeatmap, viz))
+    const html = renderToStaticMarkup(createElement(WatchlistHeatmapII, { ...viz, volumeFeed: vf, Heatmap: WatchlistHeatmap }))
+    seedSize(null)
+    return { plain, html }
+  }
+  const badge = (html: string, tk: string) => boxOf(html, tk).match(/<span class="viz-box-tk" style="[^"]*">(.*?)<\/span>(?=<span class="vstripe|$)/s)?.[1]
+  const { plain, html } = draw({ w: 900, h: 520 })
+  assert.equal(badge(html, 'NVDA'), 'NVDA<span class="vbadge-pct" style="font-size:15px">▲ +2.4%</span>')
+  assert.equal(badge(html, 'AAPL'), 'AAPL<span class="vbadge-pct" style="font-size:15px">▼ −1.4%</span>')
+  assert.equal(badge(html, 'MEI'), 'MEI<span class="vbadge-pct" style="font-size:15px">0.0%</span>')
+  assert.equal(badge(html, 'TSLA'), 'TSLA', 'no day change known: the ticker alone')
+  assert.equal(badge(html, 'AMD'), 'AMD', 'no volume reading: no day change')
+  assert.ok(!/vbadge-pct/.test(plain), 'Heatmap I unchanged')
+  // Screen readers and the side panel get it too.
+  assert.match(boxOf(html, 'NVDA'), /aria-label="NVDA: 2 High, 1 Medium\. Volume 1\.5x normal[^"]* Day change \+2\.4%\."/)
+  assert.ok(!/Day change/.test(boxOf(html, 'AMD').match(/aria-label="[^"]*"/)![0]))
+  // Narrow boxes (MEI is ~93 px wide at 420 x 360): the badge keeps the ticker only.
+  const small = draw({ w: 420, h: 360 }).html
+  assert.equal(badge(small, 'MEI'), 'MEI')
+  // NVDA there is 233 x 216 with a 28 px badge: badge + "▲ +2.4%" needs ~181 px, 179 px are left of the gauge.
+  assert.equal(badge(small, 'NVDA'), 'NVDA')
+  assert.ok(badgeWidth(233.33, 216, 4) + badgePctWidth(233.33, 216, '▲ +2.4%') + 4 > 233.33 - gaugeGeom(233.33, 216).reserve)
 })

@@ -24,6 +24,10 @@
 .viz-box.has-stripe .viz-sec:last-child > *,
 .viz-box.has-stripe.stripe-col .viz-sec > * { position: relative; left: calc(var(--stripe-w) / -2); }
 
+/* The day's price change after the ticker in a box's badge: the badge's own neutral text (red / amber mean news here,
+   green is not used); the arrow carries the direction. */
+.vbadge-pct { margin-left: 0.35em; font-weight: 600; opacity: 0.85; font-variant-numeric: tabular-nums; vertical-align: 0.15em; }
+
 /* Section headline (replaces the "High" / "Medium" word under the count): centred, wrapped, clamped to the lines
    fitHeadline() allows (inline -webkit-line-clamp), in the section's own text colour (white on red, the dark amber
    text on amber, where white would be too faint). */

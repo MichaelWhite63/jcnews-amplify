@@ -76,13 +76,23 @@ export interface GaugeGeom {
 }
 
 /** Same formula as the ticker badge in WatchlistHeatmap.tsx (font size), used to keep the gauge clear of the badge. */
-const badgeFont = (boxW: number, boxH: number) => Math.max(12, Math.min(28, Math.min(boxW, boxH) / 5))
+export const badgeFont = (boxW: number, boxH: number) => Math.max(12, Math.min(28, Math.min(boxW, boxH) / 5))
+
+/** Estimated ticker badge width (left 8 + padding 8+8 + bold caps ~0.7em each), px. */
+export const badgeWidth = (boxW: number, boxH: number, tickerLen: number) => 8 + 16 + 0.7 * badgeFont(boxW, boxH) * tickerLen
+
+/** Font size of the day change inside the badge: about half the ticker's, at least 11 px. */
+export const badgePctFont = (boxW: number, boxH: number) => Math.max(11, Math.round(badgeFont(boxW, boxH) * 0.55))
+
+/** Estimated extra badge width for the day change text ("▲ +2.4%"): its characters plus the gap before it, px. */
+export const badgePctWidth = (boxW: number, boxH: number, text: string) =>
+  0.62 * badgePctFont(boxW, boxH) * text.length + 0.35 * badgeFont(boxW, boxH)
 
 /**
  * Where the gauge goes in a box. tickerLen is the length of the badge text: on a box too narrow for badge and gauge
  * side by side, the gauge starts below the badge (when that still leaves a usable track).
  */
-export function gaugeGeom(boxW: number, boxH: number, tickerLen = 0): GaugeGeom {
+export function gaugeGeom(boxW: number, boxH: number, tickerLen = 0, badgeExtra = 0): GaugeGeom {
   const width = stripeWidth(boxW, boxH)
   if (width === 0) return { width: 0, right: 0, top: 0, bottom: 0, trackH: 0, labels: [], reserve: 0 }
   const inset = stripeInset(boxW, boxH)
@@ -91,7 +101,7 @@ export function gaugeGeom(boxW: number, boxH: number, tickerLen = 0): GaugeGeom 
   let top = BOX_PAD + inset
   if (tickerLen > 0) {
     const f = badgeFont(boxW, boxH)
-    const badgeRight = 8 + 16 + 0.7 * f * tickerLen // left 8 + padding 8+8 + bold caps ~0.7em each
+    const badgeRight = 8 + 16 + 0.7 * f * tickerLen + badgeExtra // left 8 + padding 8+8 + bold caps ~0.7em each (+ day change)
     const badgeBottom = 8 + 1.25 * f + 4
     const gaugeLeft = boxW - right - width - ONE_EXT
     const below = Math.ceil(badgeBottom + 4)

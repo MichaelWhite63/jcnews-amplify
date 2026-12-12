@@ -6,7 +6,9 @@ import type { VolumeFeed } from './useVolumeFeed'
 import { dayChangeOf, fmtDayChange, fmtTimeEtMs, normTicker, TIER_NAME, type FeedState } from './volumeModel'
 import { VolumeSparkline } from './volumeParts'
 import { VolumeStripe } from './VolumeStripe'
-import { feedStatusLine, gaugeGeom, stripeFill, stripeInfo, stripeTicks, type GaugeGeom, type StripeInfo } from './stripeModel'
+import {
+  badgePctFont, badgePctWidth, badgeWidth, feedStatusLine, gaugeGeom, stripeFill, stripeInfo, stripeTicks, type GaugeGeom, type StripeInfo,
+} from './stripeModel'
 import { selectVolumeOnly } from './volumeOnlyModel'
 import { headlineOf, sectionTip } from './headlineTip'
 import { fitHeadline } from './headlineFit'
@@ -46,13 +48,32 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
       if (!i) { i = stripeInfo({ state, watch, phase }, k, nowMs); cache.set(k, i) }
       return i
     }
+    // The day change goes with the volume reading: none while the name has no usable ratio (no data, warm-up, offline).
+    const pct = (t: string) => (info(t).ratio === null ? null : dayChangeOf(state, normTicker(t)))
+    // The day change after the ticker in the badge ("AMD ▲ +2.4%"), when known and when the wider badge still fits
+    // left of the gauge; otherwise it is only in the gauge tooltip, the aria-label and the side panel.
+    const badge = (t: string, w: number, h: number) => {
+      const p = pct(t)
+      if (p === null) return null
+      const { arrow, num } = fmtDayChange(p)
+      const text = arrow ? `${arrow} ${num}` : num
+      const width = badgePctWidth(w, h, text)
+      if (badgeWidth(w, h, displayTicker(t).length) + width + 4 > w - gaugeGeom(w, h).reserve) return null
+      return { text, width, font: badgePctFont(w, h) }
+    }
     return {
       width: (w, h) => gaugeGeom(w, h).reserve,
       // The badge length lets the gauge start below the ticker badge on boxes too narrow for both side by side.
       // The gauge's own tooltip (hover the gauge) is the volume sentence plus the day change, when there is one.
-      node: (t, w, h) => <VolumeStripe info={gaugeTip(info(t), dayChangeOf(state, normTicker(t)))} geom={gaugeGeom(w, h, displayTicker(t).length)} />,
-      label: t => info(t).label,
-      side: t => <StripeSide info={info(t)} state={state} ticker={normTicker(t)} />,
+      node: (t, w, h) => (
+        <VolumeStripe info={gaugeTip(info(t), pct(t))} geom={gaugeGeom(w, h, displayTicker(t).length, badge(t, w, h)?.width ?? 0)} />
+      ),
+      label: t => { const p = pct(t); return p === null ? info(t).label : `${info(t).label} Day change ${fmtDayChange(p).num}.` },
+      side: t => <StripeSide info={info(t)} state={state} ticker={normTicker(t)} dayChangePct={pct(t)} />,
+      badgeExtra: (t, w, h) => {
+        const b = badge(t, w, h)
+        return b && { width: b.width, node: <span className="vbadge-pct" style={{ fontSize: b.font }}>{b.text}</span> }
+      },
     }
     // version changes on every applied flush (state is a mutable object kept in a ref).
   }, [version, state, watch, phase, nowMs, displayTicker])

@@ -20,6 +20,8 @@ export interface HeatmapStripe {
   label(ticker: string): string
   /** Optional block under the ticker name in the side panel. */
   side?(ticker: string): ReactNode
+  /** Optional extra after the ticker in the badge (e.g. the day's price change) and its estimated width in px; null = none. */
+  badgeExtra?(ticker: string, boxW: number, boxH: number): { node: ReactNode; width: number } | null
 }
 
 /** Where a High / Medium section sits in its box (box coordinates, px), for fitting a label into it. */
@@ -162,6 +164,7 @@ export default function WatchlistHeatmap({
             const extra = stripe ? stripe.label(c.ticker) : ''
             const label = `${displayTicker(c.ticker)}: ${c.high} High, ${c.medium} Medium${extra ? `. ${extra}` : ''}`
             const sw = stripe ? stripe.width(w, h) : 0
+            const be = w > 44 && h > 28 ? stripe?.badgeExtra?.(c.ticker, w, h) ?? null : null
             const boxStyle: CSSProperties = { left: x, top: y, width: w, height: h }
             if (sw > 0) (boxStyle as Record<string, string | number>)['--stripe-w'] = `${sw}px`
             // Section rectangle and what overlaps it (only computed for sectionLabel): .viz-secs is inset 2 px, the
@@ -175,7 +178,7 @@ export default function WatchlistHeatmap({
               const last = level === 'Medium' || c.medium === 0
               return {
                 ...rect, gaugeLeft: sw > 0 ? w - sw : w, shift: sw > 0 && (tall || last) ? sw / 2 : 0, nSize,
-                badge: w > 44 && h > 28 ? { right: 8 + 16 + 0.7 * tkSize * displayTicker(c.ticker).length, bottom: 8 + 1.25 * tkSize + 4 } : null,
+                badge: w > 44 && h > 28 ? { right: 8 + 16 + 0.7 * tkSize * displayTicker(c.ticker).length + (be?.width ?? 0), bottom: 8 + 1.25 * tkSize + 4 } : null,
               }
             }
             const section = (cls: string, n: number, text: 'High' | 'Medium') => n > 0 && (
@@ -195,7 +198,7 @@ export default function WatchlistHeatmap({
                   {section('high', c.high, 'High')}
                   {section('mid', c.medium, 'Medium')}
                 </div>
-                {w > 44 && h > 28 && <span className="viz-box-tk" style={{ fontSize: tkSize }}>{displayTicker(c.ticker)}</span>}
+                {w > 44 && h > 28 && <span className="viz-box-tk" style={{ fontSize: tkSize }}>{displayTicker(c.ticker)}{be?.node}</span>}
                 {sw > 0 && stripe!.node(c.ticker, w, h)}
               </button>
             )

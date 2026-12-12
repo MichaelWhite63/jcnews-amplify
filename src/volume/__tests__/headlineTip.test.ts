@@ -124,7 +124,7 @@ test('Heatmap II render: section titles are the headlines, the gauge title is th
 
   const nvda = boxOf(html, 'NVDA')
   const info = stripeInfo(volumeFeed, 'NVDA US', NOW_MS)
-  assert.ok(nvda.includes(`aria-label="NVDA: 2 High, 1 Medium. ${info.label}"`), 'aria-label keeps the full sentence')
+  assert.ok(nvda.includes(`aria-label="NVDA: 2 High, 1 Medium. ${info.label} Day change +2.3%."`), 'aria-label keeps the full sentence (+ day change)')
   assert.ok(!/^<button[^>]* title=/.test(nvda), 'no visible tooltip on the button itself')
   const secTitle = (box: string, cls: string) => unescape(box.match(new RegExp(`<div class="viz-sec ${cls}" style="[^"]*" title="([^"]*)"`))![1])
   assert.equal(secTitle(nvda, 'high'), 'Nvidia wins new data-centre order\n10:39 AM ET · Dow Jones\n+1 more High')
