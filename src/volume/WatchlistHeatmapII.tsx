@@ -3,7 +3,7 @@ import type { ComponentType } from 'react'
 import type { HeatmapStripe, HeatmapVolumeOnly, WatchlistHeatmapProps } from '../WatchlistHeatmap'
 import type { WatchlistVizProps, Win } from '../WatchlistTimeline'
 import type { VolumeFeed } from './useVolumeFeed'
-import { fmtTimeEtMs, normTicker, TIER_NAME, type FeedState } from './volumeModel'
+import { dayChangeOf, fmtDayChange, fmtTimeEtMs, normTicker, TIER_NAME, type FeedState } from './volumeModel'
 import { VolumeSparkline } from './volumeParts'
 import { VolumeStripe } from './VolumeStripe'
 import { feedStatusLine, gaugeGeom, stripeFill, stripeInfo, stripeTicks, type GaugeGeom, type StripeInfo } from './stripeModel'
@@ -65,7 +65,8 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
       return {
         tiled: new Set(tiles.map(t => t.ticker)),
         node: <VolumeOnlyTiles tiles={tiles} span={span} selected={selected} onSelect={select} displayTicker={displayTicker} />,
-        side: t => <StripeSide info={stripeInfo({ state, watch, phase }, t, nowMs)} state={state} ticker={normTicker(t)} />,
+        side: t => <StripeSide info={stripeInfo({ state, watch, phase }, t, nowMs)} state={state} ticker={normTicker(t)}
+          dayChangePct={dayChangeOf(state, normTicker(t))} />,
       }
     },
   }), [version, state, watch, phase, nowMs, displayTicker, watching])
@@ -84,7 +85,10 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
   return <Heatmap {...viz} stripe={stripe} windowKey="watchlistHeatmap2Window" subtitle={subtitle} volumeOnly={volumeOnly} />
 }
 
-export function StripeSide({ info, state, ticker }: { info: StripeInfo; state: FeedState; ticker: string }) {
+/** dayChangePct: given (volume-only tiles), adds "· Day change +2.3%" to the volume line; absent (map boxes), unchanged. */
+export function StripeSide({ info, state, ticker, dayChangePct = null }: {
+  info: StripeInfo; state: FeedState; ticker: string; dayChangePct?: number | null
+}) {
   const times = ([[1.2, info.firstCrossed.at12], [2, info.firstCrossed.at2], [5, info.firstCrossed.at5]] as const)
     .filter(([, ms]) => ms !== null)
   const curve = state.curves.get(ticker) ?? []
@@ -97,6 +101,7 @@ export function StripeSide({ info, state, ticker }: { info: StripeInfo; state: F
           <span>
             Volume <b>{info.ratio.toFixed(1)}x</b> normal · {TIER_NAME[info.tier]} · flag level {info.threshold.toFixed(1)}x
             {info.state === 'closed' ? ' · final' : info.state === 'stale' ? ' · delayed' : ''}
+            {dayChangePct !== null && ` · Day change ${fmtDayChange(dayChangePct).num}`}
           </span>
           {times.length > 0 && (
             <small>{times.map(([lvl, ms]) => `first ≥ ${lvl.toFixed(1)}x at ${fmtTimeEtMs(ms!)} ET`).join(' · ')}</small>

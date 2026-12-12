@@ -1,4 +1,4 @@
-import { fmtRatio, fmtTimeEtMs } from './volumeModel'
+import { fmtDayChange, fmtRatio, fmtTimeEtMs } from './volumeModel'
 import { VolumeStripe } from './VolumeStripe'
 import type { GaugeGeom } from './stripeModel'
 import { splitTiles, VOLUME_ONLY_MIN_RATIO, type VolumeOnlyTile } from './volumeOnlyModel'
@@ -10,11 +10,33 @@ import './volumeOnly.css'
  */
 export const TILE_GEOM: GaugeGeom = { width: 12, right: 12, top: 10, bottom: 10, trackH: 100, labels: [], reserve: 0 }
 
-/** "MSFT: no High or Medium news in the last 30 min. Volume 2.6x normal, ... First at or above 2.0x at 10:12 AM ET." */
+/** Longest change text ("+12.3%") that still fits beside its arrow in the tile's text column; longer drops the arrow. */
+export const PCT_ARROW_MAX_CHARS = 6
+
+/** "Day change +2.3%" ('' when there is none). */
+export const dayChangeText = (pct: number | null) => (pct === null ? '' : `Day change ${fmtDayChange(pct).num}`)
+
+/**
+ * "MSFT: no High or Medium news in the last 30 min. Volume 2.6x normal, ... Day change +2.3%.
+ * First at or above 2.0x at 10:12 AM ET."
+ */
 export function tileLabel(tile: VolumeOnlyTile, span: string, displayTicker: (t: string) => string): string {
   const at2 = tile.info.firstCrossed.at2
+  const day = tile.dayChangePct !== null ? ` ${dayChangeText(tile.dayChangePct)}.` : ''
   const first = at2 !== null ? ` First at or above ${VOLUME_ONLY_MIN_RATIO.toFixed(1)}x at ${fmtTimeEtMs(at2)} ET.` : ''
-  return `${displayTicker(tile.ticker)}: no High or Medium news ${span}. ${tile.info.label}${first}`
+  return `${displayTicker(tile.ticker)}: no High or Medium news ${span}. ${tile.info.label}${day}${first}`
+}
+
+/** The day change under the ratio: arrow + number in the tile's neutral text colour; nothing when null. */
+function TilePct({ pct }: { pct: number | null }) {
+  if (pct === null) return null
+  const { arrow, num } = fmtDayChange(pct)
+  return (
+    <span className="vonly-pct">
+      {arrow && num.length <= PCT_ARROW_MAX_CHARS && <span className="vonly-arrow" aria-hidden="true">{arrow}</span>}
+      {num}
+    </span>
+  )
 }
 
 /**
@@ -45,6 +67,7 @@ export function VolumeOnlyTiles({ tiles, span, selected, onSelect, displayTicker
               aria-label={label} title={label} aria-pressed={sel} onClick={() => onSelect(t.ticker)}>
               <span className="vonly-tk">{displayTicker(t.ticker)}</span>
               <span className="vonly-ratio">{fmtRatio(t.ratio)}</span>
+              <TilePct pct={t.dayChangePct} />
               <span className="vonly-cap">No news</span>
               <VolumeStripe info={t.info} geom={TILE_GEOM} />
             </button>

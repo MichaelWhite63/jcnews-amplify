@@ -152,3 +152,46 @@ test('WatchlistHeatmap without volumeOnly, or with a row that returns null, matc
     assert.equal(renderToStaticMarkup(createElement(WatchlistHeatmap, { ...viz, ...extra, feed: [] })), fixture.empty)
   }
 })
+
+test('Tiles: day price change under the ratio (neutral, arrow for direction), in the tooltip, and nothing when null', async () => {
+  const { WatchlistHeatmap, WatchlistHeatmapII, renderToStaticMarkup, createElement } = await loadHeatmapII()
+  const volumeFeed = handFeed({ 'MSFT US': 3.4, 'COTY US': 2.6, 'QUIET US': 2.2 })
+  volumeFeed.state.dayChange.set('MSFT US', { pct: 2.3, atMs: NOW_MS })
+  volumeFeed.state.dayChange.set('COTY US', { pct: -1.4, atMs: NOW_MS })
+  const html = renderToStaticMarkup(createElement(WatchlistHeatmapII, { ...viz, volumeFeed, Heatmap: WatchlistHeatmap }))
+  const btn = (tk: string) => html.match(new RegExp(`<button class="vonly-tile[^"]*" aria-label="${tk}:[^"]*"[^>]*>.*?</button>`, 's'))![0]
+  assert.match(btn('MSFT'), /<span class="vonly-ratio">3\.4x<\/span><span class="vonly-pct"><span class="vonly-arrow" aria-hidden="true">▲<\/span>\+2\.3%<\/span><span class="vonly-cap">No news<\/span>/)
+  assert.match(btn('COTY'), /<span class="vonly-ratio">2\.6x<\/span><span class="vonly-pct"><span class="vonly-arrow" aria-hidden="true">▼<\/span>−1\.4%<\/span>/)
+  assert.ok(!btn('QUIET').includes('vonly-pct'), 'null: nothing drawn, no placeholder')
+  assert.ok(!/—|vol-up|vol-down/.test(html.slice(html.indexOf('<section class="vonly"'))), 'no dash placeholder and no red/green classes')
+  const t = tiles(html)
+  assert.match(t[0].label, /as of 10:40 AM ET\. Day change \+2\.3%\.$/)
+  assert.match(t[1].label, /Day change −1\.4%\.$/)
+  assert.ok(!t[2].label.includes('Day change'))
+})
+
+test('Tiles: 0.0% has no arrow; a long change drops the arrow before anything is cut', async () => {
+  const { renderToStaticMarkup, createElement } = await loadHeatmapII()
+  const { VolumeOnlyTiles } = await import('../VolumeOnlyRow')
+  const { selectVolumeOnly } = await import('../volumeOnlyModel')
+  const vf = handFeed({ 'MSFT US': 3, 'COTY US': 2.5, 'AAPL US': 2.2 })
+  vf.state.dayChange.set('MSFT US', { pct: 0.02, atMs: NOW_MS })
+  vf.state.dayChange.set('COTY US', { pct: 12.3, atMs: NOW_MS })
+  vf.state.dayChange.set('AAPL US', { pct: -123.4, atMs: NOW_MS })
+  const list = selectVolumeOnly(vf, ['MSFT US', 'COTY US', 'AAPL US'], WATCHING, new Set(), NOW_MS)
+  const html = renderToStaticMarkup(createElement(VolumeOnlyTiles, { tiles: list, span: 'this session', selected: null, onSelect: () => {}, displayTicker }))
+  const pcts = [...html.matchAll(/<span class="vonly-pct">(.*?)<\/span><span class="vonly-cap">/g)].map(m => m[1])
+  assert.deepEqual(pcts, ['0.0%', '<span class="vonly-arrow" aria-hidden="true">▲</span>+12.3%', '−123.4%'])
+})
+
+test('Side panel: the tile volume block adds "Day change"; without the prop it is unchanged', async () => {
+  const { renderToStaticMarkup, createElement } = await loadHeatmapII()
+  const { StripeSide } = await import('../WatchlistHeatmapII')
+  const vf = handFeed({ 'MSFT US': 3.4 })
+  const info = stripeInfo(vf, 'MSFT US', NOW_MS)
+  const plain = renderToStaticMarkup(createElement(StripeSide, { info, state: vf.state, ticker: 'MSFT US' }))
+  assert.ok(!plain.includes('Day change'))
+  assert.equal(renderToStaticMarkup(createElement(StripeSide, { info, state: vf.state, ticker: 'MSFT US', dayChangePct: null })), plain)
+  const withPct = renderToStaticMarkup(createElement(StripeSide, { info, state: vf.state, ticker: 'MSFT US', dayChangePct: -0.8 }))
+  assert.match(withPct, /Volume <b>3\.4x<\/b> normal · High · flag level 1\.2x · Day change −0\.8%<\/span>/)
+})
