@@ -54,8 +54,8 @@ no volume request. (A second flag was considered and rejected: two flags that mu
 
 ```ts
 interface HeatmapStripe {
-  /** Stripe width in px for a box of this width (0 = no stripe). */
-  width(boxW: number): number
+  /** Room in px the gauge takes from the box's right edge (0 = no gauge); the centred count is kept clear of it. */
+  width(boxW: number, boxH: number): number
   /** The stripe element for a ticker (absolute-positioned, aria-hidden). */
   node(ticker: string, boxW: number, boxH: number): ReactNode
   /** Extra words for the box's aria-label / title, e.g. "volume 1.5x normal, Elevated". '' = nothing. */
@@ -70,14 +70,17 @@ and optional `windowKey?: string` (so II remembers its own window; default is to
 `src/volume/WatchlistHeatmapII.tsx` builds the `stripe` object from the volume feed and is loaded with `React.lazy` only when the flag is on
 (same pattern as `VolumePage`), so the flag-off main bundle and main CSS are unchanged.
 
-**Layout.** The box keeps its size. When a stripe is present the red/amber part is inset by `stripeWidth + 3px` on the right and the stripe sits in that gap,
-full box height (inside the 2 px inset the boxes already have). Box areas are still decided by news counts only. Volume never changes a box's size, order or colour.
+**Layout** (revised after Michael's first test: the edge stripe read as the border between two boxes). The box keeps its size and its red/amber area keeps
+its full size. The gauge sits **inside** the coloured area, inset from its right, top and bottom edges (3.3), so the box colour shows on all four sides of
+the gauge and the box edges and gaps look exactly like Watchlist Heatmap I. Only the centred count/label is shifted left, by the room the gauge takes
+(`HeatmapStripe.width`), so it never sits under the gauge; on boxes too narrow for the ticker badge and the gauge side by side, the gauge starts below the badge.
+Box areas are still decided by news counts only. Volume never changes a box's size, order or colour.
 
-**Legend / status line** (II only), under the existing legend: a mini gauge sample plus "Right-edge stripe = today's volume vs normal for this time of day.
-Half full = 1.0x. Each doubling adds a quarter. Full = 4x or more." and a feed status: "Volume: live, updated 10:41 AM ET" /
+**Legend / status line** (II only), under the existing legend: a mini gauge sample (with its bold 1x line) plus "Volume gauge (inside each box) = today's
+volume vs normal for this time of day. The bold line is 1x (normal). Half full = 1x, three quarters = 2x, full = 4x or more." and a feed status: "Volume: live, updated 10:41 AM ET" /
 "Volume: warming up (scored from 9:45 AM ET)" / "Volume: market closed, final ratios" / "Volume: delayed, last update 10:38 AM ET" / "Volume feed not connected".
 
-## 3. The stripe
+## 3. The volume gauge (was "the stripe")
 
 ### 3.1 Scale (recommendation: log2, centred on 1.0x, range 0.25x to 4x)
 
@@ -103,42 +106,61 @@ end up in the same last few pixels and you cannot tell "a bit busy" from "wildly
 The 4x top is a deliberate choice: the interesting watchlist range is 1.2x to 4x, and a thin stripe has only about 100 to 300 px of height, so giving that range the upper half uses the pixels where decisions are made.
 Range 8x was tried on paper: 1.2x would sit at 54%, only 4 points above the midline, which is not visible on a short box.
 
-**Above the top (>= 4x).** The fill is 100% and a small "cap" notch (a lighter 3 px cap with a ▲) sits at the top of the stripe so "4x+" reads differently from "exactly 4x".
+**Above the top (> 4x).** The fill is 100% and a small "cap" notch (a lighter 3 px cap with a ▲) sits at the top of the gauge so "4x+" reads differently from "exactly 4x" (exactly 4x is full with no ▲).
 The real number is always in the tooltip and the side panel (e.g. "34.9x"). Optionally an "Extreme" outline in magenta when >= 5x.
 
 **Below the bottom (< 0.25x).** Empty fill but a visible 1 px base line so it reads as "tracked, very quiet" and not as "no data".
 
-### 3.2 Colour, ticks, states
+### 3.2 Colour, ruler, states
 
-- **Fill colour by tier**, same ramp as the Volume page (CSS tokens `--vol-t1/t2/t3` in volume.css, defined on `:root`): below 1.2x a neutral slate (so a quiet name does not look alerted),
-  Elevated cyan `--vol-t1`, High `--vol-t2`, Extreme magenta `--vol-t3`. The ramp never uses red or amber, which belong to the news sections it sits next to.
-  Tier is `tierOf(ratio)` from volumeModel (the same function the chips and Volume page use), so the stripe and the Volume page can never disagree.
-- **Threshold ticks** (horizontal lines across the stripe, drawn over the fill): **1.0x** strong 2 px line at exactly half (this is what Michael will look for first);
-  **the name's own flag level** (1.2x if the ticker is on the viewer's watchlist, 2.0x if not; `thresholdFor(isWatch).on`) medium tick; **2.0x** minor tick when the flag level is 1.2x.
-  Ticks are 1 px lighter/darker lines with enough contrast against both fill and track. Minor ticks are hidden when the stripe is shorter than 80 px, the 1.2x tick when shorter than 60 px (they would merge with the 1.0x line).
-- **No volume data** (no entry for the ticker, `cumRatio` null, feed not connected, or nothing scored yet): empty track with diagonal hatching and no fill. Never a half-full stripe, because half-full means "exactly normal".
-  Tooltip says which reason applies (below).
-- **Thin baseline** (`baseCumVol < 20,000`, the model's THIN_BASE): fill is drawn but dashed outline and "thin, ratio is noisy" in the tooltip.
-- **Freshness.** Watchlist names tick about once a minute. If the ticker's latest event is older than 150 s while the feed phase is live, or the feed phase is `stale`, the stripe is drawn at 55% opacity and the tooltip says "as of 10:38 AM ET (3 min ago)".
-  After the close (phase `closed`) the stripe keeps the final ratio at full opacity and the tooltip says "final". Before 9:45 AM ET: hatched, "Volume is scored from 9:45 AM ET".
+- **Track.** A dark, solid track (`#151923`) with a 1 px light outline (`#e2e8f0`) and 3 px corner radius, in both themes: the gauge always sits on the
+  news red or amber, which do not change with the theme, so a light track would vanish on amber.
+- **Fill colour by tier**, the Volume page's ramp in its dark-theme values (tier 0 slate `#94a3b8`, Elevated `#67e8f9`, High `#06b6d4`, Extreme `#e879f9`):
+  below 1.2x a neutral slate (so a quiet name does not look alerted). The ramp never uses red or amber, which belong to the news sections.
+  Tier is `tierOf(ratio)` from volumeModel (the same function the chips and Volume page use), so the gauge and the Volume page can never disagree.
+- **Ruler** at 0.5x, 1x, 2x and 4x (25%, 50%, 75%, 100%):
+  - **1.0x, the reference:** a bold 3 px white line that extends 4 px beyond both sides of the track, with a 1 px dark halo (`#0d0f14`) so it shows over the
+    track, every fill colour, and the red/amber around the gauge. Always drawn when the gauge has data, even on the smallest box.
+  - **0.5x and 2x:** thin 1 px lines across the track only (light over the track, dark over the fill). Hidden when the track is shorter than 40 px.
+  - **4x** is the top of the track.
+  - **Labels** to the left of the gauge, inside the box: "1x" when the box is at least 120 px tall; "2x" and "4x" too from 240 px tall. 10 px semi-bold
+    white text with a dark text-shadow so it reads on red and amber. No labels on boxes narrower than 100 px or on shorter boxes (the bold 1x line stays).
+- **Flag level** (1.2x if the ticker is on the viewer's watchlist, 2.0x if not; `thresholdFor(isWatch).on`): a small white notch (triangle, dark drop shadow)
+  on the track's left edge, not a full line, so it cannot be confused with 1x. Hidden when the track is shorter than 90 px (it would touch the 1x line).
+- **No volume data** (no entry for the ticker, `cumRatio` null, feed not connected, or nothing scored yet): hatched track (dark and slate stripes, still solid
+  on red/amber), no fill, no ruler. Never a half-full gauge, because half-full means "exactly normal". Tooltip says which reason applies (below).
+- **Thin baseline** (`baseCumVol < 20,000`, the model's THIN_BASE): fill is drawn but the outline is dashed and "thin, ratio is noisy" is in the tooltip.
+- **Freshness.** Watchlist names tick about once a minute. If the ticker's latest event is more than 150 s older than the feed's latest poll, or the feed phase is
+  `stale`, the gauge is drawn at 55% opacity and the tooltip says "as of 10:38 AM ET (3 min ago)".
+  After the close (phase `closed`) the gauge keeps the final ratio at full opacity and the tooltip says "final". Before 9:45 AM ET: hatched, "Volume is scored from 9:45 AM ET".
 - **Motion.** The fill height eases over 600 ms when a new value arrives (the one-per-second flush already limits churn). `prefers-reduced-motion`: no transition.
 
 ### 3.3 Geometry
 
-Stripe width by box width: under 60 px wide = 5 px, 60 to 140 px = 8 px, wider = 10 px; boxes narrower than 44 px or shorter than 28 px get no stripe (the same limits where the existing ticker label is dropped).
-Fill grows from the bottom like a gauge. Plain absolutely-positioned divs (track, fill, ticks); no SVG needed.
+All of it is computed by `gaugeGeom(boxW, boxH, tickerLength)` in `src/volume/stripeModel.ts`.
+
+| | Rule |
+|---|---|
+| Gauge width | 8 px up to 80 px box width, 10 px up to 140 px, 14 px wider. No gauge on boxes 44 px wide or less, or 28 px tall or less (where the ticker badge is dropped). |
+| Inset | From the coloured area's right, top and bottom edges: `round(min(boxW, boxH) / 16)`, clamped to 4..8 px (8 px from a 128 px box). |
+| Below the badge | When the ticker badge and the gauge would overlap side by side, the gauge starts 4 px below the badge, if that still leaves a 24 px track. |
+| Labels | "1x" from 120 px box height (track ≥ 60 px); "1x", "2x", "4x" from 240 px (track ≥ 150 px); none under 100 px box width. |
+| Room kept clear | inset + gauge width + 4 px (1x line) + 4 px gap, + 18 px with labels. The centred count/label is shifted left by half of it (the right-most section in a row layout, every section in a column layout). |
+
+Fill grows from the bottom like a gauge. Plain absolutely-positioned spans (track, fill, ruler, notch, labels); no SVG needed.
 
 ### 3.4 Tooltip and accessibility
 
 The stripe itself is `aria-hidden` (the box is a single button). The **box's aria-label and title are extended** with the volume sentence so keyboard and screen-reader users get it and nothing is colour-only:
 
 - `NVDA: 2 High, 1 Medium. Volume 1.5x normal, Elevated (watchlist flag 1.2x), first at or above 1.2x at 10:12 AM ET, as of 10:41 AM ET.`
-- `MEI: 1 High. Volume 34.9x normal, Extreme (stripe full at 4x and above), as of 12:58 PM ET.`
+- `MEI: 1 High. Volume 34.9x normal, Extreme (gauge full at 4x and above), as of 12:58 PM ET.`
 - `TSLA: 1 Medium. Volume 0.6x normal.` (no alert wording below the flag level)
 - `AMD: 1 High. No volume data yet for AMD.` / `Volume is scored from 9:45 AM ET.` / `Volume feed not connected.` / `Not tracked: below 2.0x or not on the volume watchlist.`
 
-Hovering the stripe shows the same volume sentence on its own (the stripe has its own `title`). Tier is also in words ("Elevated / High / Extreme"), never colour alone, and position + ticks carry the magnitude without colour.
-Contrast: fill and ticks checked in light and dark themes with the existing `contrastRatio` helper (tick vs fill and tick vs track >= 3:1, non-text UI minimum).
+Hovering the gauge shows the same volume sentence on its own (the gauge has its own `title`). Tier is also in words ("Elevated / High / Extreme"), never colour alone, and position + ruler carry the magnitude without colour.
+Contrast, checked with the existing `contrastRatio` helper (>= 3:1, non-text UI minimum): ruler lines vs fill and vs track; fill vs track; the 1x line (or its halo)
+vs the track, every fill colour, the news red and the news amber; the track (or its outline) vs red and amber.
 The side panel (box selected) adds: **Volume 1.5x normal · Elevated · first ≥ 1.2x at 10:12 AM ET** (and ≥ 2x / ≥ 5x times when they exist) and, if `VolumeSparkline` fits, today's curve vs normal.
 
 ## 4. Data flow

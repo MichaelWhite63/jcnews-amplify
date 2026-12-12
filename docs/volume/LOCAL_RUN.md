@@ -174,10 +174,16 @@ removes the dead lazy imports. To see the page in a production-style build, rebu
 ## Watchlist Heatmap II and the Saturday test
 
 Design: [HEATMAP_II_DESIGN.md](HEATMAP_II_DESIGN.md). **WATCHLIST HEATMAP II** is the Watchlist Heatmap (news logic
-unchanged) with a thin stripe on the right edge of each box for today's volume vs normal: **half full = 1.0x**, each
-doubling adds a quarter (2x = three quarters, 0.5x = one quarter), full = 4x or more (a ▲ cap above 4x), empty with a
-base line below 0.25x, hatched = no volume data. Same flag as the Volume page (`VITE_VOLUME_PAGE=true`); the button
-sits right after WATCHLIST HEATMAP.
+unchanged) with a volume gauge **inside** each box, inset from its right, top and bottom edges, for today's volume vs
+normal: **half full = 1.0x**, each doubling adds a quarter (2x = three quarters, 0.5x = one quarter), full = 4x or more
+(a ▲ cap above 4x), empty with a base line below 0.25x, hatched = no volume data. The gauge is a dark track with a light
+outline; the **bold white line that sticks out on both sides is 1x**, thin lines mark 0.5x and 2x, and a small notch on
+the left edge marks the name's flag level (1.2x on your watchlist, 2.0x off it). Boxes at least 120 px tall label the
+1x line; from 240 px tall "2x" and "4x" are labelled too. Same flag as the Volume page (`VITE_VOLUME_PAGE=true`); the
+button sits right after WATCHLIST HEATMAP.
+
+What to check by eye: the box colour shows all around the gauge (box edges and gaps look like WATCHLIST HEATMAP), the
+1x line is easy to find on red and on amber, and the centred count/label and the ticker badge never sit under the gauge.
 
 > **The news script publishes to production AppSync.** `tests/publish-article.mjs` signs `publishNewArticle` with
 > your `JCNews` AWS profile and sends it to the deployed API (it writes no database row: the handler only passes the
@@ -222,8 +228,8 @@ sits right after WATCHLIST HEATMAP.
    ```bash
    cd ~/Documents/jcnews/Amplify
    node tests/publish-volume.mjs --ticker "NVDA US" --ratio 1.5     # about two thirds, cyan, 1.2x tick just above the 1.0x line
-   node tests/publish-volume.mjs --ticker "NVDA US" --ratio 1.0     # exactly half, slate (below the 1.2x flag)
-   node tests/publish-volume.mjs --ticker "NVDA US" --ratio 0.5     # a quarter
+   node tests/publish-volume.mjs --ticker "NVDA US" --ratio 1.0     # fill top exactly on the bold 1x line, slate (below the 1.2x flag)
+   node tests/publish-volume.mjs --ticker "NVDA US" --ratio 0.5     # a quarter, on the thin 0.5x line
    node tests/publish-volume.mjs --ticker "NVDA US" --ratio 3       # nine tenths, teal (High)
    node tests/publish-volume.mjs --ticker "NVDA US" --ratio 12      # full, magenta (Extreme), ▲ cap, tooltip "12.0x"
    node tests/publish-volume.mjs --set "NVDA US=1.5,AAPL US=0.6,TSLA US=3,MEI US=12,AMD US=1.0"
@@ -233,23 +239,23 @@ sits right after WATCHLIST HEATMAP.
    node tests/publish-volume.mjs --ticker "NVDA US" --clear
    node tests/publish-volume.mjs --replay ~/Documents/newsTrades/live/alerts_cum_shadow/2026-12-11_prod_prod.jsonl --speed 30
    ```
-   Each change shows within about 2 seconds without a reload; a reload restores the stripes from the snapshot.
+   Each change shows within about 2 seconds without a reload; a reload restores the gauges from the snapshot.
    **Before 9:45 AM ET** the UI shows "warming up" (nothing is scored before 9:45, even on a Saturday): add
    `--at 10:30` to stamp a market-hours time (the script prints a hint). Batches are stamped with today's ET date,
    which is what the UI expects (a Saturday is fine). `--replay` reads the file only and moves its events onto today
    (`--date` to choose another day), one batch per detector minute.
 6. **Compare with the old screen.** WATCHLIST HEATMAP shows the same boxes (sizes, order, colours, windows, glow,
-   side panel), with no stripes. The window choice is remembered separately for each screen.
+   side panel), with no gauges. The window choice is remembered separately for each screen.
 7. **Other states.**
 
    | Do | Expect |
    |---|---|
    | `--ratio 0.1` | empty fill with a base line (not hatched): tracked, very quiet |
    | `--ratio 2 --session closed` | full strength, tooltip "... final as of ...", status "Volume: market closed, final ratios" |
-   | stop publishing for 90 s | status "Volume: delayed, last update ...", stripes at 55% opacity |
-   | a name not sent for 150 s while others are (feed time) | that stripe alone at 55% opacity, "(3 min ago)" |
+   | stop publishing for 90 s | status "Volume: delayed, last update ...", gauges at 55% opacity |
+   | a name not sent for 150 s while others are (feed time) | that gauge alone at 55% opacity, "(3 min ago)" |
    | `--ratio 3 --base 5000` | dashed outline, tooltip "Thin baseline, ratio is noisy." |
-   | stop the dev server | status "Volume feed not connected" after a reload, stripes hatched |
+   | stop the dev server | status "Volume feed not connected" after a reload, gauges hatched |
 
    Click a box: the side panel adds "Volume 1.5x normal · Elevated · flag level 1.2x", first-crossed times and the
    volume curve once there are two or more points. The VOLUME count and the tab title move at 1.2x and above (existing behaviour).
