@@ -170,3 +170,102 @@ removes the dead lazy imports. To see the page in a production-style build, rebu
   `amplify_outputs.json` the client has no volume operations, so it reports "not available" and makes no call.
   Check in the sandbox that the generated selection set includes the nested `status` / `alerts` / `curves` fields
   and that `countAtOrAbove` (AWSJSON) arrives as a string (the UI accepts both).
+
+## Watchlist Heatmap II and the Saturday test
+
+Design: [HEATMAP_II_DESIGN.md](HEATMAP_II_DESIGN.md). **WATCHLIST HEATMAP II** is the Watchlist Heatmap (news logic
+unchanged) with a thin stripe on the right edge of each box for today's volume vs normal: **half full = 1.0x**, each
+doubling adds a quarter (2x = three quarters, 0.5x = one quarter), full = 4x or more (a ▲ cap above 4x), empty with a
+base line below 0.25x, hatched = no volume data. Same flag as the Volume page (`VITE_VOLUME_PAGE=true`); the button
+sits right after WATCHLIST HEATMAP.
+
+> **The news script publishes to production AppSync.** `tests/publish-article.mjs` signs `publishNewArticle` with
+> your `JCNews` AWS profile and sends it to the deployed API (it writes no database row: the handler only passes the
+> fields through to subscribers). Anyone with equity.jcnews.ai open whose watchlist has that ticker and whose sources
+> include the article's source also sees the `[TEST]` item until they reload. The local UI sees it only because it
+> also reads news from the deployed API. Everything else below is local.
+
+### Steps
+
+1. **Terminal 1, dev server** (Docker optional, it falls back to a JSON file):
+   ```bash
+   cd ~/Documents/jcnews/Amplify/amplify && npx tsx scripts/volume/dev-server.ts
+   ```
+2. **Terminal 2, UI** (the extra `Reuters` source is needed because the test article's source is "Reuters"; this
+   variable is read only by the local bypass):
+   ```bash
+   cd ~/Documents/jcnews/Amplify
+   VITE_VOLUME_PAGE=true VITE_VOLUME_DEV_API=http://localhost:8790 VITE_ACCESS_DEV_BYPASS=1 VITE_ACCESS_DEV_BYPASS_SOURCES="Reuters,Dow Jones,DowJones,Unlicensed" npm run dev
+   ```
+3. **Browser, http://localhost:5173** (exactly this origin). Put the test names on the local watchlist (without
+   this the news article is silently ignored: the feed keeps only watchlist tickers), then reload:
+   ```js
+   localStorage.setItem('interestTickers', JSON.stringify(
+     ['NVDA US', 'AAPL US', 'TSLA US', 'AMD US', 'MEI US', 'MSFT US', 'COTY US', 'JACK US']
+       .map(ticker => ({ ticker, ts: Date.now() }))))
+   location.reload()
+   ```
+4. **Terminal 3, news** (production, see the note above):
+   ```bash
+   cd ~/Documents/jcnews/Amplify
+   AWS_PROFILE=JCNews node tests/publish-article.mjs --ticker "NVDA US"
+   AWS_PROFILE=JCNews node tests/publish-article.mjs --ticker "AAPL US"
+   AWS_PROFILE=JCNews node tests/publish-article.mjs --ticker "TSLA US" --importance 5 --headline "[TEST] Tesla medium item"
+   ```
+   Click **WATCHLIST HEATMAP II**: a box per ticker, red High part, glowing for 2 minutes. Stripes are **hatched**
+   because no volume has been sent yet (the "no volume data" check; tooltip "No volume data yet for NVDA.").
+   *Headlines matter:* the heatmap counts stories, and rows with the same headline are one story. Every article with
+   the default headline is the same story (a second one for the same ticker shows as "updated 2×", not as 2), and a
+   `--importance 5` article with the default headline merges into the High one, so the amber part never appears.
+   Give each extra article its own `--headline`.
+5. **Terminal 4, volume** (local only, no AWS; refuses any URL that is not 127.0.0.1 / localhost):
+   ```bash
+   cd ~/Documents/jcnews/Amplify
+   node tests/publish-volume.mjs --ticker "NVDA US" --ratio 1.5     # about two thirds, cyan, 1.2x tick just above the 1.0x line
+   node tests/publish-volume.mjs --ticker "NVDA US" --ratio 1.0     # exactly half, slate (below the 1.2x flag)
+   node tests/publish-volume.mjs --ticker "NVDA US" --ratio 0.5     # a quarter
+   node tests/publish-volume.mjs --ticker "NVDA US" --ratio 3       # nine tenths, teal (High)
+   node tests/publish-volume.mjs --ticker "NVDA US" --ratio 12      # full, magenta (Extreme), ▲ cap, tooltip "12.0x"
+   node tests/publish-volume.mjs --set "NVDA US=1.5,AAPL US=0.6,TSLA US=3,MEI US=12,AMD US=1.0"
+   node tests/publish-volume.mjs --scene spread                     # 8 names from 0.3x to 9x
+   node tests/publish-volume.mjs --scenario ramp --ticker "NVDA US" --from 0.5 --to 5 --steps 12 --every 5
+   node tests/publish-volume.mjs --scenario fade --ticker "NVDA US" --from 3 --to 0.8 --steps 10 --every 5
+   node tests/publish-volume.mjs --ticker "NVDA US" --clear
+   node tests/publish-volume.mjs --replay ~/Documents/newsTrades/live/alerts_cum_shadow/2026-12-11_prod_prod.jsonl --speed 30
+   ```
+   Each change shows within about 2 seconds without a reload; a reload restores the stripes from the snapshot.
+   **Before 9:45 AM ET** the UI shows "warming up" (nothing is scored before 9:45, even on a Saturday): add
+   `--at 10:30` to stamp a market-hours time (the script prints a hint). Batches are stamped with today's ET date,
+   which is what the UI expects (a Saturday is fine). `--replay` reads the file only and moves its events onto today
+   (`--date` to choose another day), one batch per detector minute.
+6. **Compare with the old screen.** WATCHLIST HEATMAP shows the same boxes (sizes, order, colours, windows, glow,
+   side panel), with no stripes. The window choice is remembered separately for each screen.
+7. **Other states.**
+
+   | Do | Expect |
+   |---|---|
+   | `--ratio 0.1` | empty fill with a base line (not hatched): tracked, very quiet |
+   | `--ratio 2 --session closed` | full strength, tooltip "... final as of ...", status "Volume: market closed, final ratios" |
+   | stop publishing for 90 s | status "Volume: delayed, last update ...", stripes at 55% opacity |
+   | a name not sent for 150 s while others are (feed time) | that stripe alone at 55% opacity, "(3 min ago)" |
+   | `--ratio 3 --base 5000` | dashed outline, tooltip "Thin baseline, ratio is noisy." |
+   | stop the dev server | status "Volume feed not connected" after a reload, stripes hatched |
+
+   Click a box: the side panel adds "Volume 1.5x normal · Elevated · flag level 1.2x", first-crossed times and the
+   volume curve once there are two or more points. The VOLUME count and the tab title move at 1.2x and above (existing behaviour).
+8. **Stop:** Ctrl-C all terminals; `git status` must not show `amplify_outputs.json`.
+
+Other `publish-volume.mjs` options: `--event cross|update|clear|tick` (default: cross the first time a name is at or
+above 1.2x in this run, clear below 1.1x after that, tick otherwise), `--crossed-at HH:MM`, `--news`, `--url`,
+`--dry-run` (prints the batch, sends nothing), `--help`.
+
+### Works locally vs needs the AWS phase
+
+| Works on the Mac now | Needs the later AWS phase (Michael's go) |
+|---|---|
+| Heatmap II screen, stripes, tests, flag | AppSync schema deploy (`onVolumeBatch` / `getVolumeSnapshot` / `publishVolumeBatch`) |
+| Volume values from the dev server (`publish-volume.mjs`, `fake-publisher.ts`, replay) | DynamoDB table, IAM publisher for the detector |
+| News from `publish-article.mjs` via the **deployed** news AppSync (needs internet and the JCNews profile) | SQS queue on the ticker topic so real watchlists reach the detector |
+| Replay of real detector output files | Production UI showing real volume (the flag stays off in production until then) |
+
+Heatmap II itself does not change when the transport moves from the dev server to AppSync.
