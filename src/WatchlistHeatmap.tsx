@@ -141,7 +141,6 @@ export default function WatchlistHeatmap({
   return (
     <div className="viz">
       <div className="viz-toolbar">
-        <p className="viz-sub">A box per ticker, sized and ordered by its High + Medium news {span}. Red is its High stories, amber its Medium. Click a box for its stories.</p>
         <div className="viz-controls">
           <Segmented label="Window" options={WINDOWS} value={win} onChange={setWin} />
         </div>

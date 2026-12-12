@@ -66,6 +66,9 @@ const WatchlistHeatmapII = VOLUME_PAGE_ON ? lazy(() => import('./volume/Watchlis
 const VolumeChip = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip')) : null
 const VolumeNavCount = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip').then(m => ({ default: m.VolumeNavCount }))) : null
 
+/** Views without a page title above them (Watchlist, Watchlist Timeline, Watchlist Heatmap, Watchlist Heatmap II). */
+const WATCHLIST_VIEWS = new Set(['interest_list', 'watchlist_timeline', 'watchlist_heatmap', 'watchlist_heatmap2'])
+
 const VIEW_TO_SCREEN_KEY: Record<string, string> = {
   oil_news:        'oil',
   rates_news:      'rates',
@@ -825,9 +828,12 @@ function App() {
         </div>
       ) : (
         <div className="dj-table-header">
-          <h2 className="dj-table-title">
-            {viewTitle(activeView)}
-          </h2>
+          {/* The watchlist screens need no page title: the active nav button already says which one it is. */}
+          {!WATCHLIST_VIEWS.has(activeView) && (
+            <h2 className="dj-table-title">
+              {viewTitle(activeView)}
+            </h2>
+          )}
           <button className="access-bar-signout" onClick={access.signOut}>Sign out</button>
         </div>
       )}
