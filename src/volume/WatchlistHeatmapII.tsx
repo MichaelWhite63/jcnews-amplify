@@ -1,12 +1,14 @@
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import type { ComponentType } from 'react'
-import type { HeatmapStripe, WatchlistHeatmapProps } from '../WatchlistHeatmap'
-import type { WatchlistVizProps } from '../WatchlistTimeline'
+import type { HeatmapStripe, HeatmapVolumeOnly, WatchlistHeatmapProps } from '../WatchlistHeatmap'
+import type { WatchlistVizProps, Win } from '../WatchlistTimeline'
 import type { VolumeFeed } from './useVolumeFeed'
 import { fmtTimeEtMs, normTicker, TIER_NAME, type FeedState } from './volumeModel'
 import { VolumeSparkline } from './volumeParts'
 import { VolumeStripe } from './VolumeStripe'
 import { feedStatusLine, gaugeGeom, stripeFill, stripeInfo, stripeTicks, type GaugeGeom, type StripeInfo } from './stripeModel'
+import { selectVolumeOnly } from './volumeOnlyModel'
+import { VolumeOnlyTiles } from './VolumeOnlyRow'
 
 export interface WatchlistHeatmapIIProps extends WatchlistVizProps {
   volumeFeed: VolumeFeed
@@ -31,7 +33,7 @@ const SAMPLE_GEOM: GaugeGeom = { width: 10, right: 4, top: 1, bottom: 1, trackH:
  * no subscription or request of its own.
  */
 export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: WatchlistHeatmapIIProps) {
-  const { nowMs, displayTicker } = viz
+  const { nowMs, displayTicker, watching } = viz
   const { version, state, watch, phase } = volumeFeed
 
   const stripe = useMemo<HeatmapStripe>(() => {
@@ -52,6 +54,22 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
     // version changes on every applied flush (state is a mutable object kept in a ref).
   }, [version, state, watch, phase, nowMs, displayTicker])
 
+  // Hysteresis memory for the "Volume, no news" row: the tiles shown last time, per window (lost on reload / remount,
+  // so a name at 1.9x then shows only once it is back at 2.0x).
+  const showing = useRef(new Map<Win, Set<string>>())
+  const volumeOnly = useMemo<HeatmapVolumeOnly>(() => ({
+    render: ({ quiet, span, win, selected, select }) => {
+      const tiles = selectVolumeOnly({ state, watch, phase }, quiet, watching, showing.current.get(win) ?? new Set(), nowMs)
+      showing.current.set(win, new Set(tiles.map(t => t.key)))
+      if (tiles.length === 0) return null
+      return {
+        tiled: new Set(tiles.map(t => t.ticker)),
+        node: <VolumeOnlyTiles tiles={tiles} span={span} selected={selected} onSelect={select} displayTicker={displayTicker} />,
+        side: t => <StripeSide info={stripeInfo({ state, watch, phase }, t, nowMs)} state={state} ticker={normTicker(t)} />,
+      }
+    },
+  }), [version, state, watch, phase, nowMs, displayTicker, watching])
+
   const status = feedStatusLine(volumeFeed, nowMs)
   const subtitle = (
     <div className="vstripe-legend">
@@ -63,7 +81,7 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
     </div>
   )
 
-  return <Heatmap {...viz} stripe={stripe} windowKey="watchlistHeatmap2Window" subtitle={subtitle} />
+  return <Heatmap {...viz} stripe={stripe} windowKey="watchlistHeatmap2Window" subtitle={subtitle} volumeOnly={volumeOnly} />
 }
 
 export function StripeSide({ info, state, ticker }: { info: StripeInfo; state: FeedState; ticker: string }) {

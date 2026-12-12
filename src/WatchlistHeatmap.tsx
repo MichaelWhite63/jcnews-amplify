@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Re
 import { displayTimeOf } from './djStory'
 import { isNewArticle } from './newArticle'
 import { heatmapCounts, levelOf, shownMs, squarify } from './watchlistViz'
-import { EmptyFeed, fmtTimeET, Segmented, WINDOWS, windowStartMs, useSavedWindow, type WatchlistVizProps } from './WatchlistTimeline'
+import { EmptyFeed, fmtTimeET, Segmented, WINDOWS, windowStartMs, useSavedWindow, type WatchlistVizProps, type Win } from './WatchlistTimeline'
 import './watchlistViz.css'
 
 /**
@@ -20,6 +20,34 @@ export interface HeatmapStripe {
   side?(ticker: string): ReactNode
 }
 
+/** What the heatmap tells a volume-only row about the current window. */
+export interface VolumeOnlyContext {
+  /** Names with no High/Medium box in this window (watching + feed tickers), in the quiet line's order. */
+  quiet: string[]
+  /** "in the last 30 min" / "in the last hour" / "this session". */
+  span: string
+  win: Win
+  /** The ticker selected on the map or in the row (null = none). */
+  selected: string | null
+  /** Click on a tile: select it, or clear the selection when it is already selected. */
+  select(ticker: string): void
+}
+
+/** A row drawn under the map (above the quiet line), e.g. Watchlist Heatmap II's "Volume, no news" tiles. */
+export interface VolumeOnlyRow {
+  node: ReactNode
+  /** Quiet names the row shows: removed from the quiet line, and selectable (side panel). */
+  tiled: ReadonlySet<string>
+  /** Side panel block for a selected row name (under its ticker, above "No High or Medium news ..."). */
+  side(ticker: string): ReactNode
+}
+
+/** Optional row under the map for quiet names (Watchlist Heatmap II). Box sizes, order and colours do not change. */
+export interface HeatmapVolumeOnly {
+  /** The row for this window, or null for none. */
+  render(ctx: VolumeOnlyContext): VolumeOnlyRow | null
+}
+
 export interface WatchlistHeatmapProps extends WatchlistVizProps {
   /** Absent: the heatmap renders exactly as it always has. */
   stripe?: HeatmapStripe
@@ -27,44 +55,58 @@ export interface WatchlistHeatmapProps extends WatchlistVizProps {
   windowKey?: string
   /** Extra line under the legend. */
   subtitle?: ReactNode
+  /** Absent: no row, and the quiet line and the empty feed render exactly as they always have. */
+  volumeOnly?: HeatmapVolumeOnly
 }
 
 /** One box per ticker, sized by its High + Medium story count and split into a High part and a Medium part. */
 export default function WatchlistHeatmap({
-  feed, nowMs, watching, displayTicker, renderStory, stripe, windowKey = 'watchlistHeatmapWindow', subtitle,
+  feed, nowMs, watching, displayTicker, renderStory, stripe, windowKey = 'watchlistHeatmapWindow', subtitle, volumeOnly,
 }: WatchlistHeatmapProps) {
   const [win, setWin] = useSavedWindow(windowKey)
   const [selTicker, setSelTicker] = useState<string | null>(null)
   const [openKey, setOpenKey] = useState<number | null>(null)
   const mapRef = useRef<HTMLDivElement>(null)
+  const rowRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
 
-  // Fill the space down to the bottom of the window, like the Watchlist table.
+  const sinceMs = windowStartMs(win, nowMs)
+  const counts = useMemo(() => heatmapCounts(feed, sinceMs), [feed, sinceMs])
+  const span = win === 'session' ? 'this session' : win === '30' ? 'in the last 30 min' : 'in the last hour'
+  const counted = new Set(counts.map(c => c.ticker))
+  const allQuiet = [...new Set([...watching, ...feed.map(r => r.ticker)])].filter(t => !counted.has(t))
+  const row = volumeOnly ? volumeOnly.render({
+    quiet: allQuiet, span, win, selected: selTicker,
+    select: t => { setSelTicker(s => (s === t ? null : t)); setOpenKey(null) },
+  }) : null
+  const hasRow = row !== null && row.tiled.size > 0
+  const showMap = feed.length > 0 || hasRow
+
+  // Fill the space down to the bottom of the window, like the Watchlist table (less the volume-only row, if any).
   useLayoutEffect(() => {
     const el = mapRef.current
     if (!el) return
     const measure = () => {
       const top = el.getBoundingClientRect().top
-      const h = Math.max(window.innerHeight - top - 24, 360)
+      const below = rowRef.current?.offsetHeight ?? 0
+      const h = Math.max(window.innerHeight - top - 24 - below, 360)
       el.style.height = `${h}px`
       setSize({ w: el.clientWidth, h })
     }
     measure()
     const ro = new ResizeObserver(measure)
     ro.observe(el)
+    if (rowRef.current) ro.observe(rowRef.current)
     window.addEventListener('resize', measure)
     return () => { ro.disconnect(); window.removeEventListener('resize', measure) }
-  }, [feed.length > 0])
+  }, [showMap, hasRow])
 
-  const sinceMs = windowStartMs(win, nowMs)
-  const counts = useMemo(() => heatmapCounts(feed, sinceMs), [feed, sinceMs])
-  const span = win === 'session' ? 'this session' : win === '30' ? 'in the last 30 min' : 'in the last hour'
-  if (feed.length === 0) return <EmptyFeed watching={watching} displayTicker={displayTicker} />
+  if (!showMap) return <EmptyFeed watching={watching} displayTicker={displayTicker} />
 
   const boxes = squarify(counts.map(c => ({ item: c, value: c.total })), size.w, size.h)
-  const counted = new Set(counts.map(c => c.ticker))
-  const quiet = [...new Set([...watching, ...feed.map(r => r.ticker)])].filter(t => !counted.has(t))
+  const quiet = hasRow ? allQuiet.filter(t => !row!.tiled.has(t)) : allQuiet
   const sel = counts.find(c => c.ticker === selTicker) ?? null
+  const rowSel = !sel && hasRow && selTicker !== null && row!.tiled.has(selTicker) ? selTicker : null
 
   return (
     <div className="viz">
@@ -117,12 +159,18 @@ export default function WatchlistHeatmap({
         </div>
 
         <aside className="viz-side">
-          {!sel ? (
+          {!sel ? (rowSel !== null ? (
+            <>
+              <h3>{displayTicker(rowSel)}</h3>
+              {row!.side(rowSel)}
+              <p className="viz-sub">No High or Medium news {span}.</p>
+            </>
+          ) : (
             <>
               <h3>Stories</h3>
               <p className="viz-sub">Click a box to list that ticker's High and Medium stories here.</p>
             </>
-          ) : (
+          )) : (
             <>
               <h3>{displayTicker(sel.ticker)}</h3>
               {stripe?.side?.(sel.ticker)}
@@ -148,6 +196,7 @@ export default function WatchlistHeatmap({
           )}
         </aside>
       </div>
+      {hasRow && <div ref={rowRef}>{row!.node}</div>}
       {quiet.length > 0 && (
         <p className="viz-quiet">No High or Medium news {span}: <b>{quiet.map(displayTicker).join(', ')}</b></p>
       )}

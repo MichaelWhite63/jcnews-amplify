@@ -35,6 +35,9 @@ function simulatedFeed(untilMinute: number): VolumeFeed {
   }
 }
 
+/** The markup without the "Volume, no news" row (tested in volumeOnlyRow.test.ts): the map's gauges only. */
+const withoutRow = (html: string) => html.replace(/<div><section class="vonly".*?<\/section><\/div>/s, '')
+
 const boxes = (html: string) => [...html.matchAll(/<button class="viz-box([^"]*)" style="([^"]*)" aria-label="([^"]*)"/g)]
   .map(m => ({ cls: m[1], style: m[2], label: m[3] }))
 
@@ -45,7 +48,7 @@ test('Heatmap II: same boxes as the heatmap, a gauge inside each box, extended l
   const viz = { feed: FEED, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null }
   seedSize({ w: 900, h: 520 })
   const plain = renderToStaticMarkup(createElement(WatchlistHeatmap, viz))
-  const html = renderToStaticMarkup(createElement(WatchlistHeatmapII, { ...viz, volumeFeed, Heatmap: WatchlistHeatmap }))
+  const html = withoutRow(renderToStaticMarkup(createElement(WatchlistHeatmapII, { ...viz, volumeFeed, Heatmap: WatchlistHeatmap })))
   seedSize(null)
 
   const a = boxes(plain), b = boxes(html)
@@ -94,7 +97,7 @@ test('Heatmap II: gauge fill heights follow the log2 scale', async () => {
   const set = (t: string, r: number) => { volumeFeed.state.latest.set(t, { ...volumeFeed.state.latest.get(t)!, cumRatio: r }) }
   set('NVDA US', 1); set('AAPL US', 2); set('TSLA US', 0.5); set('MEI US', 12)
   seedSize({ w: 900, h: 520 })
-  const html = renderToStaticMarkup(createElement(WatchlistHeatmapII, { feed: FEED, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null, volumeFeed, Heatmap: WatchlistHeatmap }))
+  const html = withoutRow(renderToStaticMarkup(createElement(WatchlistHeatmapII, { feed: FEED, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null, volumeFeed, Heatmap: WatchlistHeatmap })))
   seedSize(null)
   const fills = [...html.matchAll(/title="Volume ([\d.]+)x normal[^"]*" aria-hidden="true"><span class="vstripe-track"><span class="vstripe-fill" style="height:([\d.]+)%"/g)]
     .map(m => [m[1], m[2]] as const)
