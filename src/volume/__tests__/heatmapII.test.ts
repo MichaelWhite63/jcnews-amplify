@@ -65,10 +65,10 @@ test('Heatmap II: same boxes as the heatmap, a gauge inside each box, extended l
     if (!x.label.startsWith('AMD:')) labels += gaugeGeom(w, h).labels.length
   }
   // The news area is not narrowed any more (the box colour shows on all four sides of the gauge): the coloured
-  // sections render exactly as in Watchlist Heatmap I, apart from Heatmap II's headline tooltip on each section
-  // (headlineTip.test.ts) and the headline in place of the "High" / "Medium" word (headlineLabel.test.ts).
+  // sections render exactly as in Watchlist Heatmap I; only the headline's width differs (the text keeps clear of
+  // Heatmap II's gauge; headlineLabel.test.ts).
   const secs = (h: string) => [...h.matchAll(/<div class="viz-secs"[^>]*>.*?<\/div><\/div>/gs)].map(m => m[0]
-    .replace(/ title="[^"]*"/g, '').replace(/<span class="(?:viz-lbl|vhl)"[^>]*>[^<]*<\/span>/g, ''))
+    .replace(/(<span class="viz-hl" style=")[^"]*(")/g, '$1$2'))
   assert.deepEqual(secs(html), secs(plain))
   assert.ok(secs(html).length > 0)
   assert.equal((html.match(/<span class="vstripe /g) ?? []).length, 5 + 1, 'one gauge per box plus the legend sample')

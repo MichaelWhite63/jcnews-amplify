@@ -155,11 +155,19 @@ function noteDayChange(s: FeedState, a: VolumeAlert) {
 /** The newest non-null day price change for a ticker, in percent (null = none seen today). */
 export const dayChangeOf = (s: FeedState, ticker: string): number | null => s.dayChange.get(ticker)?.pct ?? null
 
-/** "▲ +2.3%" / "▼ −1.4%" / "0.0%": one decimal, a real minus sign; the arrow carries the direction (no colour). */
-export function fmtDayChange(pct: number): { arrow: '▲' | '▼' | ''; num: string } {
-  const r = Math.round(pct * 10) / 10
-  if (r === 0) return { arrow: '', num: '0.0%' }
-  return r > 0 ? { arrow: '▲', num: `+${r.toFixed(1)}%` } : { arrow: '▼', num: `\u2212${Math.abs(r).toFixed(1)}%` }
+/** "▲ +2.3%" / "▼ −1.4%" / "0.0%" (shared with the heatmap badge). */
+export { fmtDayChange } from '../heatmapBadge'
+
+/**
+ * The day change to show for a name: only while it has a usable volume ratio (live, delayed or closed; never with no
+ * data, during warm-up or offline), so it always goes with a volume reading.
+ */
+export function dayChangeFor(feed: { state: FeedState; phase: Phase }, ticker: string): number | null {
+  if (feed.phase !== 'live' && feed.phase !== 'stale' && feed.phase !== 'closed') return null
+  const t = normTicker(ticker)
+  const r = feed.state.latest.get(t)?.cumRatio
+  if (r === null || r === undefined || !Number.isFinite(r) || r <= 0) return null
+  return dayChangeOf(feed.state, t)
 }
 
 /** Union of two curves by 5-minute bucket (later minute wins). */

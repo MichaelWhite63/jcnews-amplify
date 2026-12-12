@@ -141,7 +141,7 @@ test('Tiles: selected outline, cap of 12 with "+N more" listing the hidden names
   assert.match(html, /<span class="vonly-more" role="note" tabindex="0" title="T01 2\.1x, T00 2\.0x" aria-label="2 more: T01 2\.1x, T00 2\.0x">\+2 more<\/span>/)
 })
 
-test('WatchlistHeatmap without volumeOnly, or with a row that returns null, matches the pre-Heatmap-II fixture', async () => {
+test('WatchlistHeatmap without volumeOnly, or with a row that returns null, matches the fixture', async () => {
   const { WatchlistHeatmap, renderToStaticMarkup, createElement } = await loadHeatmapII()
   for (const extra of [{}, { volumeOnly: { render: () => null } }]) {
     for (const s of SIZES) {

@@ -1,4 +1,5 @@
-// Heatmap II: the newest headline under each section's count, in place of "High" / "Medium"
+// Watchlist Heatmap (I and II): the newest headline under each section's count, in place of "High" / "Medium", and the
+// day's price change in the badge
 // (CLAUDE_PROMPT_HEATMAP_II_HEADLINE_LABEL.md).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -6,9 +7,10 @@ import { FEED, NOW_MS, WATCHING, displayTicker, loadHeatmapII, seedSize } from '
 import type { NewsArticle } from '../../djStory'
 import type { HeatmapSectionGeom } from '../../WatchlistHeatmap'
 import type { VolumeFeed } from '../useVolumeFeed'
-import { emptyFeed, type VolumeAlert } from '../volumeModel'
-import { badgePctWidth, badgeWidth, gaugeGeom, stripeInfo } from '../stripeModel'
-import { fitHeadline, HL_MAX_LINES, HL_MAX_TEXT_W, HL_MIN_SECTION_W, HL_MIN_TEXT_W } from '../headlineFit'
+import { dayChangeFor, emptyFeed, type VolumeAlert } from '../volumeModel'
+import { gaugeGeom, stripeInfo } from '../stripeModel'
+import { badgePctWidth, badgeWidth } from '../../heatmapBadge'
+import { fitHeadline, HL_MAX_LINES, HL_MAX_TEXT_W, HL_MIN_SECTION_W, HL_MIN_TEXT_W } from '../../heatmapHeadlineFit'
 
 // ── fitHeadline ──
 
@@ -92,19 +94,20 @@ test('large sections: the count and the newest headline, no "High" / "Medium" wo
   const nvda = boxOf(html, 'NVDA')
   const hi = sec(nvda, 'high'), mid = sec(nvda, 'mid')
   assert.equal(hi.n, 2)
-  assert.match(hi.label, /^<span class="vhl" style="font-size:13px;max-width:\d+px;-webkit-line-clamp:\d">Nvidia wins new data-centre order<\/span>$/)
+  assert.match(hi.label, /^<span class="viz-hl" style="font-size:13px;max-width:\d+px;-webkit-line-clamp:\d">Nvidia wins new data-centre order<\/span>$/)
   assert.equal(mid.n, 1)
-  assert.match(mid.label, /^<span class="vhl" [^>]*>Analyst lifts Nvidia target<\/span>$/)
+  assert.match(mid.label, /^<span class="viz-hl" [^>]*>Analyst lifts Nvidia target<\/span>$/)
   assert.equal(hi.title, 'Nvidia wins new data-centre order\n10:39 AM ET · Dow Jones\n+1 more High')
   assert.equal(mid.title, 'Analyst lifts Nvidia target\n10:28 AM ET · Dow Jones')
   assert.ok(nvda.includes(`aria-label="NVDA: 2 High, 1 Medium. ${stripeInfo(volumeFeed, 'NVDA US', NOW_MS).label}"`))
-  // No level word anywhere in a Heatmap II box's visible text (aria-label and titles aside).
+  // No level word anywhere in a box's visible text (aria-label and titles aside), in either heatmap.
   const visible = (box: string) => box.replace(/ (aria-label|title)="[^"]*"/g, '')
   for (const tk of ['NVDA', 'AAPL', 'AMD', 'MEI', 'TSLA']) {
     assert.ok(!/viz-lbl|>High<|>Medium</.test(visible(boxOf(html, tk))), tk)
+    assert.ok(!/viz-lbl|>High<|>Medium</.test(visible(boxOf(plain, tk))), `Heatmap I ${tk}`)
   }
-  // Heatmap I still has the words.
-  assert.match(boxOf(plain, 'NVDA'), /<span class="viz-lbl">High<\/span>.*<span class="viz-lbl">Medium<\/span>/s)
+  // Heatmap I shows the same headline (it has no gauge, so its text column can be wider).
+  assert.match(boxOf(plain, 'NVDA'), /<span class="viz-hl"[^>]*>Nvidia wins new data-centre order<\/span>.*<span class="viz-hl"[^>]*>Analyst lifts Nvidia target<\/span>/s)
   // Sizes, order and colours unchanged.
   const shape = (h: string) => [...h.matchAll(/<button class="viz-box([^"]*)" style="(left[^"]*?height:[\d.]+px)[^"]*"[^>]*>(?:.*?)<div class="viz-secs" style="([^"]*)">/gs)]
     .map(m => [m[1].replace(/ has-stripe| stripe-col/g, ''), m[2], m[3]].join('|'))
@@ -127,7 +130,7 @@ test('small sections show the count only; tiny boxes still show nothing; the too
   // AAPL at 233 x 144: each half is too short for 2 lines under the badge / count.
   assert.equal(sec(boxOf(html, 'AAPL'), 'high').label, '')
   // NVDA's big High section still gets its headline.
-  assert.match(sec(boxOf(html, 'NVDA'), 'high').label, /^<span class="vhl"[^>]*>Nvidia wins new data-centre order<\/span>$/)
+  assert.match(sec(boxOf(html, 'NVDA'), 'high').label, /^<span class="viz-hl"[^>]*>Nvidia wins new data-centre order<\/span>$/)
 
   // A box under 70 px shows no count and no label (as today), but keeps its tooltip.
   const many = Array.from({ length: 12 }, (_, i) => ({ ...FEED[0], id: 100 + i, headline: `Nvidia story ${i}` }))
@@ -142,7 +145,7 @@ test('headline text is plain text', async () => {
   const feed = [{ ...FEED[0], headline: 'Nvidia <b>bold</b> & <img src=x onerror=alert(1)>' }]
   const { html } = await render({ w: 900, h: 520 }, feed)
   assert.ok(!html.includes('<b>bold') && !html.includes('<img'))
-  assert.match(html, /<span class="vhl"[^>]*>Nvidia &lt;b&gt;bold&lt;\/b&gt; &amp; &lt;img src=x onerror=alert\(1\)&gt;<\/span>/)
+  assert.match(html, /<span class="viz-hl"[^>]*>Nvidia &lt;b&gt;bold&lt;\/b&gt; &amp; &lt;img src=x onerror=alert\(1\)&gt;<\/span>/)
 })
 
 // ── Day price change in the box badge ──
@@ -162,14 +165,21 @@ test('Box badge: the day change after the ticker (neutral, arrow for direction);
     seedSize(null)
     return { plain, html }
   }
-  const badge = (html: string, tk: string) => boxOf(html, tk).match(/<span class="viz-box-tk" style="[^"]*">(.*?)<\/span>(?=<span class="vstripe|$)/s)?.[1]
+  const badge = (html: string, tk: string) => boxOf(html, tk).match(/<span class="viz-box-tk" style="[^"]*">(.*?)<\/span>(?=<span class="vstripe|<\/button>)/s)?.[1]
   const { plain, html } = draw({ w: 900, h: 520 })
-  assert.equal(badge(html, 'NVDA'), 'NVDA<span class="vbadge-pct" style="font-size:15px">▲ +2.4%</span>')
-  assert.equal(badge(html, 'AAPL'), 'AAPL<span class="vbadge-pct" style="font-size:15px">▼ −1.4%</span>')
-  assert.equal(badge(html, 'MEI'), 'MEI<span class="vbadge-pct" style="font-size:15px">0.0%</span>')
+  assert.equal(badge(html, 'NVDA'), 'NVDA<span class="viz-badge-pct" style="font-size:15px">▲ +2.4%</span>')
+  assert.equal(badge(html, 'AAPL'), 'AAPL<span class="viz-badge-pct" style="font-size:15px">▼ −1.4%</span>')
+  assert.equal(badge(html, 'MEI'), 'MEI<span class="viz-badge-pct" style="font-size:15px">0.0%</span>')
   assert.equal(badge(html, 'TSLA'), 'TSLA', 'no day change known: the ticker alone')
   assert.equal(badge(html, 'AMD'), 'AMD', 'no volume reading: no day change')
-  assert.ok(!/vbadge-pct/.test(plain), 'Heatmap I unchanged')
+  assert.ok(!/viz-badge-pct/.test(plain), 'Heatmap I without dayChange (flag off): no price change')
+  // Heatmap I with the day change (flag on): the same badge.
+  seedSize({ w: 900, h: 520 })
+  const withPct = renderToStaticMarkup(createElement(WatchlistHeatmap, { ...viz, dayChange: (t: string) => dayChangeFor(vf, t) }))
+  seedSize(null)
+  assert.equal(badge(withPct, 'NVDA'), 'NVDA<span class="viz-badge-pct" style="font-size:15px">▲ +2.4%</span>')
+  assert.equal(badge(withPct, 'AMD'), 'AMD')
+  assert.match(boxOf(withPct, 'NVDA'), /aria-label="NVDA: 2 High, 1 Medium\. Day change \+2\.4%\."/)
   // Screen readers and the side panel get it too.
   assert.match(boxOf(html, 'NVDA'), /aria-label="NVDA: 2 High, 1 Medium\. Volume 1\.5x normal[^"]* Day change \+2\.4%\."/)
   assert.ok(!/Day change/.test(boxOf(html, 'AMD').match(/aria-label="[^"]*"/)![0]))

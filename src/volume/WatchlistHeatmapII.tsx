@@ -3,15 +3,12 @@ import type { ComponentType } from 'react'
 import type { HeatmapStripe, HeatmapVolumeOnly, WatchlistHeatmapProps } from '../WatchlistHeatmap'
 import type { WatchlistVizProps, Win } from '../WatchlistTimeline'
 import type { VolumeFeed } from './useVolumeFeed'
-import { dayChangeOf, fmtDayChange, fmtTimeEtMs, normTicker, TIER_NAME, type FeedState } from './volumeModel'
+import { dayChangeFor, dayChangeOf, fmtDayChange, fmtTimeEtMs, normTicker, TIER_NAME, type FeedState } from './volumeModel'
 import { VolumeSparkline } from './volumeParts'
 import { VolumeStripe } from './VolumeStripe'
-import {
-  badgePctFont, badgePctWidth, badgeWidth, feedStatusLine, gaugeGeom, stripeFill, stripeInfo, stripeTicks, type GaugeGeom, type StripeInfo,
-} from './stripeModel'
+import { feedStatusLine, gaugeGeom, stripeFill, stripeInfo, stripeTicks, type GaugeGeom, type StripeInfo } from './stripeModel'
+import { badgePct } from '../heatmapBadge'
 import { selectVolumeOnly } from './volumeOnlyModel'
-import { headlineOf, sectionTip } from './headlineTip'
-import { fitHeadline } from './headlineFit'
 import { VolumeOnlyTiles } from './VolumeOnlyRow'
 
 export interface WatchlistHeatmapIIProps extends WatchlistVizProps {
@@ -49,31 +46,19 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
       return i
     }
     // The day change goes with the volume reading: none while the name has no usable ratio (no data, warm-up, offline).
-    const pct = (t: string) => (info(t).ratio === null ? null : dayChangeOf(state, normTicker(t)))
-    // The day change after the ticker in the badge ("AMD ▲ +2.4%"), when known and when the wider badge still fits
-    // left of the gauge; otherwise it is only in the gauge tooltip, the aria-label and the side panel.
-    const badge = (t: string, w: number, h: number) => {
-      const p = pct(t)
-      if (p === null) return null
-      const { arrow, num } = fmtDayChange(p)
-      const text = arrow ? `${arrow} ${num}` : num
-      const width = badgePctWidth(w, h, text)
-      if (badgeWidth(w, h, displayTicker(t).length) + width + 4 > w - gaugeGeom(w, h).reserve) return null
-      return { text, width, font: badgePctFont(w, h) }
-    }
+    const pct = (t: string) => dayChangeFor({ state, phase }, t)
+    // Width the day change adds to the ticker badge (WatchlistHeatmap draws it when it fits left of the gauge).
+    const badgeExtra = (t: string, w: number, h: number) =>
+      badgePct(w, h, displayTicker(t).length, pct(t), w - gaugeGeom(w, h).reserve)?.width ?? 0
     return {
       width: (w, h) => gaugeGeom(w, h).reserve,
       // The badge length lets the gauge start below the ticker badge on boxes too narrow for both side by side.
       // The gauge's own tooltip (hover the gauge) is the volume sentence plus the day change, when there is one.
       node: (t, w, h) => (
-        <VolumeStripe info={gaugeTip(info(t), pct(t))} geom={gaugeGeom(w, h, displayTicker(t).length, badge(t, w, h)?.width ?? 0)} />
+        <VolumeStripe info={gaugeTip(info(t), pct(t))} geom={gaugeGeom(w, h, displayTicker(t).length, badgeExtra(t, w, h))} />
       ),
-      label: t => { const p = pct(t); return p === null ? info(t).label : `${info(t).label} Day change ${fmtDayChange(p).num}.` },
+      label: t => info(t).label,
       side: t => <StripeSide info={info(t)} state={state} ticker={normTicker(t)} dayChangePct={pct(t)} />,
-      badgeExtra: (t, w, h) => {
-        const b = badge(t, w, h)
-        return b && { width: b.width, node: <span className="vbadge-pct" style={{ fontSize: b.font }}>{b.text}</span> }
-      },
     }
     // version changes on every applied flush (state is a mutable object kept in a ref).
   }, [version, state, watch, phase, nowMs, displayTicker])
@@ -106,25 +91,10 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
     </div>
   )
 
+  const dayChange = useMemo(() => (t: string) => dayChangeFor({ state, phase }, t), [version, state, phase])
+
   return <Heatmap {...viz} stripe={stripe} windowKey="watchlistHeatmap2Window" subtitle={subtitle} volumeOnly={volumeOnly}
-    sectionTitle={sectionTitle} sectionLabel={sectionLabel} />
-}
-
-/** dayChangePct: given (volume-only tiles), adds "· Day change +2.3%" to the volume line; absent (map boxes), unchanged. */
-/** Section tooltips: the most recent High / Medium headline (box aria-label keeps the count + volume sentence). */
-const sectionTitle = (_ticker: string, level: 'High' | 'Medium', stories: Parameters<typeof sectionTip>[1]) => sectionTip(level, stories)
-
-/**
- * The newest headline under the count, in place of "High" / "Medium" (colour already says which), clamped to the
- * lines that fit; null (count only) when it does not fit. Plain text: React escapes it.
- */
-const sectionLabel: NonNullable<WatchlistHeatmapProps['sectionLabel']> = (_ticker, _level, stories, geom) => {
-  const text = stories[0] ? headlineOf(stories[0]) : ''
-  const fit = text ? fitHeadline(geom) : null
-  if (!fit) return null
-  return (
-    <span className="vhl" style={{ fontSize: fit.fontSize, maxWidth: fit.maxWidth, WebkitLineClamp: fit.lines }}>{text}</span>
-  )
+    dayChange={dayChange} />
 }
 
 /** The gauge's tooltip in a box: the volume sentence, plus "Day change +2.3%." when known. */
@@ -133,6 +103,7 @@ export function gaugeTip(info: StripeInfo, dayChangePct: number | null): StripeI
   return { ...info, tooltip: `${info.tooltip} Day change ${fmtDayChange(dayChangePct).num}.` }
 }
 
+/** dayChangePct: adds "· Day change +2.3%" to the volume line when given (null / absent: nothing). */
 export function StripeSide({ info, state, ticker, dayChangePct = null }: {
   info: StripeInfo; state: FeedState; ticker: string; dayChangePct?: number | null
 }) {

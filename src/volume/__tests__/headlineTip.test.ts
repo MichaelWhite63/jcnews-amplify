@@ -1,10 +1,11 @@
-// Heatmap II section tooltips: the most recent High / Medium headline (CLAUDE_PROMPT_HEATMAP_II_HEADLINE_TOOLTIP.md).
+// Watchlist Heatmap (I and II) section tooltips: the most recent High / Medium headline
+// (CLAUDE_PROMPT_HEATMAP_II_HEADLINE_TOOLTIP.md; Heatmap I got the same on 2026-12-12).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { FEED, NOW_MS, WATCHING, displayTicker, loadHeatmapII, seedSize } from './heatmapHarness'
 import type { NewsArticle } from '../../djStory'
 import { heatmapCounts, storiesOfLevel } from '../../watchlistViz'
-import { sectionTip } from '../headlineTip'
+import { sectionTip } from '../../heatmapHeadlineTip'
 import type { VolumeFeed } from '../useVolumeFeed'
 import { emptyFeed, type VolumeAlert } from '../volumeModel'
 import { stripeInfo } from '../stripeModel'
@@ -138,9 +139,11 @@ test('Heatmap II render: section titles are the headlines, the gauge title is th
   assert.equal(secTitle(tsla, 'mid'), 'Tesla deliveries preview\n10:31 AM ET · Dow Jones')
   assert.equal(unescape(tsla.match(/<span class="vstripe [^"]*" style="[^"]*" title="([^"]*)"/)![1]), stripeInfo(volumeFeed, 'TSLA US', NOW_MS).label, 'no day change: the plain volume sentence')
 
-  // Heatmap I: the button keeps its title and the sections have none.
-  assert.match(boxOf(plain, 'NVDA'), /aria-label="NVDA: 2 High, 1 Medium" title="NVDA: 2 High, 1 Medium"/)
-  assert.ok(!/class="viz-sec [^"]*" style="[^"]*" title=/.test(plain))
+  // Heatmap I: the same headline tooltips; its button has the count sentence as aria-label and no title.
+  const plainNvda = boxOf(plain, 'NVDA')
+  assert.match(plainNvda, /aria-label="NVDA: 2 High, 1 Medium" aria-pressed="false">/)
+  assert.equal(secTitle(plainNvda, 'high'), secTitle(nvda, 'high'))
+  assert.equal(secTitle(plainNvda, 'mid'), secTitle(nvda, 'mid'))
   // Same boxes otherwise.
   const labels = (h: string) => [...h.matchAll(/aria-label="(\w+): (\d+) High, (\d+) Medium/g)].map(m => m.slice(1).join(' '))
   assert.deepEqual(labels(html), labels(plain))

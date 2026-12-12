@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, lazy, Suspense, Fragment } from 'react'
+import { useState, useEffect, useMemo, useRef, lazy, Suspense, Fragment } from 'react'
 import { generateClient } from 'aws-amplify/data'
 import type { Schema } from '../amplify/data/resource'
 // Macro panels — imports retained for future live data integration
@@ -22,6 +22,7 @@ import WatchlistHeatmap from './WatchlistHeatmap'
 import { titleOwner } from './volume/titleOwner'
 import { VOLUME_DEV_API, VOLUME_PAGE_ON } from './volume/flag'
 import { useVolumeFeed } from './volume/useVolumeFeed'
+import { dayChangeFor } from './volume/volumeModel'
 import { appsyncTransport, devTransport } from './volume/volumeTransport'
 import './App.css'
 import './access/access.css'
@@ -163,6 +164,11 @@ function App() {
     sessionKey: access.session,
     makeTransport: () => (VOLUME_DEV_API ? devTransport(VOLUME_DEV_API) : appsyncTransport(client, authOpts)),
   })
+  // Watchlist Heatmap: the day's price change in each box badge. It comes from the volume feed, so it is only known
+  // with VITE_VOLUME_PAGE on (flag off: the feed is disabled and nothing is shown).
+  const heatmapDayChange = useMemo(
+    () => (VOLUME_PAGE_ON ? (t: string) => dayChangeFor(volumeFeed, t) : undefined),
+    [volumeFeed.version, volumeFeed.state, volumeFeed.phase])
   const [volumeFocus, setVolumeFocus] = useState<string | null>(null)
   const [importanceFilter, setImportanceFilter] = useState<string>('All')
   const [zxyzTypeFilter, setZxyzTypeFilter] = useState<string>('Both')
@@ -870,6 +876,7 @@ function App() {
               watching={interestTickers}
               displayTicker={displayTicker}
               renderStory={renderInterestStory}
+              dayChange={heatmapDayChange}
             />
           ) : activeView === 'interest_list' ? (
             <>

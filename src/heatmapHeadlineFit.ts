@@ -1,8 +1,8 @@
-// Watchlist Heatmap II: the newest headline under a section's count, in place of the word "High" / "Medium".
+// Watchlist Heatmap (I and II): the newest headline under a section's count, in place of the word "High" / "Medium".
 // Pure, no React: decides whether a headline fits a section and how many lines it may use (CSS line-clamp does the
-// ellipsis). The full headline is always in the section's tooltip (headlineTip.ts).
+// ellipsis). The full headline is always in the section's tooltip (heatmapHeadlineTip.ts).
 
-import type { HeatmapSectionGeom } from '../WatchlistHeatmap'
+import type { HeatmapSectionGeom } from './WatchlistHeatmap'
 
 /** Narrower sections show the count only. */
 export const HL_MIN_SECTION_W = 80

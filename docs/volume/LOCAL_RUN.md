@@ -229,9 +229,10 @@ What to check by eye: the box colour shows all around the gauge (box edges and g
    and `... --importance 5 --headline "[TEST] Apple medium tip"`, production, Michael runs them). On WATCHLIST HEATMAP II,
    hovering the red part shows "[TEST] Apple high tip" with its time and source on a second line (and "+N more High"
    when there are more); the amber part shows the Medium headline; hovering the gauge shows the volume sentence (plus
-   "Day change ..." when known). WATCHLIST HEATMAP keeps its old "AAPL: 1 High, 1 Medium" tooltip.
-   Under each count, Heatmap II writes that section's newest headline instead of "High" / "Medium" (clamped with "…";
-   sections under 80 px wide, or with room for fewer than 2 lines, show the count only; hover for the full headline).
+   "Day change ..." when known). Under each count, both heatmaps write that section's newest headline instead of
+   "High" / "Medium" (clamped with "…"; sections under 80 px wide, or with room for fewer than 2 lines, show the count
+   only; hover for the full headline). Both show the day's price change after the ticker ("AMD ▲ +2.4%") when the
+   volume feed has one (flag on); WATCHLIST HEATMAP has no gauge and no "Volume, no news" row.
 5. **Terminal 4, volume** (local only, no AWS; refuses any URL that is not 127.0.0.1 / localhost):
    ```bash
    cd ~/Documents/jcnews/Amplify

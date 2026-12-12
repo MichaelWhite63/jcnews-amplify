@@ -2,6 +2,7 @@
 // (docs/volume/HEATMAP_II_DESIGN.md sections 3 and 4).
 
 import type { VolumeFeed } from './useVolumeFeed'
+import { badgeBottom, badgeWidth } from '../heatmapBadge'
 import { normTicker, thresholdFor, THIN_BASE, tierOf, TIER_NAME, WATCH_ON, type Phase, type Tier } from './volumeModel'
 
 // ── Scale (3.1) ──────────────────────────────────────────────────────────────
@@ -75,18 +76,7 @@ export interface GaugeGeom {
   reserve: number
 }
 
-/** Same formula as the ticker badge in WatchlistHeatmap.tsx (font size), used to keep the gauge clear of the badge. */
-export const badgeFont = (boxW: number, boxH: number) => Math.max(12, Math.min(28, Math.min(boxW, boxH) / 5))
-
-/** Estimated ticker badge width (left 8 + padding 8+8 + bold caps ~0.7em each), px. */
-export const badgeWidth = (boxW: number, boxH: number, tickerLen: number) => 8 + 16 + 0.7 * badgeFont(boxW, boxH) * tickerLen
-
-/** Font size of the day change inside the badge: about half the ticker's, at least 11 px. */
-export const badgePctFont = (boxW: number, boxH: number) => Math.max(11, Math.round(badgeFont(boxW, boxH) * 0.55))
-
-/** Estimated extra badge width for the day change text ("▲ +2.4%"): its characters plus the gap before it, px. */
-export const badgePctWidth = (boxW: number, boxH: number, text: string) =>
-  0.62 * badgePctFont(boxW, boxH) * text.length + 0.35 * badgeFont(boxW, boxH)
+// The ticker badge's size (shared with WatchlistHeatmap.tsx), used to keep the gauge clear of the badge.
 
 /**
  * Where the gauge goes in a box. tickerLen is the length of the badge text: on a box too narrow for badge and gauge
@@ -100,11 +90,10 @@ export function gaugeGeom(boxW: number, boxH: number, tickerLen = 0, badgeExtra 
   const bottom = BOX_PAD + inset
   let top = BOX_PAD + inset
   if (tickerLen > 0) {
-    const f = badgeFont(boxW, boxH)
-    const badgeRight = 8 + 16 + 0.7 * f * tickerLen + badgeExtra // left 8 + padding 8+8 + bold caps ~0.7em each (+ day change)
-    const badgeBottom = 8 + 1.25 * f + 4
+    const badgeRight = badgeWidth(boxW, boxH, tickerLen) + badgeExtra // (+ the day change after the ticker)
+    const badgeBot = badgeBottom(boxW, boxH)
     const gaugeLeft = boxW - right - width - ONE_EXT
-    const below = Math.ceil(badgeBottom + 4)
+    const below = Math.ceil(badgeBot + 4)
     if (badgeRight + 4 > gaugeLeft && boxH - below - bottom >= 24) top = Math.max(top, below)
   }
   const trackH = Math.max(0, boxH - top - bottom)

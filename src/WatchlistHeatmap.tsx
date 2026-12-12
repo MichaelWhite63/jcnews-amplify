@@ -2,8 +2,9 @@ import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Re
 import { displayTimeOf } from './djStory'
 import { isNewArticle } from './newArticle'
 import { heatmapCounts, levelOf, shownMs, squarify, storiesOfLevel } from './watchlistViz'
-import type { NewsArticle } from './djStory'
-import type { StoryGroup } from './watchlistGroups'
+import { badgeBottom, badgeFont, badgePct, badgeWidth, fmtDayChange } from './heatmapBadge'
+import { fitHeadline } from './heatmapHeadlineFit'
+import { headlineOf, sectionTip } from './heatmapHeadlineTip'
 import { EmptyFeed, fmtTimeET, Segmented, WINDOWS, windowStartMs, useSavedWindow, type WatchlistVizProps, type Win } from './WatchlistTimeline'
 import './watchlistViz.css'
 
@@ -20,8 +21,6 @@ export interface HeatmapStripe {
   label(ticker: string): string
   /** Optional block under the ticker name in the side panel. */
   side?(ticker: string): ReactNode
-  /** Optional extra after the ticker in the badge (e.g. the day's price change) and its estimated width in px; null = none. */
-  badgeExtra?(ticker: string, boxW: number, boxH: number): { node: ReactNode; width: number } | null
 }
 
 /** Where a High / Medium section sits in its box (box coordinates, px), for fitting a label into it. */
@@ -78,19 +77,21 @@ export interface WatchlistHeatmapProps extends WatchlistVizProps {
   /** Absent: no row, and the quiet line and the empty feed render exactly as they always have. */
   volumeOnly?: HeatmapVolumeOnly
   /**
-   * Tooltip for a box's High or Medium section, from that section's stories (newest first, as the side panel lists
-   * them). When given, the box button keeps its sentence as aria-label only (no title). Absent: unchanged.
+   * The day's price change in percent for a ticker (null = unknown): shown after the ticker in the box badge when it
+   * fits, and added to the box's aria-label. Absent: no price change anywhere.
    */
-  sectionTitle?(ticker: string, level: 'High' | 'Medium', stories: StoryGroup<NewsArticle>[]): string
-  /**
-   * Replaces the "High" / "Medium" word under a section's count (null = the count alone). Absent: the word, as always.
-   */
-  sectionLabel?(ticker: string, level: 'High' | 'Medium', stories: StoryGroup<NewsArticle>[], geom: HeatmapSectionGeom): ReactNode
+  dayChange?(ticker: string): number | null
 }
 
-/** One box per ticker, sized by its High + Medium story count and split into a High part and a Medium part. */
+const fmtPct = (pct: number) => fmtDayChange(pct).num
+
+/**
+ * One box per ticker, sized by its High + Medium story count and split into a High part (red) and a Medium part
+ * (amber). Each part shows its count and that level's newest headline (clamped to fit; hover for the full headline,
+ * time and source); the badge shows the ticker and, when known, the day's price change.
+ */
 export default function WatchlistHeatmap({
-  feed, nowMs, watching, displayTicker, renderStory, stripe, windowKey = 'watchlistHeatmapWindow', subtitle, volumeOnly, sectionTitle, sectionLabel,
+  feed, nowMs, watching, displayTicker, renderStory, stripe, windowKey = 'watchlistHeatmapWindow', subtitle, volumeOnly, dayChange,
 }: WatchlistHeatmapProps) {
   const [win, setWin] = useSavedWindow(windowKey)
   const [selTicker, setSelTicker] = useState<string | null>(null)
@@ -158,17 +159,20 @@ export default function WatchlistHeatmap({
           {boxes.map(({ item: c, x, y, w, h }) => {
             const tall = h > w
             const small = Math.min(w, h) < 70
-            const tkSize = Math.max(12, Math.min(28, Math.min(w, h) / 5))
+            const tkSize = badgeFont(w, h)
             const nSize = Math.max(14, Math.min(40, Math.min(w, h) / 4))
             const isNew = c.stories.some(g => isNewArticle(displayTimeOf(g.latest), nowMs))
-            const extra = stripe ? stripe.label(c.ticker) : ''
-            const label = `${displayTicker(c.ticker)}: ${c.high} High, ${c.medium} Medium${extra ? `. ${extra}` : ''}`
             const sw = stripe ? stripe.width(w, h) : 0
-            const be = w > 44 && h > 28 ? stripe?.badgeExtra?.(c.ticker, w, h) ?? null : null
+            const pct = dayChange ? dayChange(c.ticker) : null
+            const extra = stripe ? stripe.label(c.ticker) : ''
+            const day = pct !== null ? `Day change ${fmtPct(pct)}.` : ''
+            const label = `${displayTicker(c.ticker)}: ${c.high} High, ${c.medium} Medium${extra ? `. ${extra}` : ''}${day ? `${extra ? ' ' : '. '}${day}` : ''}`
+            const tkLen = displayTicker(c.ticker).length
+            const bp = badgePct(w, h, tkLen, pct, sw > 0 ? w - sw : w - 8)
             const boxStyle: CSSProperties = { left: x, top: y, width: w, height: h }
             if (sw > 0) (boxStyle as Record<string, string | number>)['--stripe-w'] = `${sw}px`
-            // Section rectangle and what overlaps it (only computed for sectionLabel): .viz-secs is inset 2 px, the
-            // sections split it by count, and stripe.css moves the last (row) or every (column) section's text left.
+            // Section rectangle and what overlaps it, for fitting the headline: .viz-secs is inset 2 px, the sections
+            // split it by count, and stripe.css (Heatmap II) moves the last (row) or every (column) section's text left.
             const geomOf = (level: 'High' | 'Medium', n: number): HeatmapSectionGeom => {
               const total = c.high + c.medium, before = level === 'Medium' ? c.high : 0
               const iw = w - 4, ih = h - 4
@@ -178,27 +182,36 @@ export default function WatchlistHeatmap({
               const last = level === 'Medium' || c.medium === 0
               return {
                 ...rect, gaugeLeft: sw > 0 ? w - sw : w, shift: sw > 0 && (tall || last) ? sw / 2 : 0, nSize,
-                badge: w > 44 && h > 28 ? { right: 8 + 16 + 0.7 * tkSize * displayTicker(c.ticker).length + (be?.width ?? 0), bottom: 8 + 1.25 * tkSize + 4 } : null,
+                badge: w > 44 && h > 28 ? { right: badgeWidth(w, h, tkLen) + (bp?.width ?? 0), bottom: badgeBottom(w, h) } : null,
               }
             }
-            const section = (cls: string, n: number, text: 'High' | 'Medium') => n > 0 && (
-              <div className={`viz-sec ${cls}`} style={{ flex: `${n} 1 0` }}
-                title={sectionTitle ? sectionTitle(c.ticker, text, storiesOfLevel(c, text)) : undefined}>
-                {!small && <><span className="viz-n" style={{ fontSize: nSize }}>{n}</span>{sectionLabel
-                  ? sectionLabel(c.ticker, text, storiesOfLevel(c, text), geomOf(text, n))
-                  : <span className="viz-lbl">{text}</span>}</>}
-              </div>
-            )
+            // Colour says the level, so the label under the count is the level's newest headline (count only when it
+            // does not fit); the full headline, time and source are the section's tooltip. Plain text (React escapes it).
+            const section = (cls: string, n: number, level: 'High' | 'Medium') => {
+              if (n <= 0) return false
+              const stories = storiesOfLevel(c, level)
+              const text = stories[0] ? headlineOf(stories[0]) : ''
+              const fit = !small && text ? fitHeadline(geomOf(level, n)) : null
+              return (
+                <div className={`viz-sec ${cls}`} style={{ flex: `${n} 1 0` }} title={sectionTip(level, stories)}>
+                  {!small && <><span className="viz-n" style={{ fontSize: nSize }}>{n}</span>{fit && (
+                    <span className="viz-hl" style={{ fontSize: fit.fontSize, maxWidth: fit.maxWidth, WebkitLineClamp: fit.lines }}>{text}</span>
+                  )}</>}
+                </div>
+              )
+            }
             return (
               <button key={c.ticker} className={`viz-box${selTicker === c.ticker ? ' sel' : ''}${isNew ? ' new' : ''}${sw > 0 ? (tall ? ' has-stripe stripe-col' : ' has-stripe') : ''}`}
-                style={boxStyle} aria-label={label} title={sectionTitle ? undefined : label}
+                style={boxStyle} aria-label={label}
                 aria-pressed={selTicker === c.ticker}
                 onClick={() => { setSelTicker(t => (t === c.ticker ? null : c.ticker)); setOpenKey(null) }}>
                 <div className="viz-secs" style={{ flexDirection: tall ? 'column' : 'row' }}>
                   {section('high', c.high, 'High')}
                   {section('mid', c.medium, 'Medium')}
                 </div>
-                {w > 44 && h > 28 && <span className="viz-box-tk" style={{ fontSize: tkSize }}>{displayTicker(c.ticker)}{be?.node}</span>}
+                {w > 44 && h > 28 && <span className="viz-box-tk" style={{ fontSize: tkSize }}>{displayTicker(c.ticker)}{bp && (
+                  <span className="viz-badge-pct" style={{ fontSize: bp.font }}>{bp.text}</span>
+                )}</span>}
                 {sw > 0 && stripe!.node(c.ticker, w, h)}
               </button>
             )

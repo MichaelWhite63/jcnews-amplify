@@ -1,9 +1,11 @@
-// Watchlist Heatmap II: the tooltip of a box's red High / amber Medium section is that level's most recent headline.
-// Pure, no React. Text only: it goes into a native title attribute, never into HTML.
+// Watchlist Heatmap (I and II): the tooltip of a box's red High / amber Medium section is that level's most recent
+// headline. Pure, no React. Text only: it goes into a native title attribute, never into HTML.
 
-import { displayTimeOf, type NewsArticle } from '../djStory'
-import type { StoryGroup } from '../watchlistGroups'
-import { fmtTimeEtMs } from './volumeModel'
+import { displayTimeOf, type NewsArticle } from './djStory'
+import type { StoryGroup } from './watchlistGroups'
+
+const fmtTimeEtMs = (ms: number) =>
+  new Date(ms).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })
 
 /** A story's headline as one line of plain text (whitespace collapsed). */
 export const headlineOf = (g: StoryGroup<NewsArticle>): string => (g.latest.headline ?? '').replace(/\s+/g, ' ').trim()
