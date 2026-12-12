@@ -61,6 +61,7 @@ const client = generateClient<Schema>()
 
 // Volume page (VITE_VOLUME_PAGE, default off): page, chips and nav count load only when the flag is on.
 const VolumePage = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumePage')) : null
+const WatchlistHeatmapII = VOLUME_PAGE_ON ? lazy(() => import('./volume/WatchlistHeatmapII')) : null
 const VolumeChip = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip')) : null
 const VolumeNavCount = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip').then(m => ({ default: m.VolumeNavCount }))) : null
 
@@ -129,7 +130,7 @@ function App() {
   const [showIndustryDropdown, setShowIndustryDropdown] = useState(false)
   const [selectedArticle, setSelectedArticle] = useState<NewsArticle | null>(null)
   const [selectedDjArticle, setSelectedDjArticle] = useState<DowJonesArticle | null>(null)
-  const [activeView, setActiveView] = useState<'db' | 'oil_news' | 'rates_news' | 'fx_news' | 'inflation_news' | 'employment_news' | 'trade_news' | 'interest_list' | 'watchlist_timeline' | 'watchlist_heatmap' | 'volume'>('db')
+  const [activeView, setActiveView] = useState<'db' | 'oil_news' | 'rates_news' | 'fx_news' | 'inflation_news' | 'employment_news' | 'trade_news' | 'interest_list' | 'watchlist_timeline' | 'watchlist_heatmap' | 'watchlist_heatmap2' | 'volume'>('db')
   const [interestTickers, setInterestTickers] = useState<string[]>(() => {
     try {
       const stored = JSON.parse(localStorage.getItem('interestTickers') || '[]')
@@ -608,7 +609,7 @@ function App() {
   }
 
   useEffect(() => {
-    if (activeView !== 'db' && activeView !== 'interest_list' && activeView !== 'watchlist_timeline' && activeView !== 'watchlist_heatmap' && activeView !== 'volume') {
+    if (activeView !== 'db' && activeView !== 'interest_list' && activeView !== 'watchlist_timeline' && activeView !== 'watchlist_heatmap' && activeView !== 'watchlist_heatmap2' && activeView !== 'volume') {
       // Wait for permissions to resolve before fetching when a userEmail is present
       if (!userEmail || allowedSources !== undefined) {
         fetchMacroNews(activeView)
@@ -673,6 +674,7 @@ function App() {
     interest_list: 'Watchlist',
     watchlist_timeline: 'Watchlist Timeline',
     watchlist_heatmap: 'Watchlist Heatmap',
+    watchlist_heatmap2: 'Watchlist Heatmap II',
     volume: 'Volume',
   }
   const viewTitle = (view: string) =>
@@ -839,6 +841,17 @@ function App() {
                 onOpenNews={(t) => runSearch(t)}
                 focusTicker={volumeFocus}
                 onFocusHandled={() => setVolumeFocus(null)}
+              />
+            </Suspense>
+          ) : activeView === 'watchlist_heatmap2' && WatchlistHeatmapII ? (
+            <Suspense fallback={<p className="viz-empty">Loading…</p>}>
+              <WatchlistHeatmapII
+                feed={interestFeed}
+                nowMs={nowMs}
+                watching={interestTickers}
+                displayTicker={displayTicker}
+                renderStory={renderInterestStory}
+                volumeFeed={volumeFeed}
               />
             </Suspense>
           ) : activeView === 'watchlist_timeline' ? (
@@ -1226,7 +1239,7 @@ function App() {
 
         {/* Right Side - Security Panel + Oil Button */}
         {/* No company box on the watchlist views, so the buttons don't need its width: narrow the column */}
-        <div className={`right-column${activeView === 'interest_list' || activeView === 'watchlist_timeline' || activeView === 'watchlist_heatmap' || activeView === 'volume' ? ' right-column--narrow' : ''}`}>
+        <div className={`right-column${activeView === 'interest_list' || activeView === 'watchlist_timeline' || activeView === 'watchlist_heatmap' || activeView === 'watchlist_heatmap2' || activeView === 'volume' ? ' right-column--narrow' : ''}`}>
         {/* Macro panels hidden until live data source is available
         {activeView === 'oil_news' ? <OilPanel /> :
          activeView === 'rates_news' ? <RatesPanel /> :
@@ -1388,6 +1401,7 @@ function App() {
             ['interest_list',    'interest_list',   'WATCHLIST'],
             ['watchlist_timeline', 'watchlist_timeline', 'WATCHLIST TIMELINE'],
             ['watchlist_heatmap',  'watchlist_heatmap',  'WATCHLIST HEATMAP'],
+            ...(VOLUME_PAGE_ON ? [['watchlist_heatmap2', 'watchlist_heatmap2', 'WATCHLIST HEATMAP II']] : []),
             ...(VOLUME_PAGE_ON ? [['volume', 'volume', 'VOLUME']] : []),
           ] as [string, string, string][]).map(([view, key, label]) => (
             <button

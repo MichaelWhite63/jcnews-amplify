@@ -1,0 +1,115 @@
+// Watchlist Heatmap II render smoke (HEATMAP_II_DESIGN.md section 5, items 6 and 8): simulated volume from the fake
+// detector, the same news fixture as the regression test, and the flag-off wiring in App.tsx.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { FEED, NOW_MS, WATCHING, displayTicker, loadHeatmapII, seedSize } from './heatmapHarness'
+import { buildUniverse, DetectorSim, generateSpikes } from '../../../amplify/scripts/volume/fakeModel'
+import { etToUtcMs } from '../../../amplify/functions/volume-ingest/volumeCore'
+import type { VolumeFeed } from '../useVolumeFeed'
+import { applyBatch, emptyFeed, marketPhase, recomputeFlags, titleCount, watchFlaggedCount } from '../volumeModel'
+import { stripeInfo } from '../stripeModel'
+
+const DATE = '2026-12-11'
+const watch = new Set(WATCHING)
+const NO_TICKS = 'AMD US'
+
+function simulatedFeed(untilMinute: number): VolumeFeed {
+  const universe = buildUniverse({ size: 600, seed: 7, scenario: 'normal', include: watch })
+  const sim = new DetectorSim({ date: DATE, scenario: 'normal', universe, spikes: generateSpikes(DATE, universe, 50, 7) })
+  const s = emptyFeed()
+  s.loaded = true
+  let last = 0
+  for (let m = 585; m <= untilMinute; m++) {
+    last = etToUtcMs(DATE, m)
+    applyBatch(s, sim.poll(last, new Set([...watch].filter(t => t !== NO_TICKS))), last)
+    recomputeFlags(s, watch)
+  }
+  s.latest.delete(NO_TICKS) // it can still show up as a market name in the simulated universe
+  s.curves.delete(NO_TICKS)
+  const phase = marketPhase(s, NOW_MS)
+  return {
+    enabled: true, version: 1, state: s, watch, phase,
+    flaggedWatchCount: watchFlaggedCount(s, watch), titleCount: titleCount(s, watch, phase),
+    crossSeq: 0, lastCrossed: [], error: null, transportKind: 'dev',
+  }
+}
+
+const boxes = (html: string) => [...html.matchAll(/<button class="viz-box([^"]*)" style="([^"]*)" aria-label="([^"]*)"/g)]
+  .map(m => ({ cls: m[1], style: m[2], label: m[3] }))
+
+test('Heatmap II: same boxes as the heatmap, a stripe per box, extended labels, hatched for no data', async () => {
+  const { WatchlistHeatmap, WatchlistHeatmapII, renderToStaticMarkup, createElement } = await loadHeatmapII()
+  const volumeFeed = simulatedFeed(640) // 10:40 ET, the news fixture's "now"
+  assert.equal(volumeFeed.phase, 'live')
+  const viz = { feed: FEED, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null }
+  seedSize({ w: 900, h: 520 })
+  const plain = renderToStaticMarkup(createElement(WatchlistHeatmap, viz))
+  const html = renderToStaticMarkup(createElement(WatchlistHeatmapII, { ...viz, volumeFeed }))
+  seedSize(null)
+
+  const a = boxes(plain), b = boxes(html)
+  assert.equal(b.length, 5)
+  assert.deepEqual(b.map(x => x.label.split('.')[0]), a.map(x => x.label), 'same tickers, order and news counts')
+  for (const [i, x] of b.entries()) {
+    assert.match(x.cls, /has-stripe/)
+    assert.match(x.style, /--stripe-w:(5|8|10)px/)
+    assert.ok(x.style.startsWith(a[i].style.replace(/;$/, '')), 'same position and size')
+  }
+  assert.equal((html.match(/<span class="vstripe /g) ?? []).length, 5 + 1, 'one stripe per box plus the legend sample')
+  assert.match(html, /Half full = 1\.0x/)
+  assert.match(html, /Volume: live, updated 10:40 AM ET/)
+  assert.ok(!/#dc2626|#f59e0b/.test(html.replace(plain.match(/<div class="viz-legend">.*?<\/div>/s)![0], '')), 'stripe adds no news colours')
+
+  // Ticked watchlist names carry the volume sentence and a drawn fill.
+  const nvda = b.find(x => x.label.startsWith('NVDA:'))!
+  const info = stripeInfo(volumeFeed, 'NVDA US', NOW_MS)
+  assert.equal(info.state, 'ok')
+  assert.ok(nvda.label.endsWith(`. ${info.label}`), nvda.label)
+  assert.match(html, new RegExp(`<span class="vstripe t${info.tier} s-ok[^"]*" style="width:\\d+px" title="${info.label.replace(/[.()]/g, '\\$&')}"`))
+
+  // A watchlist name the detector never ticked: hatched, no fill, wording says so.
+  const amd = b.find(x => x.label.startsWith('AMD:'))!
+  assert.match(amd.label, /\. No volume data yet for AMD\.$/)
+  assert.match(html, /<span class="vstripe t0 s-nodata hatch" style="width:\d+px" title="No volume data yet for AMD\." aria-hidden="true"><\/span>/)
+})
+
+test('Heatmap II: stripe fill heights follow the log2 scale', async () => {
+  const { WatchlistHeatmapII, renderToStaticMarkup, createElement } = await loadHeatmapII()
+  const volumeFeed = simulatedFeed(640)
+  const set = (t: string, r: number) => { volumeFeed.state.latest.set(t, { ...volumeFeed.state.latest.get(t)!, cumRatio: r }) }
+  set('NVDA US', 1); set('AAPL US', 2); set('TSLA US', 0.5); set('MEI US', 12)
+  seedSize({ w: 900, h: 520 })
+  const html = renderToStaticMarkup(createElement(WatchlistHeatmapII, { feed: FEED, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null, volumeFeed }))
+  seedSize(null)
+  const fills = [...html.matchAll(/title="Volume ([\d.]+)x normal[^"]*" aria-hidden="true"><span class="vstripe-fill" style="height:([\d.]+)%"/g)]
+    .map(m => [m[1], m[2]] as const)
+  assert.deepEqual(new Map(fills), new Map([['1.0', '50.00'], ['2.0', '75.00'], ['0.5', '25.00'], ['12.0', '100.00']]))
+  assert.match(html, /class="vstripe t3 s-ok capped"/)
+  assert.match(html, /vstripe-cap-mark">▲/)
+})
+
+test('Side panel block: ratio, tier, flag level, first-crossed times and the sparkline', async () => {
+  const { renderToStaticMarkup, createElement } = await loadHeatmapII()
+  const { StripeSide } = await import('../WatchlistHeatmapII')
+  const volumeFeed = simulatedFeed(640)
+  const ticker = [...watch].find(x => stripeInfo(volumeFeed, x, NOW_MS).firstCrossed.at12 !== null)
+  assert.ok(ticker, 'a simulated watchlist name crossed 1.2x')
+  const html = renderToStaticMarkup(createElement(StripeSide, { info: stripeInfo(volumeFeed, ticker, NOW_MS), state: volumeFeed.state, ticker }))
+  assert.match(html, /Volume <b>[\d.]+x<\/b> normal · (Normal|Elevated|High|Extreme) · flag level 1\.2x/)
+  assert.match(html, /first ≥ 1\.2x at \d+:\d\d [AP]M ET/)
+  assert.match(html, /<polyline class="vol-spark-today"/)
+  const none = renderToStaticMarkup(createElement(StripeSide, { info: stripeInfo(volumeFeed, NO_TICKS, NOW_MS), state: volumeFeed.state, ticker: NO_TICKS }))
+  assert.match(none, /No volume data yet for AMD\./)
+})
+
+test('Flag off: Heatmap II is lazy-loaded and its nav button exists only behind VITE_VOLUME_PAGE', () => {
+  const app = readFileSync(new URL('../../App.tsx', import.meta.url), 'utf8')
+  assert.match(app, /const WatchlistHeatmapII = VOLUME_PAGE_ON \? lazy\(\(\) => import\('\.\/volume\/WatchlistHeatmapII'\)\) : null/)
+  assert.match(app, /\.\.\.\(VOLUME_PAGE_ON \? \[\['watchlist_heatmap2', 'watchlist_heatmap2', 'WATCHLIST HEATMAP II'\]\] : \[\]\)/)
+  assert.match(app, /activeView === 'watchlist_heatmap2' && WatchlistHeatmapII \?/)
+  assert.ok(!/import .*WatchlistHeatmapII/.test(app.replace(/lazy\(\(\) => import\('\.\/volume\/WatchlistHeatmapII'\)\)/, '')), 'no static import')
+  assert.ok(!/useVolumeFeed\([^)]*\)[\s\S]*useVolumeFeed\(/.test(app), 'no second volume subscription')
+  const css = readFileSync(new URL('../../watchlistViz.css', import.meta.url), 'utf8')
+  assert.ok(!css.includes('stripe'), 'main CSS untouched')
+})

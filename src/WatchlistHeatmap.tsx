@@ -1,13 +1,39 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { displayTimeOf } from './djStory'
 import { isNewArticle } from './newArticle'
 import { heatmapCounts, levelOf, shownMs, squarify } from './watchlistViz'
 import { EmptyFeed, fmtTimeET, Segmented, WINDOWS, windowStartMs, useSavedWindow, type WatchlistVizProps } from './WatchlistTimeline'
 import './watchlistViz.css'
 
+/**
+ * Optional extra drawn on the right edge of each box (Watchlist Heatmap II's volume stripe). The heatmap's news
+ * logic does not change: box sizes, order and colours still come from the news counts only.
+ */
+export interface HeatmapStripe {
+  /** Stripe width in px for a box of this size (0 = no stripe on this box). */
+  width(boxW: number, boxH: number): number
+  /** The stripe element for a ticker (absolutely positioned, aria-hidden). */
+  node(ticker: string, boxW: number, boxH: number): ReactNode
+  /** Extra words for the box's aria-label / title, e.g. "Volume 1.5x normal, Elevated ...". '' = nothing. */
+  label(ticker: string): string
+  /** Optional block under the ticker name in the side panel. */
+  side?(ticker: string): ReactNode
+}
+
+export interface WatchlistHeatmapProps extends WatchlistVizProps {
+  /** Absent: the heatmap renders exactly as it always has. */
+  stripe?: HeatmapStripe
+  /** localStorage key for the window choice (default 'watchlistHeatmapWindow'). */
+  windowKey?: string
+  /** Extra line under the legend. */
+  subtitle?: ReactNode
+}
+
 /** One box per ticker, sized by its High + Medium story count and split into a High part and a Medium part. */
-export default function WatchlistHeatmap({ feed, nowMs, watching, displayTicker, renderStory }: WatchlistVizProps) {
-  const [win, setWin] = useSavedWindow('watchlistHeatmapWindow')
+export default function WatchlistHeatmap({
+  feed, nowMs, watching, displayTicker, renderStory, stripe, windowKey = 'watchlistHeatmapWindow', subtitle,
+}: WatchlistHeatmapProps) {
+  const [win, setWin] = useSavedWindow(windowKey)
   const [selTicker, setSelTicker] = useState<string | null>(null)
   const [openKey, setOpenKey] = useState<number | null>(null)
   const mapRef = useRef<HTMLDivElement>(null)
@@ -53,6 +79,7 @@ export default function WatchlistHeatmap({ feed, nowMs, watching, displayTicker,
         <span><i className="viz-swatch mid" />Medium importance stories</span>
         <span>Box size = number of High + Medium stories · Low stories not shown · glowing = news in the last 2 min</span>
       </div>
+      {subtitle}
 
       <div className="viz-heat-layout">
         <div className="viz-map" ref={mapRef} role="group" aria-label="Watchlist news heatmap">
@@ -63,15 +90,19 @@ export default function WatchlistHeatmap({ feed, nowMs, watching, displayTicker,
             const tkSize = Math.max(12, Math.min(28, Math.min(w, h) / 5))
             const nSize = Math.max(14, Math.min(40, Math.min(w, h) / 4))
             const isNew = c.stories.some(g => isNewArticle(displayTimeOf(g.latest), nowMs))
-            const label = `${displayTicker(c.ticker)}: ${c.high} High, ${c.medium} Medium`
+            const extra = stripe ? stripe.label(c.ticker) : ''
+            const label = `${displayTicker(c.ticker)}: ${c.high} High, ${c.medium} Medium${extra ? `. ${extra}` : ''}`
+            const sw = stripe ? stripe.width(w, h) : 0
+            const boxStyle: CSSProperties = { left: x, top: y, width: w, height: h }
+            if (sw > 0) (boxStyle as Record<string, string | number>)['--stripe-w'] = `${sw}px`
             const section = (cls: string, n: number, text: string) => n > 0 && (
               <div className={`viz-sec ${cls}`} style={{ flex: `${n} 1 0` }}>
                 {!small && <><span className="viz-n" style={{ fontSize: nSize }}>{n}</span><span className="viz-lbl">{text}</span></>}
               </div>
             )
             return (
-              <button key={c.ticker} className={`viz-box${selTicker === c.ticker ? ' sel' : ''}${isNew ? ' new' : ''}`}
-                style={{ left: x, top: y, width: w, height: h }} aria-label={label} title={label}
+              <button key={c.ticker} className={`viz-box${selTicker === c.ticker ? ' sel' : ''}${isNew ? ' new' : ''}${sw > 0 ? ' has-stripe' : ''}`}
+                style={boxStyle} aria-label={label} title={label}
                 aria-pressed={selTicker === c.ticker}
                 onClick={() => { setSelTicker(t => (t === c.ticker ? null : c.ticker)); setOpenKey(null) }}>
                 <div className="viz-secs" style={{ flexDirection: tall ? 'column' : 'row' }}>
@@ -79,6 +110,7 @@ export default function WatchlistHeatmap({ feed, nowMs, watching, displayTicker,
                   {section('mid', c.medium, 'Medium')}
                 </div>
                 {w > 44 && h > 28 && <span className="viz-box-tk" style={{ fontSize: tkSize }}>{displayTicker(c.ticker)}</span>}
+                {sw > 0 && stripe!.node(c.ticker, w, h)}
               </button>
             )
           })}
@@ -93,6 +125,7 @@ export default function WatchlistHeatmap({ feed, nowMs, watching, displayTicker,
           ) : (
             <>
               <h3>{displayTicker(sel.ticker)}</h3>
+              {stripe?.side?.(sel.ticker)}
               <div className="viz-counts">
                 <span className="importance-badge importance-high">{sel.high} High</span>
                 <span className="importance-badge importance-mid">{sel.medium} Medium</span>

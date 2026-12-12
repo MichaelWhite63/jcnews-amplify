@@ -40,6 +40,12 @@ export async function loadHeatmap() {
   return { WatchlistHeatmap: heat.default, renderToStaticMarkup: server.renderToStaticMarkup, createElement: React.createElement as typeof import('react').createElement }
 }
 
+export async function loadHeatmapII() {
+  const base = await loadHeatmap()
+  const ii = await import('../WatchlistHeatmapII')
+  return { ...base, WatchlistHeatmapII: ii.default }
+}
+
 // ── Fixed feed (never change it: the committed markup fixture was captured from it) ──
 
 /** 2026-12-11 10:40:00 ET. */
