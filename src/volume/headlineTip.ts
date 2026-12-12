@@ -5,6 +5,9 @@ import { displayTimeOf, type NewsArticle } from '../djStory'
 import type { StoryGroup } from '../watchlistGroups'
 import { fmtTimeEtMs } from './volumeModel'
 
+/** A story's headline as one line of plain text (whitespace collapsed). */
+export const headlineOf = (g: StoryGroup<NewsArticle>): string => (g.latest.headline ?? '').replace(/\s+/g, ' ').trim()
+
 /**
  * Three lines at most:
  *   Apple faces EU fine
@@ -16,7 +19,7 @@ export function sectionTip(level: 'High' | 'Medium', stories: StoryGroup<NewsArt
   const g = stories[0]
   if (!g) return ''
   const a = g.latest
-  const headline = (a.headline ?? '').replace(/\s+/g, ' ').trim()
+  const headline = headlineOf(g)
   const ms = Date.parse(displayTimeOf(a))
   const source = (a.source ?? '').trim()
   const when = [Number.isFinite(ms) ? `${fmtTimeEtMs(ms)} ET` : '', source].filter(Boolean).join(' · ')

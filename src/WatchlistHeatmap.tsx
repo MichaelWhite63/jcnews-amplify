@@ -22,6 +22,22 @@ export interface HeatmapStripe {
   side?(ticker: string): ReactNode
 }
 
+/** Where a High / Medium section sits in its box (box coordinates, px), for fitting a label into it. */
+export interface HeatmapSectionGeom {
+  x: number
+  y: number
+  w: number
+  h: number
+  /** Box x where the stripe's reserved room starts (the box width when there is no stripe). */
+  gaugeLeft: number
+  /** px the section's centred content is moved left to clear the stripe (stripe.css), 0 when not. */
+  shift: number
+  /** Bottom-right corner of the ticker badge (top-left of the box), null when the badge is not drawn. */
+  badge: { right: number; bottom: number } | null
+  /** Font size of the count above the label, px. */
+  nSize: number
+}
+
 /** What the heatmap tells a volume-only row about the current window. */
 export interface VolumeOnlyContext {
   /** Names with no High/Medium box in this window (watching + feed tickers), in the quiet line's order. */
@@ -64,11 +80,15 @@ export interface WatchlistHeatmapProps extends WatchlistVizProps {
    * them). When given, the box button keeps its sentence as aria-label only (no title). Absent: unchanged.
    */
   sectionTitle?(ticker: string, level: 'High' | 'Medium', stories: StoryGroup<NewsArticle>[]): string
+  /**
+   * Replaces the "High" / "Medium" word under a section's count (null = the count alone). Absent: the word, as always.
+   */
+  sectionLabel?(ticker: string, level: 'High' | 'Medium', stories: StoryGroup<NewsArticle>[], geom: HeatmapSectionGeom): ReactNode
 }
 
 /** One box per ticker, sized by its High + Medium story count and split into a High part and a Medium part. */
 export default function WatchlistHeatmap({
-  feed, nowMs, watching, displayTicker, renderStory, stripe, windowKey = 'watchlistHeatmapWindow', subtitle, volumeOnly, sectionTitle,
+  feed, nowMs, watching, displayTicker, renderStory, stripe, windowKey = 'watchlistHeatmapWindow', subtitle, volumeOnly, sectionTitle, sectionLabel,
 }: WatchlistHeatmapProps) {
   const [win, setWin] = useSavedWindow(windowKey)
   const [selTicker, setSelTicker] = useState<string | null>(null)
@@ -144,10 +164,26 @@ export default function WatchlistHeatmap({
             const sw = stripe ? stripe.width(w, h) : 0
             const boxStyle: CSSProperties = { left: x, top: y, width: w, height: h }
             if (sw > 0) (boxStyle as Record<string, string | number>)['--stripe-w'] = `${sw}px`
+            // Section rectangle and what overlaps it (only computed for sectionLabel): .viz-secs is inset 2 px, the
+            // sections split it by count, and stripe.css moves the last (row) or every (column) section's text left.
+            const geomOf = (level: 'High' | 'Medium', n: number): HeatmapSectionGeom => {
+              const total = c.high + c.medium, before = level === 'Medium' ? c.high : 0
+              const iw = w - 4, ih = h - 4
+              const rect = tall
+                ? { x: 2, y: 2 + (ih * before) / total, w: iw, h: (ih * n) / total }
+                : { x: 2 + (iw * before) / total, y: 2, w: (iw * n) / total, h: ih }
+              const last = level === 'Medium' || c.medium === 0
+              return {
+                ...rect, gaugeLeft: sw > 0 ? w - sw : w, shift: sw > 0 && (tall || last) ? sw / 2 : 0, nSize,
+                badge: w > 44 && h > 28 ? { right: 8 + 16 + 0.7 * tkSize * displayTicker(c.ticker).length, bottom: 8 + 1.25 * tkSize + 4 } : null,
+              }
+            }
             const section = (cls: string, n: number, text: 'High' | 'Medium') => n > 0 && (
               <div className={`viz-sec ${cls}`} style={{ flex: `${n} 1 0` }}
                 title={sectionTitle ? sectionTitle(c.ticker, text, storiesOfLevel(c, text)) : undefined}>
-                {!small && <><span className="viz-n" style={{ fontSize: nSize }}>{n}</span><span className="viz-lbl">{text}</span></>}
+                {!small && <><span className="viz-n" style={{ fontSize: nSize }}>{n}</span>{sectionLabel
+                  ? sectionLabel(c.ticker, text, storiesOfLevel(c, text), geomOf(text, n))
+                  : <span className="viz-lbl">{text}</span>}</>}
               </div>
             )
             return (

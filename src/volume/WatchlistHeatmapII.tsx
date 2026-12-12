@@ -8,7 +8,8 @@ import { VolumeSparkline } from './volumeParts'
 import { VolumeStripe } from './VolumeStripe'
 import { feedStatusLine, gaugeGeom, stripeFill, stripeInfo, stripeTicks, type GaugeGeom, type StripeInfo } from './stripeModel'
 import { selectVolumeOnly } from './volumeOnlyModel'
-import { sectionTip } from './headlineTip'
+import { headlineOf, sectionTip } from './headlineTip'
+import { fitHeadline } from './headlineFit'
 import { VolumeOnlyTiles } from './VolumeOnlyRow'
 
 export interface WatchlistHeatmapIIProps extends WatchlistVizProps {
@@ -85,12 +86,25 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
   )
 
   return <Heatmap {...viz} stripe={stripe} windowKey="watchlistHeatmap2Window" subtitle={subtitle} volumeOnly={volumeOnly}
-    sectionTitle={sectionTitle} />
+    sectionTitle={sectionTitle} sectionLabel={sectionLabel} />
 }
 
 /** dayChangePct: given (volume-only tiles), adds "· Day change +2.3%" to the volume line; absent (map boxes), unchanged. */
 /** Section tooltips: the most recent High / Medium headline (box aria-label keeps the count + volume sentence). */
 const sectionTitle = (_ticker: string, level: 'High' | 'Medium', stories: Parameters<typeof sectionTip>[1]) => sectionTip(level, stories)
+
+/**
+ * The newest headline under the count, in place of "High" / "Medium" (colour already says which), clamped to the
+ * lines that fit; null (count only) when it does not fit. Plain text: React escapes it.
+ */
+const sectionLabel: NonNullable<WatchlistHeatmapProps['sectionLabel']> = (_ticker, _level, stories, geom) => {
+  const text = stories[0] ? headlineOf(stories[0]) : ''
+  const fit = text ? fitHeadline(geom) : null
+  if (!fit) return null
+  return (
+    <span className="vhl" style={{ fontSize: fit.fontSize, maxWidth: fit.maxWidth, WebkitLineClamp: fit.lines }}>{text}</span>
+  )
+}
 
 /** The gauge's tooltip in a box: the volume sentence, plus "Day change +2.3%." when known. */
 export function gaugeTip(info: StripeInfo, dayChangePct: number | null): StripeInfo {
