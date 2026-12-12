@@ -8,7 +8,7 @@ import { buildUniverse, DetectorSim, generateSpikes } from '../../../amplify/scr
 import { etToUtcMs } from '../../../amplify/functions/volume-ingest/volumeCore'
 import type { VolumeFeed } from '../useVolumeFeed'
 import { applyBatch, emptyFeed, marketPhase, recomputeFlags, titleCount, watchFlaggedCount } from '../volumeModel'
-import { stripeInfo } from '../stripeModel'
+import { gaugeGeom, stripeInfo } from '../stripeModel'
 
 const DATE = '2026-12-11'
 const watch = new Set(WATCHING)
@@ -38,7 +38,7 @@ function simulatedFeed(untilMinute: number): VolumeFeed {
 const boxes = (html: string) => [...html.matchAll(/<button class="viz-box([^"]*)" style="([^"]*)" aria-label="([^"]*)"/g)]
   .map(m => ({ cls: m[1], style: m[2], label: m[3] }))
 
-test('Heatmap II: same boxes as the heatmap, a stripe per box, extended labels, hatched for no data', async () => {
+test('Heatmap II: same boxes as the heatmap, a gauge inside each box, extended labels, hatched for no data', async () => {
   const { WatchlistHeatmap, WatchlistHeatmapII, renderToStaticMarkup, createElement } = await loadHeatmapII()
   const volumeFeed = simulatedFeed(640) // 10:40 ET, the news fixture's "now"
   assert.equal(volumeFeed.phase, 'live')
@@ -51,13 +51,27 @@ test('Heatmap II: same boxes as the heatmap, a stripe per box, extended labels, 
   const a = boxes(plain), b = boxes(html)
   assert.equal(b.length, 5)
   assert.deepEqual(b.map(x => x.label.split('.')[0]), a.map(x => x.label), 'same tickers, order and news counts')
+  const dims = (style: string) => ['width', 'height'].map(k => Number(style.match(new RegExp(`(?:^|;)${k}:([\\d.]+)px`))![1]))
+  let labels = 0
   for (const [i, x] of b.entries()) {
-    assert.match(x.cls, /has-stripe/)
-    assert.match(x.style, /--stripe-w:(5|8|10)px/)
+    const [w, h] = dims(x.style)
+    const tall = h > w
+    assert.equal(x.cls.replace(a[i].cls, '').trim(), tall ? 'has-stripe stripe-col' : 'has-stripe', 'only the stripe classes are added')
+    assert.match(x.style, new RegExp(`--stripe-w:${gaugeGeom(w, h).reserve}px`), 'reserve = gauge + inset + 1x line + gap (+ labels)')
     assert.ok(x.style.startsWith(a[i].style.replace(/;$/, '')), 'same position and size')
+    if (!x.label.startsWith('AMD:')) labels += gaugeGeom(w, h).labels.length
   }
-  assert.equal((html.match(/<span class="vstripe /g) ?? []).length, 5 + 1, 'one stripe per box plus the legend sample')
-  assert.match(html, /Half full = 1\.0x/)
+  // The news area is not narrowed any more (the box colour shows on all four sides of the gauge): the coloured
+  // sections render exactly as in Watchlist Heatmap I.
+  const secs = (h: string) => [...h.matchAll(/<div class="viz-secs"[^>]*>.*?<\/div><\/div>/gs)].map(m => m[0])
+  assert.deepEqual(secs(html), secs(plain))
+  assert.equal((html.match(/<span class="vstripe /g) ?? []).length, 5 + 1, 'one gauge per box plus the legend sample')
+  // Ruler: every drawn gauge (4 boxes + legend sample) has the bold 1x line; labels follow the box-size rules.
+  assert.equal((html.match(/class="vstripe-one"/g) ?? []).length, 4 + 1)
+  assert.ok(labels > 0, 'the 900 x 520 fixture has boxes tall enough for labels')
+  assert.equal((html.match(/class="vstripe-lbl"/g) ?? []).length, labels)
+  assert.match(html, /class="vstripe-lbl" style="bottom:50\.00%">1x</)
+  assert.match(html, /Volume gauge \(inside each box\) = today(?:'|&#x27;)s volume vs normal for this time of day\. The bold line is 1x \(normal\)\. Half full = 1x, three quarters = 2x, full = 4x or more\./)
   assert.match(html, /Volume: live, updated 10:40 AM ET/)
   assert.ok(!/#dc2626|#f59e0b/.test(html.replace(plain.match(/<div class="viz-legend">.*?<\/div>/s)![0], '')), 'stripe adds no news colours')
 
@@ -66,15 +80,15 @@ test('Heatmap II: same boxes as the heatmap, a stripe per box, extended labels, 
   const info = stripeInfo(volumeFeed, 'NVDA US', NOW_MS)
   assert.equal(info.state, 'ok')
   assert.ok(nvda.label.endsWith(`. ${info.label}`), nvda.label)
-  assert.match(html, new RegExp(`<span class="vstripe t${info.tier} s-ok[^"]*" style="width:\\d+px" title="${info.label.replace(/[.()]/g, '\\$&')}"`))
+  assert.match(html, new RegExp(`<span class="vstripe t${info.tier} s-ok[^"]*" style="right:\\d+px;top:\\d+px;bottom:\\d+px;width:\\d+px" title="${info.label.replace(/[.()]/g, '\\$&')}"`))
 
   // A watchlist name the detector never ticked: hatched, no fill, wording says so.
   const amd = b.find(x => x.label.startsWith('AMD:'))!
   assert.match(amd.label, /\. No volume data yet for AMD\.$/)
-  assert.match(html, /<span class="vstripe t0 s-nodata hatch" style="width:\d+px" title="No volume data yet for AMD\." aria-hidden="true"><\/span>/)
+  assert.match(html, /<span class="vstripe t0 s-nodata hatch" style="[^"]+" title="No volume data yet for AMD\." aria-hidden="true"><span class="vstripe-track"><\/span><\/span>/)
 })
 
-test('Heatmap II: stripe fill heights follow the log2 scale', async () => {
+test('Heatmap II: gauge fill heights follow the log2 scale', async () => {
   const { WatchlistHeatmap, WatchlistHeatmapII, renderToStaticMarkup, createElement } = await loadHeatmapII()
   const volumeFeed = simulatedFeed(640)
   const set = (t: string, r: number) => { volumeFeed.state.latest.set(t, { ...volumeFeed.state.latest.get(t)!, cumRatio: r }) }
@@ -82,7 +96,7 @@ test('Heatmap II: stripe fill heights follow the log2 scale', async () => {
   seedSize({ w: 900, h: 520 })
   const html = renderToStaticMarkup(createElement(WatchlistHeatmapII, { feed: FEED, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null, volumeFeed, Heatmap: WatchlistHeatmap }))
   seedSize(null)
-  const fills = [...html.matchAll(/title="Volume ([\d.]+)x normal[^"]*" aria-hidden="true"><span class="vstripe-fill" style="height:([\d.]+)%"/g)]
+  const fills = [...html.matchAll(/title="Volume ([\d.]+)x normal[^"]*" aria-hidden="true"><span class="vstripe-track"><span class="vstripe-fill" style="height:([\d.]+)%"/g)]
     .map(m => [m[1], m[2]] as const)
   assert.deepEqual(new Map(fills), new Map([['1.0', '50.00'], ['2.0', '75.00'], ['0.5', '25.00'], ['12.0', '100.00']]))
   assert.match(html, /class="vstripe t3 s-ok capped"/)

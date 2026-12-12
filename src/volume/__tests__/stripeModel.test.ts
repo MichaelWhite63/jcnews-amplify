@@ -5,8 +5,8 @@ import { readFileSync } from 'node:fs'
 import type { VolumeAlert } from '../volumeModel'
 import { contrastRatio, emptyFeed, tierOf, type Phase } from '../volumeModel'
 import {
-  feedStatusLine, STRIPE_COLORS, STRIPE_MAX, STRIPE_MIN, stripeCapped, stripeFill, stripeHeight, stripeInfo, stripeTicks,
-  stripeWidth, tickVisible, type StripeFeed,
+  feedStatusLine, gaugeGeom, NEWS_COLORS, STRIPE_COLORS, STRIPE_MAX, STRIPE_MIN, stripeCapped, stripeFill, stripeHeight,
+  stripeInfo, stripeInset, stripeTicks, stripeWidth, tickVisible, type StripeFeed,
 } from '../stripeModel'
 
 const near = (a: number | null, b: number, eps = 1e-9) => assert.ok(a !== null && Math.abs(a - b) < eps, `${a} != ${b}`)
@@ -82,13 +82,14 @@ test('tier equals tierOf; flag tick is 1.2 for a watchlist name and 2.0 otherwis
   }
   const w = stripeInfo(f, 'NVDA US', T0)
   assert.equal(w.threshold, 1.2)
-  assert.deepEqual(w.ticks.map(t => [t.kind, t.ratio]), [['one', 1], ['flag', 1.2], ['minor', 2]])
+  assert.deepEqual(w.ticks.map(t => [t.kind, t.ratio]), [['one', 1], ['minor', 0.5], ['minor', 2], ['flag', 1.2]])
   assert.equal(w.ticks[0].pos, 0.5)
   const m = stripeInfo(f, 'ORCL US', T0)
   assert.equal(m.threshold, 2)
   assert.equal(m.isWatch, false)
-  assert.deepEqual(m.ticks.map(t => [t.kind, t.ratio]), [['one', 1], ['flag', 2]])
-  assert.deepEqual(stripeTicks(2).map(t => t.pos), [0.5, 0.75])
+  assert.deepEqual(m.ticks.map(t => [t.kind, t.ratio]), [['one', 1], ['minor', 0.5], ['minor', 2], ['flag', 2]])
+  // Ruler at 0.5x / 1x / 2x = 25% / 50% / 75%; 4x is the top of the track.
+  assert.deepEqual(stripeTicks(2).map(t => t.pos), [0.5, 0.25, 0.75, 0.75])
 })
 
 test('thresholds follow the viewer watchlist, not the event onWatchlist field', () => {
@@ -115,7 +116,7 @@ test('ok: capped wording with the real number', () => {
   assert.equal(i.capped, true)
   assert.equal(i.fill, 1)
   assert.equal(i.tier, 3)
-  assert.equal(i.label, 'Volume 34.9x normal, Extreme (stripe full at 4x and above), as of 12:58 PM ET.')
+  assert.equal(i.label, 'Volume 34.9x normal, Extreme (gauge full at 4x and above), as of 12:58 PM ET.')
 })
 
 test('ok: below the flag level there is no alert wording', () => {
@@ -193,48 +194,92 @@ test('feed status line', () => {
 
 // ── 4. Geometry ──
 
-test('stripe width buckets and no stripe on tiny boxes', () => {
+test('gauge width buckets (8 / 10 / 14) and no gauge on tiny boxes', () => {
   assert.equal(stripeWidth(44, 200), 0)
   assert.equal(stripeWidth(200, 28), 0)
-  assert.equal(stripeWidth(45, 29), 5)
-  assert.equal(stripeWidth(59, 100), 5)
-  assert.equal(stripeWidth(60, 100), 8)
-  assert.equal(stripeWidth(140, 100), 8)
-  assert.equal(stripeWidth(141, 100), 10)
-  assert.equal(stripeHeight(100), 96)
+  assert.equal(stripeWidth(45, 29), 8)
+  assert.equal(stripeWidth(80, 100), 8)
+  assert.equal(stripeWidth(81, 100), 10)
+  assert.equal(stripeWidth(140, 100), 10)
+  assert.equal(stripeWidth(141, 100), 14)
 })
 
-test('tick hiding by stripe height', () => {
+test('gauge sits inside the coloured area: inset 8 px on large boxes, down to 4 px, on right / top / bottom', () => {
+  assert.equal(stripeInset(400, 300), 8)
+  assert.equal(stripeInset(128, 128), 8)
+  assert.equal(stripeInset(300, 96), 6)
+  assert.equal(stripeInset(50, 40), 4)
+  const g = gaugeGeom(400, 300)
+  assert.deepEqual([g.right, g.top, g.bottom, g.width], [10, 10, 10, 14]) // 2 px box pad + 8 px inset
+  assert.equal(g.trackH, 280)
+  assert.equal(stripeHeight(400, 300), 280)
+  // The box colour shows to the right of the 1x line's 4 px extension, even at the minimum inset.
+  for (const [w, h] of [[45, 29], [60, 40], [200, 100], [900, 520]]) {
+    const x = gaugeGeom(w, h)
+    assert.ok(x.right - 2 - 4 >= 0, `${w}x${h}`)
+    assert.ok(x.top >= 6 && x.bottom >= 6, `${w}x${h} top/bottom inset`)
+  }
+  assert.deepEqual(gaugeGeom(44, 200), { width: 0, right: 0, top: 0, bottom: 0, trackH: 0, labels: [], reserve: 0 })
+})
+
+test('ruler labels: 1x from 120 px tall, 2x and 4x too from 240 px, none on narrow boxes; reserve covers them', () => {
+  assert.deepEqual(gaugeGeom(300, 119).labels, [])
+  assert.deepEqual(gaugeGeom(300, 120).labels, [1])
+  assert.deepEqual(gaugeGeom(300, 239).labels, [1])
+  assert.deepEqual(gaugeGeom(300, 240).labels, [1, 2, 4])
+  assert.deepEqual(gaugeGeom(99, 400).labels, [])
+  const a = gaugeGeom(300, 100), b = gaugeGeom(300, 300)
+  assert.equal(a.reserve, a.right + a.width + 4 + 4)
+  assert.equal(b.reserve, b.right + b.width + 4 + 4 + 18)
+})
+
+test('on a box too narrow for badge and gauge side by side, the gauge starts below the ticker badge', () => {
+  const wide = gaugeGeom(400, 300, 4)
+  assert.equal(wide.top, 10)
+  const narrow = gaugeGeom(70, 300, 4) // NVDA at 14 px ~ 55 px wide, gauge from x = 70 - 6 - 8 - 4
+  assert.ok(narrow.top > 8 + 14 * 1.25 + 4, `top ${narrow.top}`)
+  assert.equal(narrow.trackH, 300 - narrow.top - narrow.bottom)
+  const short = gaugeGeom(70, 40, 4) // no room below the badge: keep the inset, rather than no gauge
+  assert.equal(short.top, 6)
+})
+
+test('tick hiding by track height', () => {
   assert.equal(tickVisible('one', 10), true)
-  assert.equal(tickVisible('flag', 59), false)
-  assert.equal(tickVisible('flag', 60), true)
-  assert.equal(tickVisible('minor', 79), false)
-  assert.equal(tickVisible('minor', 80), true)
+  assert.equal(tickVisible('minor', 39), false)
+  assert.equal(tickVisible('minor', 40), true)
+  assert.equal(tickVisible('flag', 89), false)
+  assert.equal(tickVisible('flag', 90), true)
 })
 
 // ── Colours ──
 
-test('stripe colours: ticks >= 3:1 against fill and track, fill >= 3:1 against track, both themes', () => {
-  for (const theme of ['dark', 'light'] as const) {
-    const c = STRIPE_COLORS[theme]
-    assert.ok(contrastRatio(c.tickOnTrack, c.track) >= 3, `${theme} tick vs track`)
-    for (const tier of [0, 1, 2, 3] as const) {
-      assert.ok(contrastRatio(c.tickOnFill, c.fill[tier]) >= 3, `${theme} tick vs fill t${tier}`)
-      assert.ok(contrastRatio(c.fill[tier], c.track) >= 3, `${theme} fill t${tier} vs track`)
-    }
+test('gauge colours: ruler, fill and track contrast, and the 1x line (or its halo) >= 3:1 on track, fills, red and amber', () => {
+  const c = STRIPE_COLORS
+  assert.ok(contrastRatio(c.tickOnTrack, c.track) >= 3, 'tick vs track')
+  for (const tier of [0, 1, 2, 3] as const) {
+    assert.ok(contrastRatio(c.tickOnFill, c.fill[tier]) >= 3, `tick vs fill t${tier}`)
+    assert.ok(contrastRatio(c.fill[tier], c.track) >= 3, `fill t${tier} vs track`)
+  }
+  const lineShows = (bg: string) => Math.max(contrastRatio(c.one, bg), contrastRatio(c.halo, bg))
+  for (const [name, bg] of [['track', c.track], ...Object.entries(c.fill).map(([t, v]) => [`fill t${t}`, v]),
+    ['news red', NEWS_COLORS.high], ['news amber', NEWS_COLORS.mid]] as const) {
+    assert.ok(lineShows(bg) >= 3, `1x line vs ${name}`)
+  }
+  assert.ok(contrastRatio(c.one, c.track) >= 3, '1x line itself vs track')
+  // The gauge stands out on the news colours: the dark track (or its light outline) >= 3:1 on red and amber.
+  for (const bg of [NEWS_COLORS.high, NEWS_COLORS.mid]) {
+    assert.ok(Math.max(contrastRatio(c.track, bg), contrastRatio(c.outline, bg)) >= 3, `track vs ${bg}`)
+    assert.ok(contrastRatio(c.halo, bg) >= 3, `label shadow vs ${bg}`)
   }
 })
 
-test('stripe colours are never the news red / amber, and stripe.css / volume.css use the same values', () => {
-  const css = ['../stripe.css', '../volume.css'].map(f => readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n').toLowerCase()
+test('gauge colours are never the news red / amber, and stripe.css uses the same values', () => {
   const own = readFileSync(new URL('../stripe.css', import.meta.url), 'utf8').toLowerCase()
   const news = ['#dc2626', '#f59e0b', '#f87171', '#fbbf24']
-  for (const theme of ['dark', 'light'] as const) {
-    const c = STRIPE_COLORS[theme]
-    for (const hex of [c.track, c.tickOnTrack, c.tickOnFill, ...Object.values(c.fill)]) {
-      assert.ok(!news.includes(hex), hex)
-      assert.ok(css.includes(hex), `${theme} ${hex} missing from stripe.css / volume.css`)
-    }
+  const c = STRIPE_COLORS
+  for (const hex of [c.track, c.outline, c.hatch, c.tickOnTrack, c.tickOnFill, c.one, c.halo, ...Object.values(c.fill)]) {
+    assert.ok(!news.includes(hex), hex)
+    assert.ok(own.includes(hex), `${hex} missing from stripe.css`)
   }
   for (const hex of news) assert.ok(!own.includes(hex), `stripe.css uses news colour ${hex}`)
 })

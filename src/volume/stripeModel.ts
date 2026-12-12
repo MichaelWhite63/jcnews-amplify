@@ -1,4 +1,4 @@
-// Watchlist Heatmap II: the volume stripe on each news box. Pure functions, no React
+// Watchlist Heatmap II: the volume gauge inside each news box. Pure functions, no React
 // (docs/volume/HEATMAP_II_DESIGN.md sections 3 and 4).
 
 import type { VolumeFeed } from './useVolumeFeed'
@@ -31,46 +31,117 @@ export const stripeCapped = (ratio: number | null | undefined): boolean =>
   ratio !== null && ratio !== undefined && Number.isFinite(ratio) && ratio > STRIPE_MAX
 
 // ── Geometry (3.3) ───────────────────────────────────────────────────────────
+//
+// The gauge sits INSIDE the coloured news area, inset from the box edges, so the box's own colour shows on all four
+// sides and the gaps between boxes look exactly like Watchlist Heatmap I. The news sections keep their full size;
+// only the centred count/label is shifted left by the reserved width (stripe.css).
 
-/** Stripe width in px: 5 / 8 / 10 by box width; 0 (no stripe) where the ticker label is dropped (<= 44 wide or <= 28 high). */
+/** The heatmap's .viz-secs inset: the coloured area starts 2 px inside the box. */
+export const BOX_PAD = 2
+/** How far the bold 1.0x line extends beyond each side of the track. */
+export const ONE_EXT = 4
+/** Gap between the gauge (with its 1.0x line) and the centred news text. */
+export const GAUGE_GAP = 4
+/** Width of the ruler-label column to the left of the gauge ("4x"). */
+export const LABEL_W = 18
+/** Labels: "1x" from this box height, "2x" and "4x" too from LABEL_ALL_MIN_H; never on boxes narrower than LABEL_MIN_W. */
+export const LABEL_ONE_MIN_H = 120
+export const LABEL_ALL_MIN_H = 240
+export const LABEL_MIN_W = 100
+
+/** Gauge width in px: 8 / 10 / 14 by box width; 0 (no gauge) where the ticker label is dropped (<= 44 wide or <= 28 high). */
 export function stripeWidth(boxW: number, boxH: number): number {
   if (!(boxW > 44 && boxH > 28)) return 0
-  return boxW < 60 ? 5 : boxW <= 140 ? 8 : 10
+  return boxW <= 80 ? 8 : boxW <= 140 ? 10 : 14
 }
 
-/** The stripe sits inside the box's 2 px inset, so it is 4 px shorter than the box. */
-export const stripeHeight = (boxH: number) => Math.max(0, boxH - 4)
+/** Inset of the gauge from the coloured area's right, top and bottom edges: 8 px on large boxes, down to 4 px. */
+export const stripeInset = (boxW: number, boxH: number) => Math.max(4, Math.min(8, Math.round(Math.min(boxW, boxH) / 16)))
 
+export interface GaugeGeom {
+  /** Track width, px. 0 = no gauge on this box. */
+  width: number
+  /** Offsets of the track from the box's own edges, px (CSS right / top / bottom of the .vstripe element). */
+  right: number
+  top: number
+  bottom: number
+  /** Track height, px (ticks and labels are hidden on short tracks). */
+  trackH: number
+  /** Ruler labels drawn to the left of the gauge (ratios). */
+  labels: number[]
+  /** Room the gauge takes from the box's right edge, px: the centred news text is kept clear of it. */
+  reserve: number
+}
+
+/** Same formula as the ticker badge in WatchlistHeatmap.tsx (font size), used to keep the gauge clear of the badge. */
+const badgeFont = (boxW: number, boxH: number) => Math.max(12, Math.min(28, Math.min(boxW, boxH) / 5))
+
+/**
+ * Where the gauge goes in a box. tickerLen is the length of the badge text: on a box too narrow for badge and gauge
+ * side by side, the gauge starts below the badge (when that still leaves a usable track).
+ */
+export function gaugeGeom(boxW: number, boxH: number, tickerLen = 0): GaugeGeom {
+  const width = stripeWidth(boxW, boxH)
+  if (width === 0) return { width: 0, right: 0, top: 0, bottom: 0, trackH: 0, labels: [], reserve: 0 }
+  const inset = stripeInset(boxW, boxH)
+  const right = BOX_PAD + inset
+  const bottom = BOX_PAD + inset
+  let top = BOX_PAD + inset
+  if (tickerLen > 0) {
+    const f = badgeFont(boxW, boxH)
+    const badgeRight = 8 + 16 + 0.7 * f * tickerLen // left 8 + padding 8+8 + bold caps ~0.7em each
+    const badgeBottom = 8 + 1.25 * f + 4
+    const gaugeLeft = boxW - right - width - ONE_EXT
+    const below = Math.ceil(badgeBottom + 4)
+    if (badgeRight + 4 > gaugeLeft && boxH - below - bottom >= 24) top = Math.max(top, below)
+  }
+  const trackH = Math.max(0, boxH - top - bottom)
+  const labels = boxW < LABEL_MIN_W ? []
+    : boxH >= LABEL_ALL_MIN_H && trackH >= 150 ? [1, 2, 4]
+      : boxH >= LABEL_ONE_MIN_H && trackH >= 60 ? [1]
+        : []
+  const reserve = right + width + ONE_EXT + GAUGE_GAP + (labels.length ? LABEL_W : 0)
+  return { width, right, top, bottom, trackH, labels, reserve }
+}
+
+/** Track height for a box when the gauge is not moved below the badge. */
+export const stripeHeight = (boxW: number, boxH: number) => gaugeGeom(boxW, boxH).trackH
+
+/**
+ * The ruler: 'one' = the bold 1.0x reference line (extends past the track); 'minor' = thin lines at 0.5x and 2x across
+ * the track only (4x is the top of the track); 'flag' = the name's flag level, a small notch on the track's left edge.
+ */
 export type TickKind = 'one' | 'flag' | 'minor'
 export interface StripeTick { kind: TickKind; ratio: number; pos: number }
 
-/** Below these stripe heights the flag-level / 2.0x ticks would merge with the 1.0x line, so they are hidden. */
-export const FLAG_TICK_MIN_H = 60
-export const MINOR_TICK_MIN_H = 80
+/** Below these track heights the 0.5x/2x lines and the flag notch would crowd the 1.0x line, so they are hidden. */
+export const MINOR_TICK_MIN_H = 40
+export const FLAG_TICK_MIN_H = 90
 
-/** Ticks for a name: 1.0x (always), its flag level, and 2.0x as a minor tick when the flag level is 1.2x. */
+/** Ruler for a name: 1.0x (always), 0.5x and 2x, and its flag level (1.2x on the watchlist, 2.0x off it). */
 export function stripeTicks(threshold: number): StripeTick[] {
-  const ticks: StripeTick[] = [{ kind: 'one', ratio: 1, pos: stripeFill(1)! }, { kind: 'flag', ratio: threshold, pos: stripeFill(threshold)! }]
-  if (threshold === WATCH_ON) ticks.push({ kind: 'minor', ratio: 2, pos: stripeFill(2)! })
-  return ticks
+  const at = (kind: TickKind, ratio: number): StripeTick => ({ kind, ratio, pos: stripeFill(ratio)! })
+  return [at('one', 1), at('minor', 0.5), at('minor', 2), at('flag', threshold)]
 }
 
-export const tickVisible = (kind: TickKind, stripeH: number): boolean =>
-  kind === 'one' || (kind === 'flag' ? stripeH >= FLAG_TICK_MIN_H : stripeH >= MINOR_TICK_MIN_H)
+export const tickVisible = (kind: TickKind, trackH: number): boolean =>
+  kind === 'one' || (kind === 'flag' ? trackH >= FLAG_TICK_MIN_H : trackH >= MINOR_TICK_MIN_H)
+
+/** Ruler label text for a ratio ("1x", "2x", "4x"). */
+export const rulerLabel = (r: number) => `${r}x`
 
 // ── Colours (3.2), checked for >= 3:1 in src/volume/__tests__/stripeModel.test.ts ──
-// Tier fills reuse the Volume page ramp (--vol-t1/t2/t3); tier 0 is a neutral slate. Never red or amber.
-// stripe.css holds the same values (the test checks the two agree).
+// The gauge is a dark instrument in both themes: it always sits on the news red / amber (which do not change with
+// the theme), so a light track would vanish on amber. Tier fills are the Volume page's dark-theme ramp (tier 0 slate).
+// Never red or amber. stripe.css holds the same values (the test checks the two agree).
+
+export const NEWS_COLORS = { high: '#dc2626', mid: '#f59e0b' } as const
 
 export const STRIPE_COLORS = {
-  dark: {
-    bg: '#0d0f14', track: '#262b3b', tickOnTrack: '#e2e8f0', tickOnFill: '#0d0f14',
-    fill: { 0: '#94a3b8', 1: '#67e8f9', 2: '#06b6d4', 3: '#e879f9' } as Record<Tier, string>,
-  },
-  light: {
-    bg: '#f4f5f9', track: '#e2e5ee', tickOnTrack: '#1f2937', tickOnFill: '#ffffff',
-    fill: { 0: '#64748b', 1: '#0e7490', 2: '#155e75', 3: '#a21caf' } as Record<Tier, string>,
-  },
+  track: '#151923', outline: '#e2e8f0', hatch: '#3a4152',
+  tickOnTrack: '#e2e8f0', tickOnFill: '#0d0f14',
+  one: '#ffffff', halo: '#0d0f14',
+  fill: { 0: '#94a3b8', 1: '#67e8f9', 2: '#06b6d4', 3: '#e879f9' } as Record<Tier, string>,
 } as const
 
 // ── Per-ticker state (3.2, 3.4, 4) ───────────────────────────────────────────
@@ -165,7 +236,7 @@ export function stripeInfo(feed: StripeFeed, ticker: string, nowMs: number): Str
 
   const parts = [`Volume ${fmtX(ratio)} normal`]
   if (ratio >= threshold) {
-    parts.push(`${TIER_NAME[tier]} (${capped ? `stripe full at ${STRIPE_MAX}x and above` : `${isWatch ? 'watchlist' : 'market'} flag ${fmtX(threshold)}`})`)
+    parts.push(`${TIER_NAME[tier]} (${capped ? `gauge full at ${STRIPE_MAX}x and above` : `${isWatch ? 'watchlist' : 'market'} flag ${fmtX(threshold)}`})`)
     const crossed = threshold === WATCH_ON ? firstCrossed.at12 : firstCrossed.at2
     if (crossed !== null) parts.push(`first at or above ${fmtX(threshold)} at ${fmtEt(crossed)}`)
     if (state === 'ok' && asOfMs !== null) parts.push(`as of ${fmtEt(asOfMs)}`)

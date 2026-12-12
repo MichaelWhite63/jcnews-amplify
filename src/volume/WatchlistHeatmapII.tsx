@@ -6,7 +6,7 @@ import type { VolumeFeed } from './useVolumeFeed'
 import { fmtTimeEtMs, normTicker, TIER_NAME, type FeedState } from './volumeModel'
 import { VolumeSparkline } from './volumeParts'
 import { VolumeStripe } from './VolumeStripe'
-import { feedStatusLine, stripeFill, stripeInfo, stripeTicks, stripeWidth, type StripeInfo } from './stripeModel'
+import { feedStatusLine, gaugeGeom, stripeFill, stripeInfo, stripeTicks, type GaugeGeom, type StripeInfo } from './stripeModel'
 
 export interface WatchlistHeatmapIIProps extends WatchlistVizProps {
   volumeFeed: VolumeFeed
@@ -22,14 +22,16 @@ const SAMPLE: StripeInfo = {
   state: 'ok', fill: stripeFill(1.5), tier: 1, capped: false, ratio: 1.5, thin: false, asOfMs: null, threshold: 1.2,
   isWatch: true, firstCrossed: { at12: null, at2: null, at5: null }, ticks: stripeTicks(1.2), label: '', tooltip: '',
 }
+/** The legend sample: a 10 px gauge in an 18 x 26 px slot (room for the 1x line on both sides). */
+const SAMPLE_GEOM: GaugeGeom = { width: 10, right: 4, top: 1, bottom: 1, trackH: 24, labels: [], reserve: 0 }
 
 /**
  * Watchlist Heatmap II (docs/volume/HEATMAP_II_DESIGN.md): the Watchlist Heatmap, unchanged for news, with a
- * right-edge stripe per box for today's volume vs normal (half full = 1.0x). Reads the App-level volume feed:
+ * volume gauge inside each box for today's volume vs normal (half full = 1.0x). Reads the App-level volume feed:
  * no subscription or request of its own.
  */
 export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: WatchlistHeatmapIIProps) {
-  const { nowMs } = viz
+  const { nowMs, displayTicker } = viz
   const { version, state, watch, phase } = volumeFeed
 
   const stripe = useMemo<HeatmapStripe>(() => {
@@ -41,20 +43,21 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
       return i
     }
     return {
-      width: stripeWidth,
-      node: (t, w, h) => <VolumeStripe info={info(t)} width={stripeWidth(w, h)} boxH={h} />,
+      width: (w, h) => gaugeGeom(w, h).reserve,
+      // The badge length lets the gauge start below the ticker badge on boxes too narrow for both side by side.
+      node: (t, w, h) => <VolumeStripe info={info(t)} geom={gaugeGeom(w, h, displayTicker(t).length)} />,
       label: t => info(t).label,
       side: t => <StripeSide info={info(t)} state={state} ticker={normTicker(t)} />,
     }
     // version changes on every applied flush (state is a mutable object kept in a ref).
-  }, [version, state, watch, phase, nowMs])
+  }, [version, state, watch, phase, nowMs, displayTicker])
 
   const status = feedStatusLine(volumeFeed, nowMs)
   const subtitle = (
     <div className="vstripe-legend">
       <span>
-        <span className="vstripe-sample" aria-hidden="true"><VolumeStripe info={SAMPLE} width={8} boxH={26} /></span>
-        Right-edge stripe = today's volume vs normal for this time of day. Half full = 1.0x. Each doubling adds a quarter. Full = 4x or more.
+        <span className="vstripe-sample" aria-hidden="true"><VolumeStripe info={SAMPLE} geom={SAMPLE_GEOM} /></span>
+        Volume gauge (inside each box) = today's volume vs normal for this time of day. The bold line is 1x (normal). Half full = 1x, three quarters = 2x, full = 4x or more.
       </span>
       <span className="vstripe-status">{status}{volumeFeed.error ? ` (${volumeFeed.error})` : ''}</span>
     </div>

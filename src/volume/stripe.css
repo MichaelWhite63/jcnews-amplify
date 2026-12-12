@@ -1,44 +1,51 @@
-/* Watchlist Heatmap II: the volume stripe on the right edge of each news box (docs/volume/HEATMAP_II_DESIGN.md 3).
-   Colors match STRIPE_COLORS in stripeModel.ts (a test checks they agree and checks contrast). The tier ramp is the
-   Volume page tokens --vol-t1/t2/t3 (volume.css, imported by VolumeStripe.tsx); tier 0 is slate. Never red or amber: those mean news importance. */
+/* Watchlist Heatmap II: the volume gauge inside each news box (docs/volume/HEATMAP_II_DESIGN.md 3).
+   Colors match STRIPE_COLORS in stripeModel.ts (a test checks they agree and checks contrast, including against the
+   news red and amber). The gauge is a dark instrument in both themes because it always sits on red / amber.
+   Never red or amber itself: those mean news importance. */
 
 :root {
-  --vstripe-track: #262b3b;
+  --vstripe-track: #151923;
+  --vstripe-outline: #e2e8f0;
+  --vstripe-hatch: #3a4152;
   --vstripe-tick-track: #e2e8f0;
   --vstripe-tick-fill: #0d0f14;
+  --vstripe-one: #ffffff;
+  --vstripe-halo: #0d0f14;
   --vstripe-t0: #94a3b8;
-}
-:root.light {
-  --vstripe-track: #e2e5ee;
-  --vstripe-tick-track: #1f2937;
-  --vstripe-tick-fill: #ffffff;
-  --vstripe-t0: #64748b;
-}
-@media (prefers-color-scheme: light) {
-  :root:not(.dark) {
-    --vstripe-track: #e2e5ee;
-    --vstripe-tick-track: #1f2937;
-    --vstripe-tick-fill: #ffffff;
-    --vstripe-t0: #64748b;
-  }
+  --vstripe-t1: #67e8f9;
+  --vstripe-t2: #06b6d4;
+  --vstripe-t3: #e879f9;
 }
 
-/* The news part makes room for the stripe (box size, order and colour are unchanged). Kept here, not in
+/* The news sections keep their full size (the box colour shows on all four sides of the gauge). Only the centred
+   count/label moves left, by the room the gauge takes (--stripe-w, set by WatchlistHeatmap from HeatmapStripe.width):
+   in a row layout that is the right-most section, in a column layout every section. Kept here, not in
    watchlistViz.css, so the flag-off main CSS stays byte-identical; it only matches when the class is present. */
-.viz-box.has-stripe .viz-secs { right: calc(2px + var(--stripe-w) + 3px); }
+.viz-box.has-stripe .viz-sec:last-child > *,
+.viz-box.has-stripe.stripe-col .viz-sec > * { position: relative; left: calc(var(--stripe-w) / -2); }
 
-.vstripe { position: absolute; top: 2px; bottom: 2px; right: 2px; overflow: hidden; border-radius: 2px; background: var(--vstripe-track); }
+/* Gauge box: positioned inside the coloured area (right / top / bottom / width are inline, from gaugeGeom). */
+.vstripe { position: absolute; z-index: 1; pointer-events: none; }
+.vstripe-track { position: absolute; inset: 0; overflow: hidden; border-radius: 3px; background: var(--vstripe-track); box-shadow: 0 0 0 1px var(--vstripe-outline); }
 .vstripe-fill { position: absolute; left: 0; right: 0; bottom: 0; transition: height 600ms ease; }
 .vstripe.t0 .vstripe-fill { background: var(--vstripe-t0); }
-.vstripe.t1 .vstripe-fill { background: var(--vol-t1); }
-.vstripe.t2 .vstripe-fill { background: var(--vol-t2); }
-.vstripe.t3 .vstripe-fill { background: var(--vol-t3); }
+.vstripe.t1 .vstripe-fill { background: var(--vstripe-t1); }
+.vstripe.t2 .vstripe-fill { background: var(--vstripe-t2); }
+.vstripe.t3 .vstripe-fill { background: var(--vstripe-t3); }
 
-/* Ticks: 1.0x strong 2 px; flag level 1 px; 2.0x minor (shorter). Colour flips where the tick is over the fill. */
+/* Ruler: 0.5x and 2x are thin lines across the track only (colour flips over the fill); 4x is the top of the track. */
 .vstripe-tick { position: absolute; left: 0; right: 0; height: 1px; margin-bottom: -0.5px; background: var(--vstripe-tick-track); }
-.vstripe-tick.one { height: 2px; margin-bottom: -1px; }
-.vstripe-tick.minor { left: 25%; right: 25%; opacity: 0.85; }
 .vstripe-tick.on-fill { background: var(--vstripe-tick-fill); }
+
+/* 1.0x, the reference: a bold 3 px line, 4 px past both sides of the track, with a dark halo so it shows over the
+   track, the fill, and the red / amber around the gauge. */
+.vstripe-one { position: absolute; left: -4px; right: -4px; height: 3px; margin-bottom: -1.5px; border-radius: 1px; background: var(--vstripe-one); box-shadow: 0 0 0 1px var(--vstripe-halo); }
+
+/* Flag level (1.2x on the watchlist, 2.0x off it): a small notch on the track's left edge, not a line. */
+.vstripe-flag { position: absolute; left: -5px; width: 0; height: 0; margin-bottom: -3px; border-top: 3px solid transparent; border-bottom: 3px solid transparent; border-left: 5px solid var(--vstripe-one); filter: drop-shadow(0 0 1px var(--vstripe-halo)); }
+
+/* Ruler labels, to the left of the gauge, inside the box. */
+.vstripe-lbl { position: absolute; right: calc(100% + 7px); transform: translateY(50%); font-size: 10px; font-weight: 600; line-height: 1; color: var(--vstripe-one); text-shadow: 0 0 2px var(--vstripe-halo), 0 1px 1px var(--vstripe-halo); white-space: nowrap; }
 
 /* Above the top of the scale: a lighter cap with a ▲ so "4x+" differs from "exactly 4x". */
 .vstripe-cap { position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--vstripe-tick-track); opacity: 0.9; }
@@ -47,17 +54,16 @@
 /* Below the bottom (< 0.25x): empty but a base line, so it reads "tracked, very quiet", not "no data". */
 .vstripe-base { position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: var(--vstripe-t0); }
 
-/* No data, warm-up, offline: hatched track, nothing drawn on it. */
-.vstripe.hatch { background: repeating-linear-gradient(135deg, var(--vstripe-track) 0 3px, transparent 3px 6px); box-shadow: inset 0 0 0 1px var(--vstripe-track); }
+/* No data, warm-up, offline: hatched track (still solid, so it stands out on red / amber), nothing drawn on it. */
+.vstripe.hatch .vstripe-track { background: repeating-linear-gradient(135deg, var(--vstripe-track) 0 3px, var(--vstripe-hatch) 3px 6px); }
 
 .vstripe.stale { opacity: 0.55; }
-.vstripe.thin { outline: 1px dashed var(--vstripe-tick-track); outline-offset: -1px; }
+.vstripe.thin .vstripe-track { box-shadow: none; outline: 1px dashed var(--vstripe-outline); }
 
 /* Legend / status line */
 .vstripe-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; font-size: 0.8125rem; color: var(--text-secondary); }
 .vstripe-legend > span { display: inline-flex; align-items: center; gap: 0.5rem; }
-.vstripe-sample { position: relative; display: inline-block; width: 8px; height: 22px; }
-.vstripe-sample .vstripe { top: 0; bottom: 0; right: 0; left: 0; }
+.vstripe-sample { position: relative; display: inline-block; flex: none; width: 18px; height: 26px; }
 .vstripe-status { font-weight: 600; }
 
 /* Side panel block */

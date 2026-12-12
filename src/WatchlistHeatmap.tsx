@@ -6,11 +6,11 @@ import { EmptyFeed, fmtTimeET, Segmented, WINDOWS, windowStartMs, useSavedWindow
 import './watchlistViz.css'
 
 /**
- * Optional extra drawn on the right edge of each box (Watchlist Heatmap II's volume stripe). The heatmap's news
+ * Optional extra drawn inside the right side of each box (Watchlist Heatmap II's volume gauge). The heatmap's news
  * logic does not change: box sizes, order and colours still come from the news counts only.
  */
 export interface HeatmapStripe {
-  /** Stripe width in px for a box of this size (0 = no stripe on this box). */
+  /** Room in px the stripe takes from the box's right edge (0 = no stripe on this box); the centred count is kept clear of it. */
   width(boxW: number, boxH: number): number
   /** The stripe element for a ticker (absolutely positioned, aria-hidden). */
   node(ticker: string, boxW: number, boxH: number): ReactNode
@@ -101,7 +101,7 @@ export default function WatchlistHeatmap({
               </div>
             )
             return (
-              <button key={c.ticker} className={`viz-box${selTicker === c.ticker ? ' sel' : ''}${isNew ? ' new' : ''}${sw > 0 ? ' has-stripe' : ''}`}
+              <button key={c.ticker} className={`viz-box${selTicker === c.ticker ? ' sel' : ''}${isNew ? ' new' : ''}${sw > 0 ? (tall ? ' has-stripe stripe-col' : ' has-stripe') : ''}`}
                 style={boxStyle} aria-label={label} title={label}
                 aria-pressed={selTicker === c.ticker}
                 onClick={() => { setSelTicker(t => (t === c.ticker ? null : c.ticker)); setOpenKey(null) }}>
