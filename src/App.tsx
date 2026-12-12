@@ -1392,18 +1392,26 @@ function App() {
           )}
         </aside>
         <div className="oil-btn-container">
+          {activeView !== 'db' && (
+            <button
+              className="oil-btn"
+              onClick={() => setActiveView('db')}
+            >
+              Equity News
+            </button>
+          )}
           {([
+            ['interest_list',    'interest_list',   'WATCHLIST'],
+            ['watchlist_timeline', 'watchlist_timeline', 'WATCHLIST TIMELINE'],
+            ['watchlist_heatmap',  'watchlist_heatmap',  'WATCHLIST HEATMAP'],
+            ...(VOLUME_PAGE_ON ? [['watchlist_heatmap2', 'watchlist_heatmap2', 'WATCHLIST HEATMAP II']] : []),
+            ...(VOLUME_PAGE_ON ? [['volume', 'volume', 'VOLUME']] : []),
             ['oil_news',        'oil',        'OIL'],
             ['rates_news',      'rates',      'RATES'],
             ['fx_news',         'fx',         'FX'],
             ['inflation_news',  'inflation',  'INFLATION'],
             ['employment_news', 'employment', 'EMPLOYMENT'],
             ['trade_news',      'trade',        'TRADE'],
-            ['interest_list',    'interest_list',   'WATCHLIST'],
-            ['watchlist_timeline', 'watchlist_timeline', 'WATCHLIST TIMELINE'],
-            ['watchlist_heatmap',  'watchlist_heatmap',  'WATCHLIST HEATMAP'],
-            ...(VOLUME_PAGE_ON ? [['watchlist_heatmap2', 'watchlist_heatmap2', 'WATCHLIST HEATMAP II']] : []),
-            ...(VOLUME_PAGE_ON ? [['volume', 'volume', 'VOLUME']] : []),
           ] as [string, string, string][]).map(([view, key, label]) => (
             <button
               key={view}
@@ -1417,14 +1425,6 @@ function App() {
               {unreadScreens[key] && <span className="unread-dot" />}
             </button>
           ))}
-          {activeView !== 'db' && (
-            <button
-              className="oil-btn"
-              onClick={() => setActiveView('db')}
-            >
-              Equity News
-            </button>
-          )}
         </div>
         </div>
       </div>
