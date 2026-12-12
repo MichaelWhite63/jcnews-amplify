@@ -142,7 +142,7 @@ All of it is computed by `gaugeGeom(boxW, boxH, tickerLength)` in `src/volume/st
 | | Rule |
 |---|---|
 | Gauge width | 8 px up to 80 px box width, 10 px up to 140 px, 14 px wider. No gauge on boxes 44 px wide or less, or 28 px tall or less (where the ticker badge is dropped). |
-| Inset | From the coloured area's right, top and bottom edges: `round(min(boxW, boxH) / 16)`, clamped to 4..8 px (8 px from a 128 px box). |
+| Inset | From the coloured area's right, top and bottom edges: `round(min(boxW, boxH) / 12)`, clamped to 4..12 px (12 px from a 144 px box). Raised from 8 px after Michael's second look. |
 | Below the badge | When the ticker badge and the gauge would overlap side by side, the gauge starts 4 px below the badge, if that still leaves a 24 px track. |
 | Labels | "1x" from 120 px box height (track ≥ 60 px); "1x", "2x", "4x" from 240 px (track ≥ 150 px); none under 100 px box width. |
 | Room kept clear | inset + gauge width + 4 px (1x line) + 4 px gap, + 18 px with labels. The centred count/label is shifted left by half of it (the right-most section in a row layout, every section in a column layout). |

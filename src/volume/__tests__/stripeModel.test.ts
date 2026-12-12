@@ -204,15 +204,15 @@ test('gauge width buckets (8 / 10 / 14) and no gauge on tiny boxes', () => {
   assert.equal(stripeWidth(141, 100), 14)
 })
 
-test('gauge sits inside the coloured area: inset 8 px on large boxes, down to 4 px, on right / top / bottom', () => {
-  assert.equal(stripeInset(400, 300), 8)
-  assert.equal(stripeInset(128, 128), 8)
-  assert.equal(stripeInset(300, 96), 6)
+test('gauge sits inside the coloured area: inset 12 px on large boxes, down to 4 px, on right / top / bottom', () => {
+  assert.equal(stripeInset(400, 300), 12)
+  assert.equal(stripeInset(144, 144), 12)
+  assert.equal(stripeInset(300, 96), 8)
   assert.equal(stripeInset(50, 40), 4)
   const g = gaugeGeom(400, 300)
-  assert.deepEqual([g.right, g.top, g.bottom, g.width], [10, 10, 10, 14]) // 2 px box pad + 8 px inset
-  assert.equal(g.trackH, 280)
-  assert.equal(stripeHeight(400, 300), 280)
+  assert.deepEqual([g.right, g.top, g.bottom, g.width], [14, 14, 14, 14]) // 2 px box pad + 12 px inset
+  assert.equal(g.trackH, 272)
+  assert.equal(stripeHeight(400, 300), 272)
   // The box colour shows to the right of the 1x line's 4 px extension, even at the minimum inset.
   for (const [w, h] of [[45, 29], [60, 40], [200, 100], [900, 520]]) {
     const x = gaugeGeom(w, h)
@@ -235,7 +235,7 @@ test('ruler labels: 1x from 120 px tall, 2x and 4x too from 240 px, none on narr
 
 test('on a box too narrow for badge and gauge side by side, the gauge starts below the ticker badge', () => {
   const wide = gaugeGeom(400, 300, 4)
-  assert.equal(wide.top, 10)
+  assert.equal(wide.top, 14)
   const narrow = gaugeGeom(70, 300, 4) // NVDA at 14 px ~ 55 px wide, gauge from x = 70 - 6 - 8 - 4
   assert.ok(narrow.top > 8 + 14 * 1.25 + 4, `top ${narrow.top}`)
   assert.equal(narrow.trackH, 300 - narrow.top - narrow.bottom)

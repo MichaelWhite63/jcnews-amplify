@@ -55,8 +55,10 @@ export function stripeWidth(boxW: number, boxH: number): number {
   return boxW <= 80 ? 8 : boxW <= 140 ? 10 : 14
 }
 
-/** Inset of the gauge from the coloured area's right, top and bottom edges: 8 px on large boxes, down to 4 px. */
-export const stripeInset = (boxW: number, boxH: number) => Math.max(4, Math.min(8, Math.round(Math.min(boxW, boxH) / 16)))
+/** Inset of the gauge from the coloured area's right, top and bottom edges: 12 px on large boxes, down to 4 px. */
+export const STRIPE_INSET_MAX = 12
+export const stripeInset = (boxW: number, boxH: number) =>
+  Math.max(4, Math.min(STRIPE_INSET_MAX, Math.round(Math.min(boxW, boxH) / 12)))
 
 export interface GaugeGeom {
   /** Track width, px. 0 = no gauge on this box. */
