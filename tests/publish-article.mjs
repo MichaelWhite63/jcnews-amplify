@@ -10,6 +10,11 @@
  *   node tests/publish-article.mjs
  *   node tests/publish-article.mjs --screen oil
  *   node tests/publish-article.mjs --ticker "AAPL US"
+ *
+ * Optional (defaults unchanged when omitted):
+ *   --importance N   importance string, default "2" (High). "5" = Medium (amber on the watchlist heatmaps)
+ *   --source S       source, default "Reuters" ("Dow Jones" with --screen)
+ *   --headline T     headline, default "[TEST] Breaking: Market moves on Fed commentary"
  */
 
 import { SignatureV4 } from '@smithy/signature-v4';
@@ -31,16 +36,19 @@ const getArg = (flag) => {
 
 const screen = getArg('--screen');   // e.g. oil | rates | fx | inflation | employment | trade
 const ticker = getArg('--ticker');   // e.g. "AAPL US"
+const importance = getArg('--importance'); // optional, default "2"
+const source = getArg('--source');         // optional, default "Reuters" / "Dow Jones" with --screen
+const headline = getArg('--headline');     // optional, default the [TEST] headline below
 
 // Build a realistic test payload
 const payload = {
   ticker:        ticker || 'AAPL US',
-  headline:      `[TEST] Breaking: Market moves on Fed commentary`,
+  headline:      headline || `[TEST] Breaking: Market moves on Fed commentary`,
   summary:       'This is a test message sent from publish-article.mjs to verify the AppSync subscription pipeline.',
   article:       'Full article body text would appear here. Lorem ipsum dolor sit amet, consectetur adipiscing elit.',
-  source:        screen ? 'Dow Jones' : 'Reuters',
+  source:        source || (screen ? 'Dow Jones' : 'Reuters'),
   url:           ticker ? 'https://example.com/article/12345' : '',
-  importance:    '2',
+  importance:    importance || '2',
   category:      'MKTS',
   publishedDate: new Date().toISOString(),
   ...(screen ? { screen } : {}),
