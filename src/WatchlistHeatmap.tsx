@@ -140,11 +140,6 @@ export default function WatchlistHeatmap({
 
   return (
     <div className="viz">
-      <div className="viz-toolbar">
-        <div className="viz-controls">
-          <Segmented label="Window" options={WINDOWS} value={win} onChange={setWin} />
-        </div>
-      </div>
       <div className="viz-legend">
         <span><i className="viz-swatch high" />High importance stories</span>
         <span><i className="viz-swatch mid" />Medium importance stories</span>
@@ -218,6 +213,10 @@ export default function WatchlistHeatmap({
         </div>
 
         <aside className="viz-side">
+          {/* The window control sits at the top of the side panel, not in a row above the map, so the map starts higher. */}
+          <div className="viz-side-window">
+            <Segmented label="Window" options={WINDOWS} value={win} onChange={setWin} />
+          </div>
           {!sel ? (rowSel !== null ? (
             <>
               <h3>{displayTicker(rowSel)}</h3>

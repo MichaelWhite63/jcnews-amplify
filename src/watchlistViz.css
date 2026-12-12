@@ -74,6 +74,7 @@
 .viz-badge-pct { margin-left: 0.35em; font-weight: 600; opacity: 0.85; font-variant-numeric: tabular-nums; vertical-align: 0.15em; }
 .viz-hl { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; text-align: center; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
 .viz-side { flex: 1 1 300px; min-width: 0; max-height: 100%; overflow-y: auto; padding: 1rem 1.25rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); }
+.viz-side-window { margin-bottom: 0.75rem; }
 .viz-side h3 { margin: 0 0 0.25rem; font-size: 1.25rem; }
 .viz-counts { display: flex; gap: 0.5rem; margin: 0.5rem 0 0.75rem; }
 .viz-story { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.75rem 0; border-top: 1px solid var(--border); }

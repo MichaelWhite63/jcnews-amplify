@@ -887,7 +887,6 @@ function App() {
           ) : activeView === 'interest_list' ? (
             <>
             <div className="watchlist-toolbar">
-              <p className="viz-sub">One row per story: a story tagged to several tickers, or updated several times, shows once. Click a ticker to filter to it.</p>
               <Segmented
                 label="Show"
                 options={[['all', 'All'], ['hm', 'High + Med'], ['high', 'High']]}
