@@ -224,6 +224,12 @@ What to check by eye: the box colour shows all around the gauge (box edges and g
    the default headline is the same story (a second one for the same ticker shows as "updated 2×", not as 2), and a
    `--importance 5` article with the default headline merges into the High one, so the amber part never appears.
    Give each extra article its own `--headline`.
+   **Tooltips:** send one High and one Medium article for the same ticker with different headlines
+   (`AWS_PROFILE=JCNews node tests/publish-article.mjs --ticker "AAPL US" --importance 2 --headline "[TEST] Apple high tip"`
+   and `... --importance 5 --headline "[TEST] Apple medium tip"`, production, Michael runs them). On WATCHLIST HEATMAP II,
+   hovering the red part shows "[TEST] Apple high tip" with its time and source on a second line (and "+N more High"
+   when there are more); the amber part shows the Medium headline; hovering the gauge shows the volume sentence (plus
+   "Day change ..." when known). WATCHLIST HEATMAP keeps its old "AAPL: 1 High, 1 Medium" tooltip.
 5. **Terminal 4, volume** (local only, no AWS; refuses any URL that is not 127.0.0.1 / localhost):
    ```bash
    cd ~/Documents/jcnews/Amplify
