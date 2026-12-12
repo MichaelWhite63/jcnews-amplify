@@ -54,10 +54,6 @@ export function VolumeOnlyTiles({ tiles, span, selected, onSelect, displayTicker
   const moreText = more.map(t => `${displayTicker(t.ticker)} ${fmtRatio(t.ratio)}`).join(', ')
   return (
     <section className="vonly" aria-label="Volume, no news">
-      <div className="vonly-head">
-        <strong>Volume, no news</strong>
-        <span>Watchlist names at {VOLUME_ONLY_MIN_RATIO.toFixed(1)}x volume or more with no High or Medium news {span}.</span>
-      </div>
       <div className="vonly-tiles">
         {shown.map(t => {
           const label = tileLabel(t, span, displayTicker)

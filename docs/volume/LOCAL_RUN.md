@@ -278,7 +278,9 @@ above 1.2x in this run, clear below 1.1x after that, tick otherwise), `--crossed
 
 A watchlist name with heavy volume but no High or Medium news in the selected window has no box. Heatmap II shows it in
 a **"Volume, no news"** row under the map, directly above the grey "No High or Medium news ..." line: one small neutral
-grey tile per name (ticker, the same gauge as the boxes, the ratio, "No news"). Rules:
+grey tile per name (ticker, the same gauge as the boxes, the ratio, "No news"). The row has no heading: the gauge legend
+and the "Volume: live ..." status line sit just above the tiles, under the map (they show even when there are no tiles).
+Rules:
 
 - Only names on **your** watchlist that are in the quiet line for the current window. A tile appears at **2.0x** or
   more and stays while the ratio is **1.8x** or more (so it does not flicker around 2.0x); it goes below 1.8x, on a

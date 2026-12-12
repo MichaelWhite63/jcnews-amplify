@@ -81,8 +81,8 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
   }), [version, state, watch, phase, nowMs, displayTicker, watching])
 
   const status = feedStatusLine(volumeFeed, nowMs)
-  const subtitle = (
-    <div className="vstripe-legend">
+  const legend = (
+    <div className="vstripe-legend vstripe-legend-below">
       <span>
         <span className="vstripe-sample" aria-hidden="true"><VolumeStripe info={SAMPLE} geom={SAMPLE_GEOM} /></span>
         Volume gauge (inside each box) = today's volume vs normal for this time of day. The bold line is 1x (normal). Half full = 1x, three quarters = 2x, full = 4x or more.
@@ -93,7 +93,7 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
 
   const dayChange = useMemo(() => (t: string) => dayChangeFor({ state, phase }, t), [version, state, phase])
 
-  return <Heatmap {...viz} stripe={stripe} windowKey="watchlistHeatmap2Window" subtitle={subtitle} volumeOnly={volumeOnly}
+  return <Heatmap {...viz} stripe={stripe} windowKey="watchlistHeatmap2Window" belowMap={legend} volumeOnly={volumeOnly}
     dayChange={dayChange} />
 }
 

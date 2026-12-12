@@ -35,8 +35,8 @@ function simulatedFeed(untilMinute: number): VolumeFeed {
   }
 }
 
-/** The markup without the "Volume, no news" row (tested in volumeOnlyRow.test.ts): the map's gauges only. */
-const withoutRow = (html: string) => html.replace(/<div><section class="vonly".*?<\/section><\/div>/s, '')
+/** The markup without the "Volume, no news" row (tested in volumeOnlyRow.test.ts): the map's gauges and the legend only. */
+const withoutRow = (html: string) => html.replace(/<section class="vonly".*?<\/section>/s, '')
 
 const boxes = (html: string) => [...html.matchAll(/<button class="viz-box([^"]*)" style="([^"]*)" aria-label="([^"]*)"/g)]
   .map(m => ({ cls: m[1], style: m[2], label: m[3] }))
@@ -72,6 +72,7 @@ test('Heatmap II: same boxes as the heatmap, a gauge inside each box, extended l
   assert.deepEqual(secs(html), secs(plain))
   assert.ok(secs(html).length > 0)
   assert.equal((html.match(/<span class="vstripe /g) ?? []).length, 5 + 1, 'one gauge per box plus the legend sample')
+  assert.ok(html.indexOf('class="vstripe-legend') > html.indexOf('</aside>'), 'the gauge legend sits under the map, not above it')
   // Ruler: every drawn gauge (4 boxes + legend sample) has the bold 1x line; labels follow the box-size rules.
   assert.equal((html.match(/class="vstripe-one"/g) ?? []).length, 4 + 1)
   assert.ok(labels > 0, 'the 900 x 520 fixture has boxes tall enough for labels')

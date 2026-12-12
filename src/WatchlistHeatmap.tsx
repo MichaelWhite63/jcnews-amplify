@@ -72,8 +72,8 @@ export interface WatchlistHeatmapProps extends WatchlistVizProps {
   stripe?: HeatmapStripe
   /** localStorage key for the window choice (default 'watchlistHeatmapWindow'). */
   windowKey?: string
-  /** Extra line under the legend. */
-  subtitle?: ReactNode
+  /** Extra content just under the map, above the volume-only row (if any); shown whenever the map is. */
+  belowMap?: ReactNode
   /** Absent: no row, and the quiet line and the empty feed render exactly as they always have. */
   volumeOnly?: HeatmapVolumeOnly
   /**
@@ -91,7 +91,7 @@ const fmtPct = (pct: number) => fmtDayChange(pct).num
  * time and source); the badge shows the ticker and, when known, the day's price change.
  */
 export default function WatchlistHeatmap({
-  feed, nowMs, watching, displayTicker, renderStory, stripe, windowKey = 'watchlistHeatmapWindow', subtitle, volumeOnly, dayChange,
+  feed, nowMs, watching, displayTicker, renderStory, stripe, windowKey = 'watchlistHeatmapWindow', belowMap, volumeOnly, dayChange,
 }: WatchlistHeatmapProps) {
   const [win, setWin] = useSavedWindow(windowKey)
   const [selTicker, setSelTicker] = useState<string | null>(null)
@@ -111,6 +111,7 @@ export default function WatchlistHeatmap({
   }) : null
   const hasRow = row !== null && row.tiled.size > 0
   const showMap = feed.length > 0 || hasRow
+  const hasBelow = belowMap !== undefined && belowMap !== null
 
   // Fill the space down to the bottom of the window, like the Watchlist table (less the volume-only row, if any).
   useLayoutEffect(() => {
@@ -129,7 +130,7 @@ export default function WatchlistHeatmap({
     if (rowRef.current) ro.observe(rowRef.current)
     window.addEventListener('resize', measure)
     return () => { ro.disconnect(); window.removeEventListener('resize', measure) }
-  }, [showMap, hasRow])
+  }, [showMap, hasRow, hasBelow])
 
   if (!showMap) return <EmptyFeed watching={watching} displayTicker={displayTicker} />
 
@@ -145,7 +146,6 @@ export default function WatchlistHeatmap({
         <span><i className="viz-swatch mid" />Medium importance stories</span>
         <span>Box size = number of High + Medium stories · Low stories not shown · glowing = news in the last 2 min</span>
       </div>
-      {subtitle}
 
       <div className="viz-heat-layout">
         <div className="viz-map" ref={mapRef} role="group" aria-label="Watchlist news heatmap">
@@ -257,7 +257,7 @@ export default function WatchlistHeatmap({
         </aside>
         </div>
       </div>
-      {hasRow && <div ref={rowRef}>{row!.node}</div>}
+      {(hasBelow || hasRow) && <div ref={rowRef}>{belowMap}{hasRow && row!.node}</div>}
       {quiet.length > 0 && (
         <p className="viz-quiet">No High or Medium news {span}: <b>{quiet.map(displayTicker).join(', ')}</b></p>
       )}

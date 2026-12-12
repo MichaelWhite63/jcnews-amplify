@@ -60,7 +60,10 @@ test('Heatmap II: the row under the map lists watchlist names at 2.0x+ with no H
   const msft = stripeInfo(volumeFeed, 'MSFT US', NOW_MS)
   assert.equal(t[0].label, `MSFT: no High or Medium news in the last 30 min. ${msft.label}`)
   assert.match(t[0].label, /^MSFT: no High or Medium news in the last 30 min\. Volume 3\.4x normal, High \(watchlist flag 1\.2x\), as of 10:40 AM ET\.$/)
-  assert.match(html, /<section class="vonly" aria-label="Volume, no news"><div class="vonly-head"><strong>Volume, no news<\/strong><span>Watchlist names at 2\.0x volume or more with no High or Medium news in the last 30 min\.<\/span>/)
+  // No heading: the gauge legend and volume status sit in its place, just under the map and above the tiles.
+  assert.match(html, /<\/aside><\/div><\/div><div><div class="vstripe-legend vstripe-legend-below">.*?Volume gauge \(inside each box\).*?<span class="vstripe-status">Volume: live, updated 10:40 AM ET<\/span><\/div><section class="vonly" aria-label="Volume, no news"><div class="vonly-tiles">/s)
+  assert.ok(!/vonly-head|<strong>Volume, no news/.test(html))
+  assert.equal((html.match(/class="vstripe-legend/g) ?? []).length, 1, 'the legend is no longer above the map')
   assert.equal((html.match(/<span class="vonly-cap">No news<\/span>/g) ?? []).length, 2)
 
   // One gauge per tile, same log2 scale, with the bold 1x line, the 0.5x / 2x lines and the flag notch.
@@ -75,7 +78,7 @@ test('Heatmap II: the row under the map lists watchlist names at 2.0x+ with no H
     assert.ok(g.includes('class="vstripe-one"'))
   }
 
-  // Order: map layout, then the row, then the quiet line. Boxes and side panel are unchanged.
+  // Order: map layout, then the legend and the row, then the quiet line. Boxes and side panel are unchanged.
   const layoutEnd = html.indexOf('</aside></div>')
   assert.ok(layoutEnd > 0 && layoutEnd < html.indexOf('<section class="vonly"') && html.indexOf('<section class="vonly"') < html.indexOf('<p class="viz-quiet">'))
   const boxLabels = (h: string) => [...h.matchAll(/<button class="viz-box[^"]*" style="[^"]*" aria-label="([^":]*):/g)].map(m => m[1])
