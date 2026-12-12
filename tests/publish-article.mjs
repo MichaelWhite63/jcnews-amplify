@@ -82,7 +82,12 @@ const MUTATION = `
     ) {
       ticker
       headline
+      summary
+      article
       source
+      url
+      importance
+      category
       publishedDate
       screen
     }
