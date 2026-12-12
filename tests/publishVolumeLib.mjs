@@ -95,13 +95,28 @@ export function parseRatio(raw, what = '--ratio') {
   return n
 }
 
-/** "NVDA US=1.5,AAPL US=0.6" -> [["NVDA US", 1.5], ["AAPL US", 0.6]]. */
+/** Day price change in percent ("+3.1", "-0.8", "0"): any finite number. */
+export function parsePct(raw, what = '--pct') {
+  const n = Number(raw)
+  if (raw === undefined || raw === null || String(raw).trim() === '' || !Number.isFinite(n)) throw new Error(`${what}: expected a percent such as +3.1 or -0.8, got "${raw}"`)
+  return n
+}
+
+/**
+ * "NVDA US=1.5,AAPL US=0.6" -> [["NVDA US", 1.5], ["AAPL US", 0.6]].
+ * "AAPL US=2.6@+3.1" -> [["AAPL US", 2.6, 3.1]] (ratio@pct: the day price change; the @pct part is optional).
+ */
 export function parseSet(raw) {
   const out = []
   for (const part of String(raw ?? '').split(',').map(s => s.trim()).filter(Boolean)) {
     const i = part.lastIndexOf('=')
-    if (i < 1) throw new Error(`--set: expected TICKER=RATIO, got "${part}"`)
-    out.push([normTicker(part.slice(0, i)), parseRatio(part.slice(i + 1), `--set ${part.slice(0, i).trim()}`)])
+    if (i < 1) throw new Error(`--set: expected TICKER=RATIO or TICKER=RATIO@PCT, got "${part}"`)
+    const name = part.slice(0, i).trim()
+    const [ratioRaw, pctRaw, extra] = part.slice(i + 1).split('@')
+    if (extra !== undefined) throw new Error(`--set ${name}: expected RATIO or RATIO@PCT, got "${part.slice(i + 1)}"`)
+    const pair = [normTicker(name), parseRatio(ratioRaw, `--set ${name}`)]
+    if (pctRaw !== undefined) pair.push(parsePct(pctRaw, `--set ${name} @pct`))
+    out.push(pair)
   }
   if (!out.length) throw new Error('--set: no TICKER=RATIO pairs')
   return out
@@ -118,7 +133,7 @@ export function rampSteps(from, to, steps) {
 // ── Arguments ────────────────────────────────────────────────────────────────
 
 const VALUE_FLAGS = new Set(['--ticker', '--ratio', '--set', '--scene', '--scenario', '--from', '--to', '--steps', '--every',
-  '--event', '--session', '--date', '--crossed-at', '--url', '--replay', '--speed', '--at', '--base'])
+  '--event', '--session', '--date', '--crossed-at', '--url', '--replay', '--speed', '--at', '--base', '--pct'])
 const BOOL_FLAGS = new Set(['--clear', '--news', '--dry-run', '--help'])
 const EVENTS = ['cross', 'update', 'clear', 'tick']
 const SESSIONS = ['open', 'closed', 'pre']
@@ -126,6 +141,8 @@ const SESSIONS = ['open', 'closed', 'pre']
 export const USAGE = `Usage (local dev server only, no AWS):
   node tests/publish-volume.mjs --ticker "NVDA US" --ratio 1.5
   node tests/publish-volume.mjs --set "NVDA US=1.5,AAPL US=0.6,TSLA US=3"
+  node tests/publish-volume.mjs --set "AAPL US=2.6@+3.1,MSFT US=3.4@-0.8"   (RATIO@PCT: with the day price change)
+  node tests/publish-volume.mjs --ticker "NVDA US" --ratio 2.6 --pct -1.4
   node tests/publish-volume.mjs --scene spread
   node tests/publish-volume.mjs --scenario ramp --ticker "NVDA US" --from 0.5 --to 5 --steps 12 --every 5
   node tests/publish-volume.mjs --scenario fade --ticker "NVDA US" --from 3 --to 0.8 --steps 10 --every 5
@@ -133,6 +150,7 @@ export const USAGE = `Usage (local dev server only, no AWS):
   node tests/publish-volume.mjs --replay FILE.jsonl[.gz] --speed 30
 Options: --event cross|update|clear|tick  --session open|closed|pre  --date YYYY-MM-DD  --at HH:MM (ET time stamped
   on the batch; default now)  --crossed-at HH:MM  --news  --base N (baseline shares; < 20000 = thin)
+  --pct N (day price change in percent for --ticker events, e.g. 2.3 or -1.4; default none, sent as null)
   --url http://127.0.0.1:8790  --dry-run (print the batch, send nothing)`
 
 /** Parses argv (without node and the script path) into a plan. Throws Error with a readable message. */
@@ -169,6 +187,8 @@ export function parseArgs(argv) {
   }
   if (!(common.base > 0)) throw new Error('--base: expected a number > 0')
 
+  const pct = o.pct !== undefined ? parsePct(o.pct) : null
+  if (pct !== null && o.ticker === undefined) throw new Error('--pct applies to --ticker events (use TICKER=RATIO@PCT with --set)')
   const sources = ['ticker', 'set', 'scene', 'replay'].filter(k => o[k] !== undefined && !(k === 'ticker' && o.scenario))
   if (o.replay !== undefined) {
     if (sources.length > 1 || o.scenario) throw new Error('--replay cannot be combined with --ticker / --set / --scene / --scenario')
@@ -186,7 +206,7 @@ export function parseArgs(argv) {
     const steps = o.steps !== undefined ? Number(o.steps) : 12
     const every = o.every !== undefined ? Number(o.every) : 5
     if (!(every > 0 && every <= 3600)) throw new Error('--every: expected seconds > 0')
-    return { ...common, mode: 'steps', ticker: normTicker(o.ticker), ratios: rampSteps(from, to, steps), everySec: every }
+    return { ...common, mode: 'steps', ticker: normTicker(o.ticker), ratios: rampSteps(from, to, steps), everySec: every, pct }
   }
   if (o.clear && o.ticker === undefined) throw new Error('--clear needs --ticker')
   if (sources.length !== 1) throw new Error('give exactly one of --ticker, --set, --scene, --replay (or --scenario with --ticker)')
@@ -199,6 +219,7 @@ export function parseArgs(argv) {
     const ticker = normTicker(o.ticker)
     if (o.clear) pairs = [[ticker, o.ratio !== undefined ? parseRatio(o.ratio) : 1.0]]
     else pairs = [[ticker, parseRatio(o.ratio)]]
+    if (pct !== null) pairs[0].push(pct)
   }
   return { ...common, mode: 'once', pairs, event: o.clear ? 'clear' : common.event }
 }
@@ -224,7 +245,7 @@ export function batchClock({ date, atMin }, nowMs) {
 let seq = 0
 
 /** One cumVolume VolumeAlert (every contract field present; null where not applicable). */
-export function buildAlert({ ticker, ratio, eventType, date, atMs, minuteEt, base = DEFAULT_BASE, crossedAtMin = null, news = false }) {
+export function buildAlert({ ticker, ratio, eventType, date, atMs, minuteEt, base = DEFAULT_BASE, crossedAtMin = null, news = false, pct = null }) {
   const cumVol = Math.round(base * ratio)
   const crossIso = (level) => {
     if (!(ratio >= level)) return null
@@ -244,7 +265,7 @@ export function buildAlert({ ticker, ratio, eventType, date, atMs, minuteEt, bas
     baseCumVol: base,
     cumRatio: Math.round(ratio * 1000) / 1000,
     price: null,
-    pctChange: null,
+    pctChange: pct,
     firstCrossedAt12: crossIso(1.2),
     firstCrossedAt2: crossIso(2),
     firstCrossedAt5: crossIso(5),
@@ -273,10 +294,11 @@ export function buildStatus({ date, atMs, session, alerts }) {
   }
 }
 
-/** A batch for [ticker, ratio] pairs at one instant. `crossed` carries the auto-event state across a run. */
+/** A batch for [ticker, ratio] or [ticker, ratio, pct] pairs at one instant. `crossed` carries the auto-event state across a run. */
 export function buildBatch(pairs, plan, nowMs, crossed = new Set()) {
   const clk = batchClock(plan, nowMs)
-  const alerts = pairs.map(([ticker, ratio]) => buildAlert({
+  const alerts = pairs.map(([ticker, ratio, pct = null]) => buildAlert({
+    pct,
     ticker, ratio, eventType: plan.event ?? autoEvent(crossed, ticker, ratio),
     date: clk.date, atMs: clk.ms, minuteEt: clk.minute,
     base: plan.base, crossedAtMin: plan.crossedAtMin, news: plan.news,

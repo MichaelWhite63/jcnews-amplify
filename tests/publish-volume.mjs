@@ -5,6 +5,7 @@
  *
  *   node tests/publish-volume.mjs --ticker "NVDA US" --ratio 1.5
  *   node tests/publish-volume.mjs --set "NVDA US=1.5,AAPL US=0.6,TSLA US=3,MEI US=12,AMD US=1.0"
+ *   node tests/publish-volume.mjs --set "AAPL US=2.6@+3.1,MSFT US=3.4@-0.8"   (RATIO@PCT adds the day price change)
  *   node tests/publish-volume.mjs --scene spread
  *   node tests/publish-volume.mjs --scenario ramp --ticker "NVDA US" --from 0.5 --to 5 --steps 12 --every 5
  *   node tests/publish-volume.mjs --replay ~/Documents/newsTrades/live/alerts_cum/2026-12-11.jsonl --speed 30
@@ -66,7 +67,7 @@ async function main() {
     const crossed = new Set()
     for (const [i, ratio] of plan.ratios.entries()) {
       if (i > 0 && !plan.dryRun) await sleep(plan.everySec * 1000)
-      const batch = buildBatch([[plan.ticker, ratio]], plan, Date.now(), crossed)
+      const batch = buildBatch([plan.pct !== null ? [plan.ticker, ratio, plan.pct] : [plan.ticker, ratio]], plan, Date.now(), crossed)
       if (i === 0) { const hint = warmupHint(batch); if (hint) console.log(`[publish-volume] ${hint}`) }
       ok = (await send(plan.url, batch, plan.dryRun)) && ok
       if (!ok && !plan.dryRun) break

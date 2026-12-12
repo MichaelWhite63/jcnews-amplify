@@ -204,3 +204,27 @@ test('replay of a real detector JSONL (read-only, skipped when absent)', { skip:
 test('scenes are valid watchlist-style tickers', () => {
   for (const [t, r] of SCENES.spread as [string, number][]) assert.ok(/^[A-Z]+ US$/.test(t) && r > 0)
 })
+
+test('day price change: --pct for --ticker events, RATIO@PCT in --set (optional), sent as pctChange', () => {
+  assert.deepEqual(parseSet('AAPL US=2.6@+3.1,MSFT US=3.4@-0.8,GS US=1.5'), [['AAPL US', 2.6, 3.1], ['MSFT US', 3.4, -0.8], ['GS US', 1.5]])
+  assert.deepEqual(parseSet('AAPL US=2@0'), [['AAPL US', 2, 0]])
+  assert.throws(() => parseSet('AAPL US=2@x'), /@pct: expected a percent/)
+  assert.throws(() => parseSet('AAPL US=2@'), /@pct: expected a percent/)
+  assert.throws(() => parseSet('AAPL US=2@1@2'), /RATIO@PCT/)
+  assert.deepEqual(run('--ticker "NVDA US" --ratio 2.6 --pct -1.4').pairs, [['NVDA US', 2.6, -1.4]])
+  assert.deepEqual(run('--ticker "NVDA US" --ratio 2.6').pairs, [['NVDA US', 2.6]])
+  assert.equal(run('--scenario ramp --ticker NVDA --pct 2').pct, 2)
+  assert.equal(run('--scenario ramp --ticker NVDA').pct, null)
+  assert.throws(() => run('--set "AAPL US=2" --pct 1'), /--pct applies to --ticker/)
+  assert.throws(() => run('--ticker NVDA --ratio 2 --pct abc'), /--pct: expected a percent/)
+  assert.match(publishLib.USAGE, /--pct N/)
+  assert.match(publishLib.USAGE, /RATIO@PCT/)
+
+  const plan = run('--set "AAPL US=2.6@+3.1,GS US=1.5" --at 10:30')
+  const b = buildBatch(plan.pairs, plan, SAT)
+  valid(b, 'pct batch')
+  assert.deepEqual(b.alerts.map((a: any) => [a.ticker, a.pctChange]), [['AAPL US', 3.1], ['GS US', null]])
+  const s = applyBatch(emptyFeed(), b, SAT)
+  assert.equal(s.dayChange.get('AAPL US')?.pct, 3.1)
+  assert.equal(s.dayChange.has('GS US'), false)
+})
