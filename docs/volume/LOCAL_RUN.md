@@ -230,6 +230,8 @@ What to check by eye: the box colour shows all around the gauge (box edges and g
    hovering the red part shows "[TEST] Apple high tip" with its time and source on a second line (and "+N more High"
    when there are more); the amber part shows the Medium headline; hovering the gauge shows the volume sentence (plus
    "Day change ..." when known). WATCHLIST HEATMAP keeps its old "AAPL: 1 High, 1 Medium" tooltip.
+   Under each count, Heatmap II writes that section's newest headline instead of "High" / "Medium" (clamped with "…";
+   sections under 80 px wide, or with room for fewer than 2 lines, show the count only; hover for the full headline).
 5. **Terminal 4, volume** (local only, no AWS; refuses any URL that is not 127.0.0.1 / localhost):
    ```bash
    cd ~/Documents/jcnews/Amplify
