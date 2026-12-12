@@ -265,6 +265,52 @@ Other `publish-volume.mjs` options: `--event cross|update|clear|tick` (default: 
 above 1.2x in this run, clear below 1.1x after that, tick otherwise), `--crossed-at HH:MM`, `--news`, `--url`,
 `--dry-run` (prints the batch, sends nothing), `--help`.
 
+### Volume-only tiles on Heatmap II
+
+A watchlist name with heavy volume but no High or Medium news in the selected window has no box. Heatmap II shows it in
+a **"Volume, no news"** row under the map, directly above the grey "No High or Medium news ..." line: one small neutral
+grey tile per name (ticker, the same gauge as the boxes, the ratio, "No news"). Rules:
+
+- Only names on **your** watchlist that are in the quiet line for the current window. A tile appears at **2.0x** or
+  more and stays while the ratio is **1.8x** or more (so it does not flicker around 2.0x); it goes below 1.8x, on a
+  `clear` event, or when the name gets High/Medium news in the window (it then gets a box with its gauge). The "showing"
+  memory is per window and is lost on a reload: a name at 1.9x then needs 2.0x again.
+- No tiles while the feed is connecting, offline, pre-market or warming up. Delayed (stale) and closed keep the tiles
+  (stale ones at 55% opacity, "(N min ago)" in the tooltip; closed = final ratios).
+- Sorted by ratio, highest first; at most 12, then "+N more" (names and ratios in its tooltip). Names in the row are
+  taken out of the quiet line.
+- Click a tile: outlined, and the side panel shows the volume block (ratio, tier, flag level, first-crossed times,
+  curve) and "No High or Medium news ...". Click it again or click a box to clear.
+- With no news at all yet, the page shows the empty map ("No High or Medium stories ...") and the row instead of
+  "No activity yet this session." whenever there are tiles. WATCHLIST HEATMAP never shows the row.
+
+Saturday steps (dev server and UI started as in steps 1-3 above; before 9:45 AM ET keep `--at 10:30`):
+
+1. Make sure **MSFT US**, **AAPL US** and **GS US** are on the local watchlist (add `'GS US'` to the localStorage
+   snippet in step 3), then reload.
+2. Send volume only, no news:
+   ```bash
+   node tests/publish-volume.mjs --set "AAPL US=2.6,MSFT US=3.4,GS US=1.5" --at 10:30
+   ```
+   Expect on WATCHLIST HEATMAP II: a "Volume, no news" row with tiles **MSFT 3.4x** then **AAPL 2.6x**; **GS** stays in
+   the grey "No High or Medium news ..." line; AAPL and MSFT are not in that line. WATCHLIST HEATMAP is unchanged. If no
+   news has arrived at all, the row still shows under the empty map.
+   (If AAPL or MSFT already has High/Medium news in the window from step 4 above, it has a box instead of a tile: pick
+   the 30 min window after that news is older than 30 min, or use names without news.)
+3. Hysteresis:
+   ```bash
+   node tests/publish-volume.mjs --ticker "AAPL US" --ratio 1.9 --at 10:31   # AAPL stays (above 1.8)
+   node tests/publish-volume.mjs --ticker "AAPL US" --ratio 1.7 --at 10:32   # AAPL's tile goes, AAPL is back in the quiet line
+   node tests/publish-volume.mjs --ticker "MSFT US" --clear --at 10:32       # or: MSFT's tile goes
+   ```
+4. News moves a name into the map (**Michael runs this himself; it publishes to production AppSync**, see the note above):
+   ```bash
+   AWS_PROFILE=JCNews node tests/publish-article.mjs --ticker "MSFT US" --headline "[TEST] Microsoft volume tile check"
+   ```
+   Use a unique headline. Expect: MSFT gets a box on the map with its gauge, and its tile disappears.
+5. Stale: stop publishing for more than 90 s. The tiles fade with the gauges and the status line says
+   "Volume: delayed ...".
+
 ### Works locally vs needs the AWS phase
 
 | Works on the Mac now | Needs the later AWS phase (Michael's go) |

@@ -296,5 +296,8 @@ It needs a small refactor of the subscription handler in App.tsx, so it is left 
 
 - **Range 0.25x to 4x** (chosen) vs 0.125x to 8x. Easy to change: two constants in `stripeModel.ts`.
 - **Stocks with volume but no news** do not appear on this screen (boxes come from news). They stay on the Volume page. A "volume-only" strip could be added later.
+  **Now covered for watchlist names:** a "Volume, no news" row of grey tiles under the map shows watchlist names at 2.0x or more
+  (kept down to 1.8x) with no High or Medium news in the window, with the same gauge and the ratio; they leave the quiet line.
+  Non-watchlist names still appear only on the Volume page. See LOCAL_RUN.md, "Volume-only tiles on Heatmap II".
 - **Window for the volume** is always "today so far"; the 30 min / 1 hour / session control only changes the news counts.
 - **Ratio text on the box** is not drawn (the stripe is meant to be thin and glanceable); the number lives in the tooltip and side panel. A "show ratios" toggle is a small later addition.
