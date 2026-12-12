@@ -212,11 +212,13 @@ export default function WatchlistHeatmap({
           })}
         </div>
 
+        {/* Right of the map: the window control in its own box (it sets what the whole map counts), then the stories
+            panel. Not in a row above the map, so the map starts higher. */}
+        <div className="viz-side-col">
+        <div className="viz-window-box">
+          <Segmented label="Window" options={WINDOWS} value={win} onChange={setWin} />
+        </div>
         <aside className="viz-side">
-          {/* The window control sits at the top of the side panel, not in a row above the map, so the map starts higher. */}
-          <div className="viz-side-window">
-            <Segmented label="Window" options={WINDOWS} value={win} onChange={setWin} />
-          </div>
           {!sel ? (rowSel !== null ? (
             <>
               <h3>{displayTicker(rowSel)}</h3>
@@ -253,6 +255,7 @@ export default function WatchlistHeatmap({
             </>
           )}
         </aside>
+        </div>
       </div>
       {hasRow && <div ref={rowRef}>{row!.node}</div>}
       {quiet.length > 0 && (

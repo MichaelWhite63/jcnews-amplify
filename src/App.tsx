@@ -826,14 +826,13 @@ function App() {
           ))}
           <button className="access-bar-signout" onClick={access.signOut}>Sign out</button>
         </div>
-      ) : (
+      ) : WATCHLIST_VIEWS.has(activeView) ? null : (
+        // The watchlist screens have no header row at all (no title; Sign out moves to the top of the right column),
+        // so the heatmap / table starts at the top of the page.
         <div className="dj-table-header">
-          {/* The watchlist screens need no page title: the active nav button already says which one it is. */}
-          {!WATCHLIST_VIEWS.has(activeView) && (
-            <h2 className="dj-table-title">
-              {viewTitle(activeView)}
-            </h2>
-          )}
+          <h2 className="dj-table-title">
+            {viewTitle(activeView)}
+          </h2>
           <button className="access-bar-signout" onClick={access.signOut}>Sign out</button>
         </div>
       )}
@@ -1253,6 +1252,9 @@ function App() {
         {/* Right Side - Security Panel + Oil Button */}
         {/* No company box on the watchlist views, so the buttons don't need its width: narrow the column */}
         <div className={`right-column${activeView === 'interest_list' || activeView === 'watchlist_timeline' || activeView === 'watchlist_heatmap' || activeView === 'watchlist_heatmap2' || activeView === 'volume' ? ' right-column--narrow' : ''}`}>
+        {WATCHLIST_VIEWS.has(activeView) && (
+          <button className="access-bar-signout" onClick={access.signOut}>Sign out</button>
+        )}
         {/* Macro panels hidden until live data source is available
         {activeView === 'oil_news' ? <OilPanel /> :
          activeView === 'rates_news' ? <RatesPanel /> :
