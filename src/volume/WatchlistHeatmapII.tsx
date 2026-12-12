@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
-import WatchlistHeatmap, { type HeatmapStripe } from '../WatchlistHeatmap'
+import type { ComponentType } from 'react'
+import type { HeatmapStripe, WatchlistHeatmapProps } from '../WatchlistHeatmap'
 import type { WatchlistVizProps } from '../WatchlistTimeline'
 import type { VolumeFeed } from './useVolumeFeed'
 import { fmtTimeEtMs, normTicker, TIER_NAME, type FeedState } from './volumeModel'
@@ -9,6 +10,12 @@ import { feedStatusLine, stripeFill, stripeInfo, stripeTicks, stripeWidth, type 
 
 export interface WatchlistHeatmapIIProps extends WatchlistVizProps {
   volumeFeed: VolumeFeed
+  /**
+   * The app's WatchlistHeatmap, passed in rather than imported: a static import from this lazy chunk makes the
+   * bundler move the shared watchlist modules (and watchlistViz.css) out of the main chunk, which would change the
+   * flag-off main CSS.
+   */
+  Heatmap: ComponentType<WatchlistHeatmapProps>
 }
 
 const SAMPLE: StripeInfo = {
@@ -21,7 +28,7 @@ const SAMPLE: StripeInfo = {
  * right-edge stripe per box for today's volume vs normal (half full = 1.0x). Reads the App-level volume feed:
  * no subscription or request of its own.
  */
-export default function WatchlistHeatmapII({ volumeFeed, ...viz }: WatchlistHeatmapIIProps) {
+export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: WatchlistHeatmapIIProps) {
   const { nowMs } = viz
   const { version, state, watch, phase } = volumeFeed
 
@@ -53,7 +60,7 @@ export default function WatchlistHeatmapII({ volumeFeed, ...viz }: WatchlistHeat
     </div>
   )
 
-  return <WatchlistHeatmap {...viz} stripe={stripe} windowKey="watchlistHeatmap2Window" subtitle={subtitle} />
+  return <Heatmap {...viz} stripe={stripe} windowKey="watchlistHeatmap2Window" subtitle={subtitle} />
 }
 
 export function StripeSide({ info, state, ticker }: { info: StripeInfo; state: FeedState; ticker: string }) {

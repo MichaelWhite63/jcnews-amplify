@@ -852,6 +852,7 @@ function App() {
                 displayTicker={displayTicker}
                 renderStory={renderInterestStory}
                 volumeFeed={volumeFeed}
+                Heatmap={WatchlistHeatmap}
               />
             </Suspense>
           ) : activeView === 'watchlist_timeline' ? (

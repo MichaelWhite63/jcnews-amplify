@@ -45,7 +45,7 @@ test('Heatmap II: same boxes as the heatmap, a stripe per box, extended labels, 
   const viz = { feed: FEED, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null }
   seedSize({ w: 900, h: 520 })
   const plain = renderToStaticMarkup(createElement(WatchlistHeatmap, viz))
-  const html = renderToStaticMarkup(createElement(WatchlistHeatmapII, { ...viz, volumeFeed }))
+  const html = renderToStaticMarkup(createElement(WatchlistHeatmapII, { ...viz, volumeFeed, Heatmap: WatchlistHeatmap }))
   seedSize(null)
 
   const a = boxes(plain), b = boxes(html)
@@ -75,12 +75,12 @@ test('Heatmap II: same boxes as the heatmap, a stripe per box, extended labels, 
 })
 
 test('Heatmap II: stripe fill heights follow the log2 scale', async () => {
-  const { WatchlistHeatmapII, renderToStaticMarkup, createElement } = await loadHeatmapII()
+  const { WatchlistHeatmap, WatchlistHeatmapII, renderToStaticMarkup, createElement } = await loadHeatmapII()
   const volumeFeed = simulatedFeed(640)
   const set = (t: string, r: number) => { volumeFeed.state.latest.set(t, { ...volumeFeed.state.latest.get(t)!, cumRatio: r }) }
   set('NVDA US', 1); set('AAPL US', 2); set('TSLA US', 0.5); set('MEI US', 12)
   seedSize({ w: 900, h: 520 })
-  const html = renderToStaticMarkup(createElement(WatchlistHeatmapII, { feed: FEED, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null, volumeFeed }))
+  const html = renderToStaticMarkup(createElement(WatchlistHeatmapII, { feed: FEED, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null, volumeFeed, Heatmap: WatchlistHeatmap }))
   seedSize(null)
   const fills = [...html.matchAll(/title="Volume ([\d.]+)x normal[^"]*" aria-hidden="true"><span class="vstripe-fill" style="height:([\d.]+)%"/g)]
     .map(m => [m[1], m[2]] as const)
@@ -110,6 +110,10 @@ test('Flag off: Heatmap II is lazy-loaded and its nav button exists only behind 
   assert.match(app, /activeView === 'watchlist_heatmap2' && WatchlistHeatmapII \?/)
   assert.ok(!/import .*WatchlistHeatmapII/.test(app.replace(/lazy\(\(\) => import\('\.\/volume\/WatchlistHeatmapII'\)\)/, '')), 'no static import')
   assert.ok(!/useVolumeFeed\([^)]*\)[\s\S]*useVolumeFeed\(/.test(app), 'no second volume subscription')
+  assert.match(app, /Heatmap=\{WatchlistHeatmap\}/)
+  // A static import of the heatmap from the lazy chunk moves watchlistViz.css out of the main CSS (flag-off change).
+  const ii = readFileSync(new URL('../WatchlistHeatmapII.tsx', import.meta.url), 'utf8')
+  assert.ok(!/^import (?!type )[^\n]*from '\.\.\/(WatchlistHeatmap|WatchlistTimeline|watchlistViz)'/m.test(ii), 'type-only imports of the shared watchlist modules')
   const css = readFileSync(new URL('../../watchlistViz.css', import.meta.url), 'utf8')
   assert.ok(!css.includes('stripe'), 'main CSS untouched')
 })
