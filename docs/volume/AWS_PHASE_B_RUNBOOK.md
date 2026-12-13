@@ -183,7 +183,9 @@ Sample LaunchAgent (`~/Library/LaunchAgents/ai.jcnews.volume-publisher.plist`; n
   <key>ProgramArguments</key>
   <array>
     <string>/opt/homebrew/bin/npx</string><string>tsx</string><string>scripts/volume/publish-detector.ts</string>
-    <string>--target</string><string>appsync</string>
+    <!-- dev,appsync once AppSync is deployed (the local bypass UI then gets volume from the dev server on 8790,
+         which must be running); dev alone before that, or appsync alone if no dev server runs on this Mac -->
+    <string>--target</string><string>dev,appsync</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
@@ -215,6 +217,14 @@ launchctl bootout gui/$(id -u)/ai.jcnews.volume-publisher                       
 
 The publisher keeps running until stopped (it sends heartbeats only Mon-Fri 09:00-16:30 ET, so it is quiet the rest
 of the time). Exit code 2 = bad configuration (launchd does not restart it then; check the log).
+
+**Targets.** Before AppSync is deployed, the LaunchAgent runs `--target dev` (no `VOLUME_APPSYNC_URL` needed). From
+B4 on it runs `--target dev,appsync`: one read of the detector files, two independent targets, each with its own
+queue, retries, timeout, cursor (`<date>.dev.json`, `<date>.appsync.json` in `local-dev/volume/publisher-state/`)
+and log line. The dev server being down (no local UI running) never delays or drops AppSync sends; it only adds
+`[volume-pub] dev: ... last error: network ...` lines with a growing backoff (at most one try per 2 minutes) and a
+bounded queue. A Phase A cursor `<date>.json` is used once by a target without its own. The local bypass UI
+(cjordan setup) is in [LOCAL_RUN.md](LOCAL_RUN.md), "Local bypass UI with live volume".
 
 ## B5. Production (after 6 PM ET, Michael's explicit go, a quiet evening)
 

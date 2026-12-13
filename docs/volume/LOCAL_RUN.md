@@ -184,8 +184,11 @@ Phase A (2026-12-13) built and tested everything that can be built without AWS. 
   and `src/volume/volumeClientContract.ts` checks at compile time that the generated client has both operations with
   the argument names it sends. With today's production `amplify_outputs.json` the client has no volume operations, so
   it reports "not available" and makes no call.
-- **Source switch.** Under `vite dev`, `VITE_VOLUME_DEV_API` selects the dev server; `VITE_VOLUME_SOURCE=appsync`
-  forces AppSync even when it is set (rule: `src/volume/volumeSource.ts`). Production builds always use AppSync.
+- **Source switch.** Under `vite dev`, `VITE_VOLUME_DEV_API` selects the dev server (`VITE_VOLUME_SOURCE` unset or
+  `dev`); `VITE_VOLUME_SOURCE=appsync` forces AppSync even when it is set (rule: `src/volume/volumeSource.ts`).
+  Production builds always use AppSync. Under the access bypass (`VITE_ACCESS_DEV_BYPASS=1`) an AppSync source shows
+  a warning in the volume status area and the console: the bypass calls AppSync as a guest, and the volume operations
+  refuse guests by design. Use the dev source there (next section).
 
 ### Detector publisher against the dev server (real detector files, no AWS)
 
@@ -199,8 +202,41 @@ npx tsx scripts/volume/publish-detector.ts --target dev --dir ~/Documents/newsTr
 ```
 
 One batch per 15 s, a status-only heartbeat Mon-Fri 09:00-16:30 ET (`--always-heartbeat` for tests at other times),
-one log line per batch with counts only. The cursor lives in `local-dev/volume/publisher-state/` (gitignored); delete
-it or use `--from start` to resend a day.
+one log line per target and batch with counts only. Cursors live in `local-dev/volume/publisher-state/` (gitignored),
+one per target and day (`<date>.dev.json`, `<date>.appsync.json`); delete them or use `--from start` to resend a
+day. A Phase A cursor `<date>.json` is used once by a target that has no cursor of its own yet (it is not deleted).
+
+**Both targets at once** (`--target dev,appsync`, once AppSync is deployed, Phase B): the files are read once and
+each batch goes to the dev server and AppSync independently. Each target has its own queue, retries, timeout, cursor
+and log line (`[volume-pub] dev: ...`, `[volume-pub] appsync: ...`); a dev server that is down or slow never delays
+AppSync, and the reverse. A target that was down catches up from its own queue (or its own cursor after a restart)
+without resending what it already delivered; missed heartbeats are not replayed.
+
+### Local bypass UI with live volume (the cjordan setup)
+
+The bypass UI has no session, so it would call AppSync as a guest, and AppSync refuses guests on volume (intended).
+It gets live volume from the local dev server instead; the publisher feeds both.
+
+```bash
+# terminal 1: dev server (http://127.0.0.1:8790)
+cd ~/Documents/jcnews/Amplify/amplify && npx tsx scripts/volume/dev-server.ts
+
+# terminal 2: the publisher. Before AppSync is deployed (or for local-only work):
+cd ~/Documents/jcnews/Amplify/amplify && npx tsx scripts/volume/publish-detector.ts --target dev
+#   once AppSync is deployed (Phase B; URL and key as in AWS_PHASE_B_RUNBOOK.md B2, never in the repo):
+#   VOLUME_APPSYNC_URL=<appsync graphql url> AWS_REGION=us-east-2 npx tsx scripts/volume/publish-detector.ts --target dev,appsync
+#   (or let the LaunchAgent of the runbook run it)
+
+# terminal 3: the UI as the bypass user
+cd ~/Documents/jcnews/Amplify
+VITE_VOLUME_PAGE=true VITE_VOLUME_DEV_API=http://localhost:8790 VITE_VOLUME_SOURCE=dev \
+VITE_ACCESS_DEV_BYPASS=1 VITE_ACCESS_DEV_BYPASS_EMAIL='<user email>' npm run dev
+```
+
+Open **http://localhost:5173**. As today, run `localStorage.removeItem('interestTickers')` in the DevTools console
+on localhost:5173 first (then reload), so old test tickers do not mix with the user's watchlist. If the page shows
+"Local access bypass: volume uses AppSync ...", the dev source is not active: check the three `VITE_VOLUME_*`
+variables.
 
 ### Watchlist consumer on message files (no AWS)
 

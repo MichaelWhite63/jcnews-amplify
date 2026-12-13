@@ -78,7 +78,8 @@ instead of the derived numbers (the `asOf` then shows when the detector last pol
 
 - **Publisher restart:** it resumes from its saved cursor (`--from saved`, the default), so nothing is resent. Alerts
   that were read but not yet sent when it stopped are re-read from the file. With no cursor it starts at the end of
-  the file and counts what is already there as sent.
+  the file and counts what is already there as sent. With several targets (`--target dev,appsync`) each target has
+  its own cursor (`<date>.<target>.json`) and resumes from it; the files are still read once.
 - **Detector restart:** no effect on the publisher: it keeps tailing the same files. If the detector rewrites a
   file shorter than before, the publisher starts that file over and its `alertId` dedupe drops the repeats.
 - **Consumer restart:** it rebuilds the day's set from its own day file; messages not yet deleted come back from
