@@ -102,7 +102,7 @@ test('parseDetectorLine: bad lines are dropped one by one with a reason, never t
 
 test('tail: missing file, partial last line, new bytes only, shrink restarts', () => {
   const fs = new MemFs()
-  assert.deepEqual(readNewLines(fs, '/d/f', 0), { lines: [], offset: 0, reset: false })
+  assert.deepEqual(readNewLines(fs, '/d/f', 0), { lines: [], ends: [], offset: 0, reset: false })
   fs.append('/d/f', 'a\nb\nc')
   let r = readNewLines(fs, '/d/f', 0)
   assert.deepEqual(r.lines, ['a', 'b'])
@@ -112,9 +112,10 @@ test('tail: missing file, partial last line, new bytes only, shrink restarts', (
   fs.append('/d/f', 'c\r\n\nd\n')
   r = readNewLines(fs, '/d/f', 4)
   assert.deepEqual(r.lines, ['cc', 'd'])
+  assert.deepEqual(r.ends, [8, 11], 'byte offset after each returned line (blank lines skipped)')
   fs.files.set('/d/f', Buffer.from('x\n'))
   r = readNewLines(fs, '/d/f', 12)
-  assert.deepEqual(r, { lines: ['x'], offset: 2, reset: true })
+  assert.deepEqual(r, { lines: ['x'], ends: [2], offset: 2, reset: true })
 })
 
 // ── Status, queue ────────────────────────────────────────────────────────────
@@ -221,7 +222,7 @@ test('publisher: cursor resumes after a restart without resending; --from end sk
   fs.append(`${DIR}/${DATE}.jsonl`, detLine('AAA', '15:00:00') + detLine('BBB', '15:00:00'))
   await pub({ from: 'start' }).cycle()
   assert.equal(target.alerts.length, 2)
-  const cursor = JSON.parse(fs.readText(`${STATE}/${DATE}.json`)!)
+  const cursor = JSON.parse(fs.readText(`${STATE}/${DATE}.dev.json`)!)
   assert.equal(cursor.offsets.cum, fs.size(`${DIR}/${DATE}.jsonl`))
   fs.append(`${DIR}/${DATE}.jsonl`, detLine('CCC', '15:01:00'))
   const r = await pub({ from: 'saved' }).cycle()   // a restart
@@ -266,11 +267,11 @@ test('publisher: retries transient errors, requeues after retries run out, drops
   r = await p.cycle()
   assert.equal(r.sentAlerts, 0)
   assert.equal(r.queued, 1)
-  const cursorBefore = JSON.parse(fs.readText(`${STATE}/${DATE}.json`)!).offsets.cum
+  const cursorBefore = JSON.parse(fs.readText(`${STATE}/${DATE}.dev.json`)!).offsets.cum
   assert.ok(cursorBefore < fs.size(`${DIR}/${DATE}.jsonl`)!, 'cursor not moved past unsent lines')
   r = await p.cycle()
   assert.equal(r.sentAlerts, 1, 'sent on the next cycle')
-  assert.equal(JSON.parse(fs.readText(`${STATE}/${DATE}.json`)!).offsets.cum, fs.size(`${DIR}/${DATE}.jsonl`))
+  assert.equal(JSON.parse(fs.readText(`${STATE}/${DATE}.dev.json`)!).offsets.cum, fs.size(`${DIR}/${DATE}.jsonl`))
   fs.append(`${DIR}/${DATE}.jsonl`, detLine('CCC', '15:00:20'))
   target.script = [{ kind: 'reject', reason: 'HTTP 400: alerts[0]...' }]
   r = await p.cycle()

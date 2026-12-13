@@ -14,7 +14,7 @@ export class MemFs implements PublisherFs {
 }
 
 export class FakeTarget implements Target {
-  kind = 'dev' as const
+  constructor(public kind: Target['kind'] = 'dev') {}
   sent: VolumeBatch[] = []
   script: SendResult[] = []
   calls = 0
