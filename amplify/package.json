@@ -7,7 +7,8 @@
     "test:access": "node --import tsx --test functions/access-shared/__tests__/*.test.ts",
     "test:access:db": "ACCESS_TEST_DB=1 node --import tsx --test functions/access-shared/__tests__/*.test.ts",
     "test:volume": "node --import tsx --test functions/volume-ingest/__tests__/*.test.ts scripts/volume/__tests__/*.test.ts volume/__tests__/*.test.ts",
-    "volume:publish": "tsx scripts/volume/publish-detector.ts"
+    "volume:publish": "tsx scripts/volume/publish-detector.ts",
+    "volume:watchlist": "tsx scripts/volume/watchlist-consumer.ts"
   },
   "dependencies": {
     "@aws-amplify/backend": "^1.6.0",
