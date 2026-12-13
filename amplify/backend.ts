@@ -7,6 +7,8 @@ import { accessExchange } from './functions/access-exchange/resource';
 import { accessAuthorizer } from './functions/access-authorizer/resource';
 import { volumeIngest } from './functions/volume-ingest/resource';
 import { addVolumeResources } from './volume/volumeResources';
+import { articlePublisherArns } from './functions/news-query/articlePublishers';
+import { Stack } from 'aws-cdk-lib';
 import { CfnWebACL, CfnWebACLAssociation } from 'aws-cdk-lib/aws-wafv2';
 import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import { CfnFunction } from 'aws-cdk-lib/aws-lambda';
@@ -161,3 +163,10 @@ addVolumeResources({
   lambda: backend.volumeIngest.resources.lambda,
   setEnv: (key, value) => backend.volumeIngest.addEnvironment(key, value),
 });
+
+// publishNewArticle lock: the newsQuery handler accepts a publish only from these IAM ARNs (fail closed when unset).
+// Must ship in the same deploy as the handler check, or live Dow Jones news stops. Additive only.
+backend.newsQuery.addEnvironment(
+  'ARTICLE_PUBLISHER_ARNS',
+  articlePublisherArns(Stack.of(backend.newsQuery.resources.lambda).account),
+);

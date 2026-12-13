@@ -242,6 +242,51 @@ of the time). Exit code 2 = bad configuration (launchd does not restart it then;
   `MichaelWhite63/jcnews-amplify` private.
 - Confirm `amplify_outputs.json` matches the backup hash, then delete `~/amplify_outputs.prod.backup.json`.
 
+## B7. Lock `publishNewArticle` to the Dow Jones publisher
+
+The `newsQuery` handler now accepts `publishNewArticle` only from the IAM ARNs in `ARTICLE_PUBLISHER_ARNS` (exact
+match; identity-pool guests and browser sessions refused; **unset or empty refuses every publish**). `backend.ts`
+sets it to `arn:aws:iam::<stack account>:user/programmatic-access-account` (list in
+`amplify/functions/news-query/articlePublishers.ts`). `onNewArticle`, the response shape and every other field are
+unchanged. The generated schema keeps `publishNewArticle` as `@aws_iam` only (no browser session can call it);
+"guest vs IAM user" is not expressible in the schema, so the handler check is what separates them.
+
+Callers found in the code audit: the Dow Jones publisher (`~/dowjones-runtime/parseDowJonesThenPublishToAmplify/lambda_function.py`,
+launchd `com.dowjones.parsetoamplify`, boto3 **default** profile) and `tests/publish-article.mjs` (manual). Before
+deploying, confirm in AWS:
+
+- the default profile of the Dow Jones publisher is `programmatic-access-account`
+  (`aws sts get-caller-identity` as `michaelwhite`, no `AWS_PROFILE`): the `Arn` must equal the allow-list entry;
+- no other publisher exists outside the repo, e.g. a Lambda built from `docs/sns-to-appsync-lambda.md`
+  (`snsToAppSync`): CloudWatch / AppSync logs of the last days, Lambda console. A role ARN would be refused; add it
+  to `articlePublishers.ts` first if it is real.
+
+1. **Deploy order.** The handler check and `ARTICLE_PUBLISHER_ARNS` are in the same commit range and the same
+   deploy. Never deploy a build that has the check without the env var (it would refuse every article).
+2. **Sandbox first** (B1 deploy includes it). Check the `newsQuery` Lambda env shows `ARTICLE_PUBLISHER_ARNS` with
+   the resolved account. Publish one test article to the **sandbox** with `tests/publish-article.mjs`: it defaults
+   to the **production** URL, so always set `APPSYNC_URL` to the sandbox URL (from
+   `~/jcnews-sandbox-outputs/amplify_outputs.json`) in the same command. As `programmatic-access-account`: accepted.
+   As any other identity (e.g. the volume publisher profile): `Unauthorized`; CloudWatch shows
+   `publishNewArticle rejected: <reason>`, no ARN.
+3. **Production** only after 6 PM ET with Michael's explicit go, and preferably **after 19:00 Mon-Fri or at the
+   weekend**, when the Dow Jones publisher is stopped (`com.dowjones.parsetoamplify` runs 06:00-19:00 Mon-Fri,
+   started/stopped by its `.starter` / `.stopper` daemons), so a failed check cannot lose live articles. Michael
+   restarts daemons himself.
+4. **Verify** during the next publishing window (from 06:00 the next weekday): a live Dow Jones article appears in
+   the UI; `~/Library/Logs/DowJonesParseToAmplify/main.log` / `main.error.log` show no AppSync errors
+   (`Unauthorized` would mean the ARN does not match); `newsQuery` CloudWatch shows no `publishNewArticle rejected`.
+5. **Rollback.**
+   - Fastest fix for a missing or wrong ARN: Lambda console -> `newsQuery` -> Configuration -> Environment variables
+     -> add the ARN to `ARTICLE_PUBLISHER_ARNS` (comma separated) -> Save. Takes effect on the next invocation. The
+     next deploy resets it, so add the ARN to `articlePublishers.ts` too.
+   - Full rollback: revert the lock commit on `main` (or redeploy the previous build in Amplify Hosting) and let the
+     pipeline redeploy. The env var alone is harmless without the check.
+6. **Later (not built):** `programmatic-access-account` is a broad user. Create a dedicated article-publisher IAM
+   user limited to `appsync:GraphQL` on `.../types/Mutation/fields/publishNewArticle` (like the volume publisher
+   user), give the Dow Jones publisher its own profile (`AWS_PROFILE` in its plist), swap the ARN in
+   `articlePublishers.ts`, deploy, then remove the old ARN.
+
 ## Rollback
 
 - **Stop the publisher** (`launchctl bootout gui/$(id -u)/ai.jcnews.volume-publisher`, or Ctrl-C). The UI shows
@@ -260,4 +305,4 @@ of the time). Exit code 2 = bad configuration (launchd does not restart it then;
 | 3 | Status counts | Derived and partial, until the detector writes `<date>_status.jsonl` |
 | 4 | Table partition | One partition per session date (one Query ranks the day). If B4 shows throttling: write-shard the partition (`VOL#<date>#<n>`, n = hash(ticker) % 4) and Query the shards in parallel |
 | 5 | Long-lived IAM user keys on the Mac | Two IAM users (publisher, reader), 90-day rotation. Better later: one role assumed from a short-lived identity (phase 2 item 2 in ARCHITECTURE.md) |
-| 6 | `publishNewArticle` has the same guest exposure | Out of scope here; the `authorizePublisher` pattern (exact ARN allow-list in the handler) can be copied to `newsQuery` for that mutation |
+| 6 | `publishNewArticle` has the same guest exposure | Built: B7 (shared `authorizePublisher`, `ARTICLE_PUBLISHER_ARNS`). Open: the dedicated article-publisher user (B7.6) |

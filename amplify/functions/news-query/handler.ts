@@ -3,6 +3,7 @@ import mysql from 'mysql2/promise';
 import type { RowDataPacket } from 'mysql2';
 import { SecretsManagerClient, GetSecretValueCommand } from '@aws-sdk/client-secrets-manager';
 import { sessionIdentity } from '../access-shared/identity';
+import { authorizePublisher, parseAllowedArns } from '../access-shared/publisherAuth';
 
 type TickerNewsHandler = Schema['getTickerNews']['functionHandler'];
 type IndustryHandler = Schema['getCompaniesByIndustry']['functionHandler'];
@@ -71,12 +72,28 @@ async function resolveDBCredentials(): Promise<void> {
   secretsResolved = true;
 }
 
+/**
+ * publishNewArticle lock: only the IAM ARNs in ARTICLE_PUBLISHER_ARNS (set in backend.ts) may publish. Fail closed
+ * (unset or empty refuses every publish); identity-pool guests and browser sessions are refused. Logs the reason
+ * only, never the ARN or identity. Throws 'Unauthorized'.
+ */
+export function checkArticlePublisher(event: any): void {
+  const r = authorizePublisher(event?.identity, parseAllowedArns(process.env.ARTICLE_PUBLISHER_ARNS));
+  if (!r.ok) {
+    console.warn(`[news] publishNewArticle rejected: ${r.reason}`);
+    throw new Error('Unauthorized');
+  }
+}
+
 export const handler = async (event: any) => {
   if (event.typeName === 'Subscription' ||
       event.fieldName === 'onNewArticle' ||
       event.fieldName === 'onTickerOfInterest') {
     return null;
   }
+
+  // Before anything else (no secret or DB access for a refused caller).
+  if (event.fieldName === 'publishNewArticle') checkArticlePublisher(event);
 
   await resolveDBCredentials();
 
@@ -125,7 +142,7 @@ export const handler = async (event: any) => {
   }
 };
 
-const handlePublishNewArticle = (event: any) => {
+export const handlePublishNewArticle = (event: any) => {
   const a = event.arguments;
   return {
     id:            a.id            ?? 0,
