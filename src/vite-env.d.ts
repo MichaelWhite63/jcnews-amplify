@@ -14,5 +14,7 @@ interface ImportMetaEnv {
   readonly VITE_VOLUME_PAGE?: string
   /** LOCAL TESTING ONLY: base URL of amplify/scripts/volume/dev-server.ts (ignored in production builds). */
   readonly VITE_VOLUME_DEV_API?: string
+  /** LOCAL TESTING ONLY (vite dev): 'appsync' = use AppSync even when VITE_VOLUME_DEV_API is set. Ignored in production builds. */
+  readonly VITE_VOLUME_SOURCE?: string
 }
 interface ImportMeta { readonly env: ImportMetaEnv }
