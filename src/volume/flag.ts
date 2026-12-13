@@ -1,4 +1,4 @@
-import { chooseVolumeSource } from './volumeSource'
+import { chooseVolumeSource, devSourceWarning } from './volumeSource'
 
 /**
  * Build-time switches for the Volume page. Written as plain comparisons on import.meta.env so a build with the
@@ -18,4 +18,11 @@ export const VOLUME_DEV_API: string | undefined = import.meta.env.DEV
 function devUrl(devApi: string | undefined, sourceFlag: string | undefined): string | undefined {
   const s = chooseVolumeSource({ enabled: true, dev: true, devApi, sourceFlag })
   return s.kind === 'dev' ? s.url : undefined
+}
+
+// LOCAL TESTING ONLY: under the access bypass with an AppSync volume source, say why volume stays empty (the page
+// and Heatmap II show the same text). Production builds drop this block.
+if (import.meta.env.DEV) {
+  const w = devSourceWarning(import.meta.env)
+  if (w) console.warn(`[volume] ${w}`)
 }

@@ -14,7 +14,11 @@ interface ImportMetaEnv {
   readonly VITE_VOLUME_PAGE?: string
   /** LOCAL TESTING ONLY: base URL of amplify/scripts/volume/dev-server.ts (ignored in production builds). */
   readonly VITE_VOLUME_DEV_API?: string
-  /** LOCAL TESTING ONLY (vite dev): 'appsync' = use AppSync even when VITE_VOLUME_DEV_API is set. Ignored in production builds. */
+  /**
+   * LOCAL TESTING ONLY (vite dev): 'appsync' = use AppSync even when VITE_VOLUME_DEV_API is set; 'dev' or unset = the
+   * dev server when VITE_VOLUME_DEV_API is set. Under VITE_ACCESS_DEV_BYPASS=1 an AppSync result shows a warning
+   * (the bypass is a guest, which AppSync refuses on volume). Ignored in production builds.
+   */
   readonly VITE_VOLUME_SOURCE?: string
 }
 interface ImportMeta { readonly env: ImportMetaEnv }

@@ -11,6 +11,7 @@ import {
   type NewsFilter, type Phase, type RowQuery, type Scope, type ShowFilter, type SortKey, type SpikeFilter, type VolRow,
 } from './volumeModel'
 import { SpikeFeed, VolumeHeatmap, VolumeSparkline } from './volumeParts'
+import { devSourceWarning } from './volumeSource'
 import '../watchlistViz.css'
 import './volume.css'
 
@@ -41,6 +42,10 @@ const fmtAge = (ms: number) => (ms < 60000 ? `${Math.round(ms / 1000)}s ago` : `
 const fmtVol = (n: number | null) => (n === null ? '–' : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)}k` : String(Math.round(n)))
 
 function Banner({ phase, feed }: { phase: Phase; feed: VolumeFeed }) {
+  if (import.meta.env.DEV) {
+    const warned = sourceWarnedBanner(phase, feed)
+    if (warned) return warned
+  }
   const st = feed.state.status
   const asOf = st ? fmtClockEt(st.asOf) : ''
   switch (phase) {
@@ -51,6 +56,21 @@ function Banner({ phase, feed }: { phase: Phase; feed: VolumeFeed }) {
     case 'stale': return <p className="vol-banner vol-banner--stale" role="status">Volume feed delayed, last update {asOf} ET.</p>
     case 'closed': return <p className="vol-banner">Closed. Final ratios as of {asOf} ET, {st?.sessionDate}.</p>
     default: return null
+  }
+}
+
+// LOCAL TESTING ONLY (vite dev): with the access bypass and an AppSync source the banner area first says why volume
+// stays empty (volumeSource.ts). Production builds drop this (the check in Banner folds away, so these are unused).
+let inSourceWarned = false
+function sourceWarnedBanner(phase: Phase, feed: VolumeFeed): ReactNode {
+  const w = devSourceWarning(import.meta.env)
+  if (!w || inSourceWarned) return null
+  inSourceWarned = true
+  try {
+    // Banner uses no hooks, so calling it directly is safe; the guard stops it from adding the warning twice.
+    return <><p className="vol-banner vol-banner--stale" role="status">{w}</p>{Banner({ phase, feed })}</>
+  } finally {
+    inSourceWarned = false
   }
 }
 

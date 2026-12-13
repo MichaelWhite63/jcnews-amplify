@@ -10,6 +10,7 @@ import { feedStatusLine, gaugeGeom, stripeFill, stripeInfo, stripeTicks, type Ga
 import { badgePct } from '../heatmapBadge'
 import { selectVolumeOnly } from './volumeOnlyModel'
 import { VolumeOnlyTiles } from './VolumeOnlyRow'
+import { devSourceWarning } from './volumeSource'
 
 export interface WatchlistHeatmapIIProps extends WatchlistVizProps {
   volumeFeed: VolumeFeed
@@ -27,6 +28,14 @@ const SAMPLE: StripeInfo = {
 }
 /** The legend sample: a 10 px gauge in an 18 x 26 px slot (room for the 1x line on both sides). */
 const SAMPLE_GEOM: GaugeGeom = { width: 10, right: 4, top: 1, bottom: 1, trackH: 24, labels: [], reserve: 0 }
+
+// LOCAL TESTING ONLY (vite dev): with the access bypass and an AppSync source the status line also says why volume
+// stays empty (volumeSource.ts). Used as `(import.meta.env.DEV ? withSourceWarning(f) : f)(...)`, which production
+// builds fold to the plain call.
+function withSourceWarning(line: typeof feedStatusLine): typeof feedStatusLine {
+  const w = devSourceWarning(import.meta.env)
+  return w ? (feed, nowMs) => `${line(feed, nowMs)} · ${w}` : line
+}
 
 /**
  * Watchlist Heatmap II (docs/volume/HEATMAP_II_DESIGN.md): the Watchlist Heatmap, unchanged for news, with a
@@ -80,7 +89,7 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
     },
   }), [version, state, watch, phase, nowMs, displayTicker, watching])
 
-  const status = feedStatusLine(volumeFeed, nowMs)
+  const status = (import.meta.env.DEV ? withSourceWarning(feedStatusLine) : feedStatusLine)(volumeFeed, nowMs)
   const legend = (
     <div className="vstripe-legend vstripe-legend-below">
       <span>

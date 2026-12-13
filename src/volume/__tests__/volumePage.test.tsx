@@ -50,6 +50,7 @@ test('Volume page renders a simulated morning: rows, quiet group, spike feed, he
   assert.match(html, /Spike feed \(\d+ today\)/)
   assert.match(html, /Ratio by time of day/)
   assert.ok(!/#f87171|#fbbf24|importance-high/.test(html), 'no news-importance colors')
+  assert.ok(!/Local access bypass/.test(html), 'no source warning outside vite dev')
 })
 
 test('Market scope renders the top 100 and the 2.0x count', () => {
