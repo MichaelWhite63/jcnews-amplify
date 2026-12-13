@@ -136,6 +136,7 @@ test('SigV4 signer matches aws4fetch', async () => {
 test('handler: publish validates, stores and returns the batch; subscription returns null; snapshot reads', async () => {
   const s = new MemoryVolumeStore()
   _setStoreForTests(s)
+  process.env.VOLUME_ALLOW_ANY_PUBLISHER = 'true' // local/test switch: this test is about storage, not the caller check
   try {
     const b = batch(T('15:42:15'), [cum('NVDA US', T('15:42:03'), { cumRatio: 3.4 })])
     const out: any = await handler({ fieldName: 'publishVolumeBatch', arguments: b })
@@ -149,6 +150,7 @@ test('handler: publish validates, stores and returns the batch; subscription ret
     const empty: any = await handler({ fieldName: 'getVolumeSnapshot', arguments: {} })
     assert.deepEqual(empty.latest, [])
   } finally {
+    delete process.env.VOLUME_ALLOW_ANY_PUBLISHER
     _setStoreForTests(undefined)
   }
 })

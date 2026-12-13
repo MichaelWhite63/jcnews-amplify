@@ -2,6 +2,7 @@
  * Ingest and snapshot against a VolumeStore. Shared by the AppSync handler (handler.ts) and the local dev
  * server (amplify/scripts/volume/dev-server.ts), so both apply batches the same way.
  */
+import { fitSnapshot } from './payloadLimits'
 import type { VolumeStore } from './store'
 import type { VolumeBatch, VolumeSnapshot } from './types'
 import {
@@ -39,7 +40,10 @@ export async function ingestBatch(store: VolumeStore, batch: VolumeBatch): Promi
   return { sessionDate: date, states: r.latest.length, curves: r.curves.length, spikes: r.spikes.length }
 }
 
-/** Snapshot for page load: the requested session date, else the newest one in the store. */
+/**
+ * Snapshot for page load: the requested session date, else the newest one in the store. Trimmed by fitSnapshot to
+ * stay under AppSync's response limit (curves and spikes; states are never dropped).
+ */
 export async function readSnapshot(store: VolumeStore, args: SnapshotArgs): Promise<VolumeSnapshot> {
   const date = args.sessionDate || (await store.latestSessionDate())
   if (!date) return EMPTY_SNAPSHOT
@@ -54,5 +58,5 @@ export async function readSnapshot(store: VolumeStore, args: SnapshotArgs): Prom
     store.getSpikes(date),
   ])
   const snap = assembleSnapshot({ status, latest, curves, spikes })
-  return { ...snap, sessionDate: date }
+  return fitSnapshot({ ...snap, sessionDate: date }, requestedTickers(args))
 }

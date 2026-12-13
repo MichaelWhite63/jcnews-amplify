@@ -12,7 +12,7 @@ import { parseDuration } from '../functions/access-shared/config';
  * Phase 2 removes allow.guest() from reader ops (see docs/access/ARCHITECTURE.md).
  */
 
-const schema = a.schema({
+export const schema = a.schema({
   // ── Browser access (phase 1) ───────────────────────────────────────────────
   AccessSession: a.customType({
     status:             a.string().required(),   // 'ok' | 'invalid'
