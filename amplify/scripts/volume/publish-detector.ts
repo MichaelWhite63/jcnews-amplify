@@ -105,7 +105,7 @@ try {
     if (stopping) break
     await new Promise<void>(r => { wake = r; setTimeout(r, Math.max(0, intervalMs - (Date.now() - started))) })
     wake = null
-    if (stopping) { await pub.settle(SETTLE_MS); await pub.tick(); break }
+    if (stopping) { await pub.tick(); break }   // lanes still sending are skipped; the settle below waits once
   }
   await pub.settle(SETTLE_MS)
   const t = pub.totals

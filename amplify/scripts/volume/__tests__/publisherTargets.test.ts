@@ -147,7 +147,7 @@ test('isolation: a hanging dev server never delays appsync; dev catches up once 
   assert.equal(dev.calls, 1, 'one hung attempt, no pile-up of sends')
   assert.equal(p.queuedFor('dev'), 3, 'dev queues its own copy')
   assert.equal(cursorOf(fs, 'appsync').offsets.cum, fs.size(CUM))
-  assert.equal(fs.readText(`${STATE}/${DATE}.dev.json`), null, 'dev cursor not moved past undelivered lines')
+  assert.equal(cursorOf(fs, 'dev').offsets.cum, 0, 'dev cursor stays at its start (before the undelivered lines)')
   // dev comes back: the per-send timeout ends the hung attempt, the retry delivers AAA
   dev.hang = false
   fireTimers()
@@ -222,4 +222,20 @@ test('isolation: appsync failing never holds up dev (the reverse direction)', as
   }
   assert.equal(dev.alerts.length, 3)
   assert.equal(aws.calls, 1)
+})
+
+test('a target that is down from the start keeps its start cursor and catches up the whole backlog after a restart', async () => {
+  const { fs, pub } = setup()
+  const dev = new FakeTarget('dev'), aws = new FakeTarget('appsync')
+  fs.append(CUM, detLine('AAA', '15:00:00') + detLine('BBB', '15:00:10'))
+  aws.script = Array(4).fill({ kind: 'retry', reason: 'network: TypeError' })  // one send: 1 + 3 retries
+  await pub([dev, aws], { from: 'start' }).cycle()
+  assert.equal(cursorOf(fs, 'appsync').offsets.cum, 0, 'start position recorded although nothing was delivered')
+  // restart with --from saved (the LaunchAgent default): appsync resends from 0, dev from its own (end) cursor
+  fs.append(CUM, detLine('CCC', '15:00:20'))
+  const r = await pub([dev, aws], { from: 'saved' }).cycle()
+  assert.equal(r.targets.appsync.sentAlerts, 3)
+  assert.equal(r.targets.dev.sentAlerts, 1)
+  assert.deepEqual(tickers(aws), ['AAA', 'BBB', 'CCC'])
+  assert.deepEqual(tickers(dev), ['AAA', 'BBB', 'CCC'])
 })

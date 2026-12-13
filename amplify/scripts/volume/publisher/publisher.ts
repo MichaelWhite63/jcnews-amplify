@@ -13,8 +13,9 @@
  *
  * Cursors: <stateDir>/<date>.<target>.json per target. The Phase A single-target cursor <stateDir>/<date>.json is
  * read (never written or deleted) by a target that has no cursor of its own yet, so a restart after the upgrade does
- * not resend the day; the target's own file replaces it at the first save. On start the shared reader begins at the
- * earliest target cursor; a target skips lines that end at or before its own cursor.
+ * not resend the day. A target writes its own file as soon as it starts a day (its start position), so one that is
+ * down all day still resumes from there after a restart. On start the shared reader begins at the earliest target
+ * cursor; a target skips lines that end at or before its own cursor.
  */
 import { join, resolve, sep } from 'node:path'
 import { chunkBatch } from '../../../functions/volume-ingest/payloadLimits'
@@ -199,6 +200,12 @@ export class DetectorPublisher {
       start ??= { ...ZERO }
       lane.safe = { ...start, status: 0 }
       lane.skipUntil = { ...start, status: 0 }
+      // A target without its own cursor file records where it starts now, so a restart resumes from here even if
+      // it never delivers anything today (otherwise 'saved' would fall back to the end of the file and skip its backlog).
+      const own = this.cursorPath(date, lane)
+      if (own && this.o.fs.readText(own) === null) {
+        try { this.saveCursor(lane) } catch { /* reported at the next save */ }
+      }
     }
     const reader: Offsets = { ...ZERO }
     for (const kind of KINDS) {
