@@ -223,7 +223,7 @@ Details, alarms and WAF rules are in `SUBSCRIPTION_SERVER_CHANGES.md`. Vendor AP
 - **Clock skew**: refresh scheduling uses the browser clock. A badly skewed clock can let a session lapse before renewal, and the data call then fails. Visibility and online events re-check. *Open item:* catch `Unauthorized` on data calls → `refresh()` → retry once.
 - **Day granularity**: a link minted at 23:59 UTC has the same lifetime as one minted at 00:00 (expiry is counted from 00:00Z of the issue day). Short-duration testing uses `access-admin mint --issued <date>` instead of minute TTLs.
 - **Gen 2 generic IAM**: the generated resolvers allow IAM principals outside the identity pool, which is how the publisher's IAM user calls `publishNewArticle` today. Phase 1 does not change this.
-- **Sandbox `amplify_outputs.json`**: `npx ampx sandbox` overwrites the committed production file. Run `git checkout amplify_outputs.json` afterwards (see CLAUDE.md).
+- **Sandbox `amplify_outputs.json`**: `npx ampx sandbox` overwrites the production file. It is untracked and gitignored (since `f0229cf`), so back it up first and restore the backup afterwards (see CLAUDE.md); or start the sandbox with `--outputs-out-dir <other dir>`.
 - **DB types**: the seed uses guessed column types (production schema not readable). The migration only adds a nullable column, so no FK is involved.
 - **Sign out** is browser-only; the vendor's links keep working until it expires or is revoked. A "sign out everywhere" option could call revoke.
 

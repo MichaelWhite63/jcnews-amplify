@@ -157,19 +157,58 @@ removes the dead lazy imports. To see the page in a production-style build, rebu
 
 ## Notes for the sandbox phase
 
+Phase A (2026-12-13) built and tested everything that can be built without AWS. The steps that need AWS are in
+[AWS_PHASE_B_RUNBOOK.md](AWS_PHASE_B_RUNBOOK.md); the detector side is in
+[DETECTOR_PUBLISHER_INTERFACE.md](DETECTOR_PUBLISHER_INTERFACE.md).
+
 - **Table key.** One table, partition key `VOL#<sessionDate>`, sort key `STATE#<ticker>` / `CURVE#<ticker>` /
   `SPIKE#<ticker>#<time>#<alertId>` / `STATUS`, plus `VOL#META / LATEST`. The doc's "key `sessionDate#ticker`" is
   the partition and sort key together. The date is the partition so the snapshot can rank a whole day with one Query
   (the doc's alternative, `sessionDate#ticker` as the partition, would need a Scan or a GSI for the top 300). TTL
   attribute `ttl`, 3 days. All of a day's writes go to one partition. That is fine at ~1,300 small items per poll
-  (on-demand mode), but watch it in the sandbox.
+  (on-demand mode), but watch it in the sandbox. The table, its grant and `VOLUME_TABLE` are now in
+  `amplify/volume/volumeResources.ts` (CDK assertion tests in `amplify/volume/__tests__/`).
 - **DynamoDB client.** `amplify/functions/volume-ingest/dynamoHttp.ts` is a small fetch + SigV4 client (checked
-  against aws4fetch in the tests) so no new package was needed. It can be swapped for `@aws-sdk/client-dynamodb`
-  behind the same `DynamoApi` interface.
-- **AppSync transport.** `src/volume/volumeTransport.ts` (`appsyncTransport`) is written but untested. With today's
-  `amplify_outputs.json` the client has no volume operations, so it reports "not available" and makes no call.
-  Check in the sandbox that the generated selection set includes the nested `status` / `alerts` / `curves` fields
-  and that `countAtOrAbove` (AWSJSON) arrives as a string (the UI accepts both).
+  against aws4fetch in the tests) so no new package was needed. The publisher (`appsync`) and the watchlist consumer
+  (`sqs`) use the same signer.
+- **Who may publish.** The handler accepts `publishVolumeBatch` only from the IAM ARN in `VOLUME_PUBLISHER_ARNS`
+  (the publisher user, set by `backend.ts`), and rejects identity-pool callers on all three operations. The local dev
+  server does not go through the handler, so nothing changes locally. `VOLUME_ALLOW_ANY_PUBLISHER=true` is a
+  local/test switch only.
+- **Generated schema.** Rendered offline in the tests (`functions/volume-ingest/__tests__/generatedSchema.ts`): input
+  types `VolumeStatusInput!` and `[VolumeAlertInput]`, `countAtOrAbove: AWSJSON`, `tickers: [String]`. The reads
+  carry `@aws_iam @aws_lambda` (not only `@aws_lambda`): see the runbook.
+- **Payload limits.** Publisher chunks stay under 200 KB (subscription limit ~240 KB); the snapshot is trimmed to
+  700 KB (response limit ~1 MB). Numbers and the trade-off are in the runbook.
+- **AppSync transport.** `src/volume/volumeTransport.ts` (`appsyncTransport`) is now tested with a fake Gen 2 client,
+  and `src/volume/volumeClientContract.ts` checks at compile time that the generated client has both operations with
+  the argument names it sends. With today's production `amplify_outputs.json` the client has no volume operations, so
+  it reports "not available" and makes no call.
+- **Source switch.** Under `vite dev`, `VITE_VOLUME_DEV_API` selects the dev server; `VITE_VOLUME_SOURCE=appsync`
+  forces AppSync even when it is set (rule: `src/volume/volumeSource.ts`). Production builds always use AppSync.
+
+### Detector publisher against the dev server (real detector files, no AWS)
+
+```bash
+cd ~/Documents/jcnews/Amplify/amplify
+npx tsx scripts/volume/dev-server.ts                                       # terminal 1
+npx tsx scripts/volume/publish-detector.ts --target dev                    # terminal 2: today's alerts_cum files
+# a recorded day instead (read-only on the detector folder):
+npx tsx scripts/volume/publish-detector.ts --target dev --dir ~/Documents/newsTrades/live/alerts_cum_shadow \
+  --name-cum '{date}_prod_prod.jsonl' --date 2026-12-11 --from start --always-heartbeat
+```
+
+One batch per 15 s, a status-only heartbeat Mon-Fri 09:00-16:30 ET (`--always-heartbeat` for tests at other times),
+one log line per batch with counts only. The cursor lives in `local-dev/volume/publisher-state/` (gitignored); delete
+it or use `--from start` to resend a day.
+
+### Watchlist consumer on message files (no AWS)
+
+```bash
+cd ~/Documents/jcnews/Amplify/amplify
+npx tsx scripts/volume/watchlist-consumer.ts --source files <folder of *.json SNS messages>
+# writes the managed block of local-dev/volume/watchlist/extra_symbols.txt (gitignored); --out <file> to choose another
+```
 
 ## Watchlist Heatmap II and the Saturday test
 
@@ -334,11 +373,13 @@ Saturday steps (dev server and UI started as in steps 1-3 above; before 9:45 AM 
 
 ### Works locally vs needs the AWS phase
 
-| Works on the Mac now | Needs the later AWS phase (Michael's go) |
+| Works on the Mac now (Phase A done) | Needs AWS Phase B (Michael's go, [AWS_PHASE_B_RUNBOOK.md](AWS_PHASE_B_RUNBOOK.md)) |
 |---|---|
-| Heatmap II screen, stripes, tests, flag | AppSync schema deploy (`onVolumeBatch` / `getVolumeSnapshot` / `publishVolumeBatch`) |
-| Volume values from the dev server (`publish-volume.mjs`, `fake-publisher.ts`, replay) | DynamoDB table, IAM publisher for the detector |
-| News from `publish-article.mjs` via the **deployed** news AppSync (needs internet and the JCNews profile) | SQS queue on the ticker topic so real watchlists reach the detector |
-| Replay of real detector output files | Production UI showing real volume (the flag stays off in production until then) |
+| Heatmap II screen, stripes, tests, flag | Deploying the AppSync schema (`onVolumeBatch` / `getVolumeSnapshot` / `publishVolumeBatch`), the table and the publisher user: the code is in `backend.ts` / `amplify/volume/volumeResources.ts`, not deployed |
+| Volume values from the dev server (`publish-volume.mjs`, `fake-publisher.ts`, replay) | The publisher's access key (profile `jcnews-volume-publisher`) and `--target appsync` against a real URL |
+| **The detector publisher** tailing real detector files to the dev server (`publish-detector.ts --target dev`, below) | The SQS queue (`infra/volume-watchlist-queue.yaml`) and `watchlist-consumer.ts --source sqs` |
+| **The watchlist consumer** on made-up message files (`watchlist-consumer.ts --source files`, below) | Pointing the consumer at the detector's `data/extra_symbols.txt` (a decision with the detector owner) |
+| News from `publish-article.mjs` via the **deployed** news AppSync (needs internet and the JCNews profile) | Production UI showing real volume (the flag stays off in production until then) |
+| Replay of real detector output files | Checking with real guest credentials that guest IAM can neither read nor publish (`guest-auth-check.mjs`) |
 
 Heatmap II itself does not change when the transport moves from the dev server to AppSync.

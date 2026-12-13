@@ -584,6 +584,12 @@ Michael: everything is built and tested locally on the Mac before moving to AWS.
 Exit criteria: tests pass; a full replayed day looks right; with `VITE_VOLUME_PAGE` off nothing volume-related
 appears; no AWS touched.
 
+**Status (2026-12-13): AWS Phase A done** (code, tests and local checks, no AWS): table, Lambda grant and publisher
+user in `amplify/volume/volumeResources.ts`; publisher allow-list and read guard in the handler; detector-file
+publisher and SQS watchlist consumer in `amplify/scripts/volume/`; queue template in `infra/`; payload limits.
+Phase B (sandbox, queue, production) is Michael's checklist in [AWS_PHASE_B_RUNBOOK.md](AWS_PHASE_B_RUNBOOK.md);
+the detector side is in [DETECTOR_PUBLISHER_INTERFACE.md](DETECTOR_PUBLISHER_INTERFACE.md).
+
 ### Stage S: Amplify sandbox (AWS, separate AppSync API)
 * Same code, DynamoDB table in the sandbox, Lambda authorizer in the loop. Check that a session can query and
   subscribe, and that guest IAM cannot.

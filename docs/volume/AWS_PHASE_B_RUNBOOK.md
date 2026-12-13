@@ -1,0 +1,263 @@
+# Volume page: AWS Phase B runbook (Michael runs this himself)
+
+Phase A (code, tests, local checks; commits `67112f1..` on `feature/heatmap-ii`) touched no AWS. Everything below
+needs AWS. **Claude does not run any of it.** Each step needs Michael's explicit go.
+
+`<placeholders>` stand for real values. Never paste keys, queue URLs, the AppSync URL or the API id into chat, a
+ticket or a log.
+
+## Rules
+
+- **Production** changes only **after 6 PM ET** and only with Michael's explicit go. Pushing or merging to `main`
+  **auto-deploys production** (`https://equity.jcnews.ai/`).
+- Sandbox and queue work needs his go, but not the 6 PM rule.
+- The detector daemons (07:15-19:00 ET, Mon-Fri) are restarted only outside those hours, with his own `sudo`.
+- Never use the production access secrets (`jcnews/access/jwt`, `jcnews/access/link-hmac`) or the production
+  `in4mdatabase` tables for a sandbox (see [docs/access/LOCAL_TESTING.md](../access/LOCAL_TESTING.md) section 4).
+
+## `amplify_outputs.json`: back it up before every sandbox run
+
+> **WARNING: `npx ampx sandbox` overwrites `amplify_outputs.json`, which holds the production config.** The file
+> is untracked and gitignored (since `f0229cf`), so `git checkout` **cannot** restore it.
+
+```bash
+cd ~/Documents/jcnews/Amplify
+cp amplify_outputs.json ~/amplify_outputs.prod.backup.json && chmod 600 ~/amplify_outputs.prod.backup.json
+shasum -a 256 amplify_outputs.json ~/amplify_outputs.prod.backup.json     # note the hash; both lines must match
+```
+
+Start the sandbox with `--outputs-out-dir ~/jcnews-sandbox-outputs` so its outputs land **outside** the repo. Copy
+that file over the root file only while testing the UI against the sandbox. Afterwards:
+
+```bash
+cp ~/amplify_outputs.prod.backup.json amplify_outputs.json
+shasum -a 256 amplify_outputs.json                 # must equal the hash noted above
+git status                                         # amplify_outputs.json must not appear (it is gitignored)
+```
+
+## Payload limits (what Phase A built for)
+
+| Limit (AppSync) | Value | How the code stays under it |
+|---|---|---|
+| Subscription message (`onVolumeBatch` to each browser) | ~240 KB | The publisher splits each poll into chunks of **at most 200 KB** of serialised output (`chunkBatch`, `amplify/functions/volume-ingest/payloadLimits.ts`); every chunk repeats the same status. Measured: 1,300 alerts = 5 chunks, 5,000 alerts = 19 chunks, largest 199,966 bytes. |
+| Request / response (`publishVolumeBatch`, `getVolumeSnapshot`) | ~1 MB | A chunk request is ~200 KB. The snapshot is trimmed to **at most 700 KB** (`fitSnapshot`): all states kept (top 300 market names + every watchlist name), spikes capped at 200 (watchlist names' spikes first), curves added by priority (watchlist first, then by ratio) while they fit. Busy-day worst case before trimming: 1.6-2.0 MB. After: ~697 KB with ~80-99 curves. |
+
+Trade-off: after a reload, a name without a snapshot curve shows "Not enough data yet" until two live 5-minute
+points arrive (~10 minutes). States, ratios, flags and the watchlist names' curves are unaffected.
+
+## What Phase A found (read before B1)
+
+- **The generated AppSync schema puts `@aws_iam` on the reads too.** `getVolumeSnapshot` and `onVolumeBatch` carry
+  `@aws_iam @aws_lambda`, not only `@aws_lambda` (Gen 2 adds IAM to every field when IAM mode is on). Whether the
+  identity pool's guest role gets through is decided by the generated auth resolver. Phase A added a handler check
+  that rejects identity-pool callers on both reads (`authorizeReader`) and on publish (`authorizePublisher`).
+  **B1 must verify with real guest credentials** (`guest-auth-check.mjs` below).
+- **Who may publish** is enforced in the handler: the caller's IAM ARN must exactly match `VOLUME_PUBLISHER_ARNS`
+  (set by `backend.ts` to the publisher user's ARN). Empty = every publish is rejected.
+- The publisher user's only permission is `appsync:GraphQL` on
+  `arn:aws:appsync:<region>:<account>:apis/<apiId>/types/Mutation/fields/publishVolumeBatch`.
+- Status counts are **derived and partial** until the detector writes its own status line
+  ([DETECTOR_PUBLISHER_INTERFACE.md](DETECTOR_PUBLISHER_INTERFACE.md)).
+
+## B0. Review and decide
+
+1. Read the Phase A report. Answer the open decisions (end of this file); the defaults are what Phase A built.
+2. Hand [DETECTOR_PUBLISHER_INTERFACE.md](DETECTOR_PUBLISHER_INTERFACE.md) to the detector owner (News Predicting
+   Trades) and agree who edits what.
+3. Decide whether the watchlist consumer may write the detector's `~/Documents/newsTrades/live/data/extra_symbols.txt`
+   (its own marked block only), or whether the detector reads a second file (needs a detector change).
+
+## B1. Sandbox deploy
+
+Personal sandbox = a separate AppSync API, Cognito, Lambdas, DynamoDB table and publisher user. Use the sandbox
+secrets and scratch DB of [LOCAL_TESTING.md](../access/LOCAL_TESTING.md) section 4 steps 1-2.
+
+```bash
+cd ~/Documents/jcnews/Amplify
+git switch feature/heatmap-ii && git status                 # clean
+# back up amplify_outputs.json first (section above)
+mkdir -p ~/jcnews-sandbox-outputs
+ACCESS_DB_SECRET_NAME=jcnews/access/sandbox-db ACCESS_JWT_SECRET_NAME=jcnews/access/jwt-sandbox \
+ACCESS_LINK_SECRET_NAME=jcnews/access/link-hmac-sandbox ACCESS_WAF=off \
+npx ampx sandbox --profile JCNews --outputs-out-dir ~/jcnews-sandbox-outputs
+```
+
+Check (console, or read-only CLI with `--profile JCNews --region us-east-2`):
+
+| Check | Where | Expected |
+|---|---|---|
+| Table | CloudFormation: nested stack `...VolumeStack...` -> Resources; DynamoDB console | on-demand, keys `pk`/`sk` (String), TTL `ttl` enabled, no streams |
+| Publisher user | `...VolumeStack...` Outputs `VolumePublisherUserName`; IAM console | one user, **no access key**, one policy (`VolumePublisherAppSyncPolicy...`) with exactly `appsync:GraphQL` on `.../types/Mutation/fields/publishVolumeBatch` |
+| Lambda | Lambda console, `volumeIngest` | env `VOLUME_TABLE`, `VOLUME_PUBLISHER_ARNS` (the user ARN), **no** `VOLUME_ALLOW_ANY_PUBLISHER`; role policy: `GetItem, PutItem, BatchGetItem, BatchWriteItem, Query` on the table ARN only |
+| Session read | UI against the sandbox (below), signed in | VOLUME page loads (empty until B2), no error; DevTools shows `Authorization: eyJ...` on `getVolumeSnapshot` |
+| Guest cannot read or publish | `node amplify/scripts/volume/guest-auth-check.mjs --outputs ~/jcnews-sandbox-outputs/amplify_outputs.json` | both lines `REJECTED`, exit code 0 |
+
+UI against the sandbox (only while testing; restore afterwards):
+
+```bash
+cp ~/jcnews-sandbox-outputs/amplify_outputs.json amplify_outputs.json
+VITE_VOLUME_PAGE=true npm run dev                 # no VITE_VOLUME_DEV_API (or set VITE_VOLUME_SOURCE=appsync)
+# mint a sandbox link as in LOCAL_TESTING.md section 4 step 5, open it on http://localhost:5173
+```
+
+## B2. Publisher identity and a first publish
+
+1. Create **one** access key for the sandbox publisher user (IAM console -> user -> Security credentials, or
+   `aws iam create-access-key --profile JCNews --user-name <VolumePublisherUserName>`). Put it **only** into the shared
+   credentials file under the profile `jcnews-volume-publisher`:
+   ```ini
+   [jcnews-volume-publisher]
+   aws_access_key_id = <key id>
+   aws_secret_access_key = <secret>
+   ```
+   `chmod 600 ~/.aws/credentials`. Never paste the key anywhere else.
+2. Publish the recorded sample (read-only on the detector folder; the cursor goes to a scratch folder):
+   ```bash
+   cd ~/Documents/jcnews/Amplify/amplify
+   export VOLUME_APPSYNC_URL="$(node -e "console.log(require(process.env.HOME + '/jcnews-sandbox-outputs/amplify_outputs.json').data.url)")"
+   AWS_REGION=us-east-2 npx tsx scripts/volume/publish-detector.ts --target appsync \
+     --dir ~/Documents/newsTrades/live/alerts_cum_shadow --name-cum '{date}_prod_prod.jsonl' \
+     --date 2026-12-11 --from start --once --always-heartbeat --state-dir /tmp/volume-pub-b2
+   unset VOLUME_APPSYNC_URL
+   ```
+   Expect `sent 48 alert(s) in 1 chunk(s)`. The UI (signed in, sandbox outputs) shows the names.
+3. Live delivery: keep the VOLUME page open and run the same command with `--from start` and a fresh
+   `--state-dir /tmp/volume-pub-b2b`; the batch must arrive without a reload.
+4. Any other identity is rejected: run `guest-auth-check.mjs` again, and the publish command with
+   `--profile JCNews` (any identity that is not the publisher user; no `AWS_*` env keys set): expect `last error: GraphQL: Unauthorized` (or
+   `Not Authorized ...`) and `queued 48`. CloudWatch logs of `volumeIngest` show `publish rejected: caller is not an
+   allowed publisher` (no ARN).
+
+## B3. SQS queue and the watchlist
+
+1. Confirm the topic's region in the SNS console (the subscriptionServer notes say **us-east-2**). Deploy the queue
+   stack **in that region**:
+   ```bash
+   cd ~/Documents/jcnews/Amplify
+   aws cloudformation validate-template --profile JCNews --region <topic region> \
+     --template-body file://infra/volume-watchlist-queue.yaml
+   aws cloudformation deploy --profile JCNews --region <topic region> \
+     --stack-name jcnews-volume-watchlist-sandbox --template-file infra/volume-watchlist-queue.yaml \
+     --capabilities CAPABILITY_IAM \
+     --parameter-overrides TopicArn=<arn of sendTickerFromApolloServerToAmplify> EnvName=sandbox
+   aws cloudformation describe-stacks --profile JCNews --region <topic region> \
+     --stack-name jcnews-volume-watchlist-sandbox --query "Stacks[0].Outputs[?OutputKey=='ReaderUserName'].OutputValue" --output text
+   ```
+   The existing Lambda subscription on the topic stays as it is. If the subscription fails, the topic's access policy
+   must allow this account to subscribe.
+2. Create the reader user's key into the profile `jcnews-volume-watchlist` (as in B2.1).
+3. Run the consumer against a **scratch** output file:
+   ```bash
+   cd ~/Documents/jcnews/Amplify/amplify
+   export VOLUME_WATCHLIST_QUEUE_URL="$(aws cloudformation describe-stacks --profile JCNews --region <topic region> \
+     --stack-name jcnews-volume-watchlist-sandbox --query "Stacks[0].Outputs[?OutputKey=='QueueUrl'].OutputValue" --output text)"
+   npx tsx scripts/volume/watchlist-consumer.ts --source sqs      # default --out local-dev/volume/watchlist/extra_symbols.txt
+   ```
+   Add a ticker in TraFix as a test user (first time that day for that user). Within ~20 s the log shows
+   `+1 symbol(s)` and the scratch file's managed block holds the bare ticker. Ctrl-C stops it.
+4. Only then, with the detector owner, decide on `--out ~/Documents/newsTrades/live/data/extra_symbols.txt`. The
+   consumer then owns only its marked block; the detector picks up changes within one poll (it checks the file's
+   modification time every 15 s), so no detector restart is needed.
+
+## B4. Sandbox soak (one market day)
+
+1. Publisher as a **user LaunchAgent** (sample below; not installed by Phase A). Load it outside 07:15-19:00 ET.
+2. Real detector files (`--dir ~/Documents/newsTrades/live/alerts_cum`, default) once the detector writes them
+   (`CUMVOL_ENABLE=1`); the UI on the sandbox outputs.
+3. Watch: `volumeIngest` errors and duration (CloudWatch), DynamoDB throttled requests (the table's partition is
+   the session date: ~1,300 writes in the 09:45 poll), AppSync subscription count and 4xx/5xx, snapshot size and
+   latency (DevTools), the publisher log (`queued`, `dropped(total)`, `last error`).
+4. Afterwards: `npx ampx sandbox delete --profile JCNews`, delete the queue stack
+   (`aws cloudformation delete-stack --profile JCNews --region <topic region> --stack-name jcnews-volume-watchlist-sandbox`),
+   and **restore `amplify_outputs.json`** from the backup (section above).
+
+Sample LaunchAgent (`~/Library/LaunchAgents/ai.jcnews.volume-publisher.plist`; not installed):
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>ai.jcnews.volume-publisher</string>
+  <key>WorkingDirectory</key><string>/Users/michaelwhite/Documents/jcnews/Amplify/amplify</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/opt/homebrew/bin/npx</string><string>tsx</string><string>scripts/volume/publish-detector.ts</string>
+    <string>--target</string><string>appsync</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/bin:/bin</string>
+    <key>AWS_REGION</key><string>us-east-2</string>
+    <!-- VOLUME_APPSYNC_URL: put the URL here (this file is local, chmod 600), never in the repo -->
+    <key>VOLUME_APPSYNC_URL</key><string>&lt;appsync graphql url&gt;</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>55</integer></dict>
+    <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>55</integer></dict>
+    <dict><key>Weekday</key><integer>3</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>55</integer></dict>
+    <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>55</integer></dict>
+    <dict><key>Weekday</key><integer>5</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>55</integer></dict>
+  </array>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>StandardOutPath</key><string>/Users/michaelwhite/Library/Logs/jcnews-volume-publisher.log</string>
+  <key>StandardErrorPath</key><string>/Users/michaelwhite/Library/Logs/jcnews-volume-publisher.log</string>
+</dict>
+</plist>
+```
+
+```bash
+chmod 600 ~/Library/LaunchAgents/ai.jcnews.volume-publisher.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai.jcnews.volume-publisher.plist     # load (outside 07:15-19:00 ET)
+launchctl bootout gui/$(id -u)/ai.jcnews.volume-publisher                                    # unload / stop
+```
+
+The publisher keeps running until stopped (it sends heartbeats only Mon-Fri 09:00-16:30 ET, so it is quiet the rest
+of the time). Exit code 2 = bad configuration (launchd does not restart it then; check the log).
+
+## B5. Production (after 6 PM ET, Michael's explicit go, a quiet evening)
+
+1. Merge `feature/heatmap-ii` into `main` and push. **This auto-deploys production and also ships Heatmap II and
+   everything else on the branch.** `VITE_VOLUME_PAGE` stays off, so users see no volume UI.
+2. After the pipeline succeeds:
+   - Create the **production** publisher key into `jcnews-volume-publisher` (that profile now points at production;
+     keep the sandbox key only until the sandbox is deleted, then delete it).
+   - `node amplify/scripts/volume/guest-auth-check.mjs --outputs amplify_outputs.json` (the production file):
+     both `REJECTED`.
+   - Publish the recorded sample once (B2.2 with the production URL in `VOLUME_APPSYNC_URL`) and check CloudWatch.
+   - Switch the LaunchAgent's `VOLUME_APPSYNC_URL` to production.
+3. Deploy the queue stack for production (B3.1 with `--stack-name jcnews-volume-watchlist-prod` and `EnvName=prod`),
+   create the reader key, run the consumer.
+4. **Later, a separate go:** rebuild the UI with `VITE_VOLUME_PAGE=true` (Amplify Hosting env var, then a redeploy).
+
+## B6. Keys and cleanup
+
+- Delete the sandbox keys and stacks (`npx ampx sandbox delete --profile JCNews`; the sandbox queue stack).
+- Rotate the publisher and reader keys every **90 days** (suggested): create the second key (a user may have two),
+  update the profile in `~/.aws/credentials`, restart the publisher / consumer, check one successful cycle in the log,
+  then deactivate and delete the old key (`aws iam update-access-key --status Inactive ...`, then
+  `aws iam delete-access-key ...`).
+- Pending security items (Michael's decisions, tracked as AAV-5): rotate the AppSync API key; make the public repo
+  `MichaelWhite63/jcnews-amplify` private.
+- Confirm `amplify_outputs.json` matches the backup hash, then delete `~/amplify_outputs.prod.backup.json`.
+
+## Rollback
+
+- **Stop the publisher** (`launchctl bootout gui/$(id -u)/ai.jcnews.volume-publisher`, or Ctrl-C). The UI shows
+  "Volume: delayed"; Heatmap II and the rest of the app keep working.
+- **UI:** set `VITE_VOLUME_PAGE` back to off and rebuild.
+- **Data:** the table (3-day TTL data) and the queue stack can be deleted without touching anything else. The
+  table is in its own nested stack and has removal policy destroy.
+- **Publisher access:** deactivate the publisher user's key; every publish is then rejected.
+
+## Open decisions (defaults built in Phase A)
+
+| # | Decision | Default built |
+|---|---|---|
+| 1 | How the watchlist reaches the detector | Marked block in `extra_symbols.txt` (no detector change). Alternative: a second file the detector also reads |
+| 2 | Where the publisher runs | Separate user LaunchAgent on the Mac (tails the detector's files; can never block it). Alternative: a call from inside the detector |
+| 3 | Status counts | Derived and partial, until the detector writes `<date>_status.jsonl` |
+| 4 | Table partition | One partition per session date (one Query ranks the day). If B4 shows throttling: write-shard the partition (`VOL#<date>#<n>`, n = hash(ticker) % 4) and Query the shards in parallel |
+| 5 | Long-lived IAM user keys on the Mac | Two IAM users (publisher, reader), 90-day rotation. Better later: one role assumed from a short-lived identity (phase 2 item 2 in ARCHITECTURE.md) |
+| 6 | `publishNewArticle` has the same guest exposure | Out of scope here; the `authorizePublisher` pattern (exact ARN allow-list in the handler) can be copied to `newsQuery` for that mutation |

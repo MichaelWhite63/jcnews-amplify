@@ -136,6 +136,13 @@ The sandbox Lambdas run in AWS, so they **can't reach the docker MySQL**. Use a 
    ```
    A dedicated least-privilege DB user for the sandbox is better than `admin`.
 
+   **Before starting:** `amplify_outputs.json` holds the production config and is untracked (since `f0229cf`), so
+   `git checkout` cannot restore it. Back it up outside the repo first
+   (`cp amplify_outputs.json ~/amplify_outputs.prod.backup.json && chmod 600 ~/amplify_outputs.prod.backup.json`, note
+   `shasum -a 256 amplify_outputs.json`), or add `--outputs-out-dir <other dir>` to the sandbox command so the
+   sandbox file lands elsewhere. With the volume operations (Phase B of the Volume page) follow
+   [docs/volume/AWS_PHASE_B_RUNBOOK.md](../volume/AWS_PHASE_B_RUNBOOK.md), which uses `--outputs-out-dir`.
+
 3. Start the sandbox with short durations. The values are baked into the Lambda environment at deploy time.
    ```bash
    ACCESS_DB_SECRET_NAME=jcnews/access/sandbox-db ACCESS_JWT_SECRET_NAME=jcnews/access/jwt-sandbox \
@@ -144,7 +151,7 @@ The sandbox Lambdas run in AWS, so they **can't reach the docker MySQL**. Use a 
    ACCESS_WAF=on \
    npx ampx sandbox --profile JCNews
    ```
-   This rewrites `amplify_outputs.json` to point at the sandbox.
+   This rewrites `amplify_outputs.json` to point at the sandbox (unless `--outputs-out-dir` is given).
 
 4. In another terminal, run the UI against the sandbox with no `VITE_` flags, so it uses the real `exchangeToken` and authorizer:
    ```bash
@@ -179,7 +186,9 @@ The sandbox Lambdas run in AWS, so they **can't reach the docker MySQL**. Use a 
    ```bash
    # Ctrl-C the sandbox, then:
    npx ampx sandbox delete --profile JCNews
-   git checkout amplify_outputs.json          # never commit sandbox outputs (CLAUDE.md)
+   cp ~/amplify_outputs.prod.backup.json amplify_outputs.json   # restore production (git checkout cannot: untracked)
+   shasum -a 256 amplify_outputs.json         # must match the hash noted before the sandbox run
+   git status                                 # amplify_outputs.json must not appear
    ```
 
 ## Troubleshooting
