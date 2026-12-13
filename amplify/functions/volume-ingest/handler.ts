@@ -18,6 +18,7 @@ import { ingestBatch, readSnapshot } from './service'
 import type { VolumeStore } from './store'
 import type { VolumeBatch, VolumeSnapshot, VolumeStatus } from './types'
 import { EMPTY_SNAPSHOT, validateBatch } from './volumeCore'
+import { authorizePublisher, parseAllowedArns, type PublisherCheck } from '../access-shared/publisherAuth'
 
 let store: VolumeStore | null | undefined
 
@@ -39,30 +40,7 @@ const gqlStatus = (s: VolumeStatus | null) =>
 export const toGraphqlBatch = (b: VolumeBatch) => ({ ...b, status: gqlStatus(b.status) })
 export const toGraphqlSnapshot = (s: VolumeSnapshot) => ({ ...s, status: gqlStatus(s.status) })
 
-export type PublisherCheck = { ok: true } | { ok: false; reason: string }
-
-/** VOLUME_PUBLISHER_ARNS: comma separated IAM user or assumed-role ARNs. */
-export function parseAllowedArns(raw: string | undefined): string[] {
-  return (raw ?? '').split(',').map(s => s.trim()).filter(Boolean)
-}
-
-/**
- * Accepts a publish only from an IAM identity whose userArn exactly matches one allowed ARN. Rejects Cognito
- * (identity pool, guest or signed-in) identities always, and everything when the allow-list is empty, unless
- * `allowAny` (local/test switch). The reason never contains the ARN or any other part of the identity.
- */
-export function authorizePublisher(identity: unknown, allowedArns: readonly string[], allowAny = false): PublisherCheck {
-  const id = (identity && typeof identity === 'object' ? identity : null) as Record<string, unknown> | null
-  if (id && typeof id.cognitoIdentityPoolId === 'string' && id.cognitoIdentityPoolId) {
-    return { ok: false, reason: 'identity pool (Cognito) callers may not publish' }
-  }
-  if (allowAny) return { ok: true }
-  if (!allowedArns.length) return { ok: false, reason: 'no publisher configured (VOLUME_PUBLISHER_ARNS is empty)' }
-  if (!id) return { ok: false, reason: 'no IAM identity' }
-  const arn = typeof id.userArn === 'string' ? id.userArn : ''
-  if (!arn) return { ok: false, reason: 'no IAM user ARN' }
-  return allowedArns.includes(arn) ? { ok: true } : { ok: false, reason: 'caller is not an allowed publisher' }
-}
+export { authorizePublisher, parseAllowedArns, type PublisherCheck }
 
 /**
  * Reads are meant for browser sessions (Lambda authorizer). The generated AppSync schema still puts @aws_iam on
