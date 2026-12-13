@@ -1,0 +1,98 @@
+# Volume page: SQS queue on the ticker-of-interest SNS topic (docs/volume/VOLUME_PAGE_DESIGN.md 5.1).
+# NOT deployed by Phase A. Deploy it in the TOPIC'S REGION (docs/volume/AWS_PHASE_B_RUNBOOK.md, B3).
+# Written as JSON-compatible YAML (long-form intrinsics, no !Ref tags) so the tests can parse it without a YAML library.
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "jcnews Volume page: SQS queue (plus DLQ) subscribed to the ticker-of-interest SNS topic, and a read-only IAM user for the Mac watchlist consumer",
+  "Parameters": {
+    "TopicArn": {
+      "Type": "String",
+      "Description": "ARN of the existing SNS topic sendTickerFromApolloServerToAmplify (same region as this stack)",
+      "AllowedPattern": "^arn:aws:sns:[a-z0-9-]+:[0-9]{12}:sendTickerFromApolloServerToAmplify$"
+    },
+    "EnvName": {
+      "Type": "String",
+      "Description": "Short environment name used in the queue names, e.g. sandbox or prod",
+      "AllowedPattern": "^[a-z0-9-]{1,20}$"
+    }
+  },
+  "Resources": {
+    "WatchlistDeadLetterQueue": {
+      "Type": "AWS::SQS::Queue",
+      "Properties": {
+        "QueueName": { "Fn::Sub": "jcnews-volume-watchlist-dlq-${EnvName}" },
+        "MessageRetentionPeriod": 1209600,
+        "SqsManagedSseEnabled": true
+      }
+    },
+    "WatchlistQueue": {
+      "Type": "AWS::SQS::Queue",
+      "Properties": {
+        "QueueName": { "Fn::Sub": "jcnews-volume-watchlist-${EnvName}" },
+        "MessageRetentionPeriod": 1209600,
+        "ReceiveMessageWaitTimeSeconds": 20,
+        "VisibilityTimeout": 60,
+        "SqsManagedSseEnabled": true,
+        "RedrivePolicy": {
+          "deadLetterTargetArn": { "Fn::GetAtt": ["WatchlistDeadLetterQueue", "Arn"] },
+          "maxReceiveCount": 5
+        }
+      }
+    },
+    "WatchlistQueuePolicy": {
+      "Type": "AWS::SQS::QueuePolicy",
+      "Properties": {
+        "Queues": [{ "Ref": "WatchlistQueue" }],
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "OnlyTheTickerTopicMaySend",
+              "Effect": "Allow",
+              "Principal": { "Service": "sns.amazonaws.com" },
+              "Action": "sqs:SendMessage",
+              "Resource": { "Fn::GetAtt": ["WatchlistQueue", "Arn"] },
+              "Condition": { "ArnEquals": { "aws:SourceArn": { "Ref": "TopicArn" } } }
+            }
+          ]
+        }
+      }
+    },
+    "WatchlistSubscription": {
+      "Type": "AWS::SNS::Subscription",
+      "DependsOn": ["WatchlistQueuePolicy"],
+      "Properties": {
+        "Protocol": "sqs",
+        "TopicArn": { "Ref": "TopicArn" },
+        "Endpoint": { "Fn::GetAtt": ["WatchlistQueue", "Arn"] },
+        "RawMessageDelivery": false
+      }
+    },
+    "WatchlistReaderUser": {
+      "Type": "AWS::IAM::User",
+      "Properties": {
+        "Policies": [
+          {
+            "PolicyName": "jcnews-volume-watchlist-read",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"],
+                  "Resource": { "Fn::GetAtt": ["WatchlistQueue", "Arn"] }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "Outputs": {
+    "QueueUrl": { "Description": "VOLUME_WATCHLIST_QUEUE_URL for the consumer (do not paste into chat or logs)", "Value": { "Ref": "WatchlistQueue" } },
+    "QueueArn": { "Value": { "Fn::GetAtt": ["WatchlistQueue", "Arn"] } },
+    "DeadLetterQueueArn": { "Value": { "Fn::GetAtt": ["WatchlistDeadLetterQueue", "Arn"] } },
+    "ReaderUserName": { "Description": "Create this user's access key by hand (profile jcnews-volume-watchlist)", "Value": { "Ref": "WatchlistReaderUser" } }
+  }
+}
