@@ -5,6 +5,8 @@ import { newsQuery } from './functions/news-query/resource';
 import { valkeyQuery } from './functions/valkey-query/resource';
 import { accessExchange } from './functions/access-exchange/resource';
 import { accessAuthorizer } from './functions/access-authorizer/resource';
+import { volumeIngest } from './functions/volume-ingest/resource';
+import { addVolumeResources } from './volume/volumeResources';
 import { CfnWebACL, CfnWebACLAssociation } from 'aws-cdk-lib/aws-wafv2';
 import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import { CfnFunction } from 'aws-cdk-lib/aws-lambda';
@@ -17,6 +19,7 @@ const backend = defineBackend({
   valkeyQuery,
   accessExchange,
   accessAuthorizer,
+  volumeIngest,
 });
 
 // Existing: allow newsQuery Lambda to read RDS credentials from Secrets Manager
@@ -146,3 +149,15 @@ if ((process.env.ACCESS_WAF ?? 'on').toLowerCase() !== 'off') {
     webAclArn: acl.attrArn,
   });
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Volume page: DynamoDB table, volumeIngest grant + env, publisher IAM user (no access key).
+// See amplify/volume/volumeResources.ts and docs/volume/AWS_PHASE_B_RUNBOOK.md. Additive only.
+// ─────────────────────────────────────────────────────────────────────────────
+addVolumeResources({
+  volumeStack: backend.createStack('VolumeStack'),
+  policyScope: backend.data.stack,
+  apiId: backend.data.resources.graphqlApi.apiId,
+  lambda: backend.volumeIngest.resources.lambda,
+  setEnv: (key, value) => backend.volumeIngest.addEnvironment(key, value),
+});

@@ -6,7 +6,7 @@
     "deploy": "ampx pipeline-deploy --branch main --app-id <your-app-id>",
     "test:access": "node --import tsx --test functions/access-shared/__tests__/*.test.ts",
     "test:access:db": "ACCESS_TEST_DB=1 node --import tsx --test functions/access-shared/__tests__/*.test.ts",
-    "test:volume": "node --import tsx --test functions/volume-ingest/__tests__/*.test.ts scripts/volume/__tests__/*.test.ts",
+    "test:volume": "node --import tsx --test functions/volume-ingest/__tests__/*.test.ts scripts/volume/__tests__/*.test.ts volume/__tests__/*.test.ts",
     "volume:publish": "tsx scripts/volume/publish-detector.ts"
   },
   "dependencies": {
