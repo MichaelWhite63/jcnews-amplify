@@ -128,36 +128,87 @@ VITE_VOLUME_PAGE=true npm run dev                 # no VITE_VOLUME_DEV_API (or s
    `Not Authorized ...`) and `queued 48`. CloudWatch logs of `volumeIngest` show `publish rejected: caller is not an
    allowed publisher` (no ARN).
 
-## B3. SQS queue and the watchlist
+## B3. SQS queue and the all-user watchlist feed
 
-1. Confirm the topic's region in the SNS console (the subscriptionServer notes say **us-east-2**). Deploy the queue
-   stack **in that region**:
+What it does: every user's "ticker of interest" (the subscriptionServer's `initialRelevance(s)` mutations publish
+`{"event":"initialRelevances","email":...,"symbols":["MU US",...]}` or `{"event":"initialRelevance","email":...,"symbol":"MU US"}`
+to the SNS topic, only for tickers that are new for that user today) reaches an SQS queue. The consumer
+(`--source sqs`) merges the **union of every user's tickers** for the ET day into the managed block of the file the
+detector reads, so every user's names get the 1.2x threshold, the per-minute `tick` events and the day's price change.
+It replaces the one-user `--source appsync` poll, which stops working once the `valkey-query` guest fix is deployed.
+
+- **Messages contain user emails.** The queue keeps them at most **1 day**, the dead-letter queue **2 days**
+  (SSE-SQS). The consumer never logs or stores an email; it keeps tickers only.
+- The queue is **not** part of the Amplify backend: `infra/volume-watchlist-queue.yaml` is a hand-deployed
+  CloudFormation stack. A push to `main` does not touch it.
+- Topic: `arn:aws:sns:us-east-2:585768142838:sendTickerFromApolloServerToAmplify` (standard, **us-east-2**). The
+  existing Lambda subscription on the topic stays as it is.
+- Daily cap: 1,500 symbols (`--max-symbols N`, 0 = no cap). Anyone can call the public mutations with any email and
+  symbols; names beyond the cap are dropped for the day and show as `capped N` in the log.
+
+1. Validate and deploy the stack in us-east-2 (production; for a test use `jcnews-volume-watchlist-sandbox` and
+   `EnvName=sandbox`, and delete it before deploying prod: both would subscribe to the same topic):
    ```bash
    cd ~/Documents/jcnews/Amplify
-   aws cloudformation validate-template --profile JCNews --region <topic region> \
+   aws cloudformation validate-template --profile JCNews --region us-east-2 \
      --template-body file://infra/volume-watchlist-queue.yaml
-   aws cloudformation deploy --profile JCNews --region <topic region> \
-     --stack-name jcnews-volume-watchlist-sandbox --template-file infra/volume-watchlist-queue.yaml \
+   aws cloudformation deploy --profile JCNews --region us-east-2 \
+     --stack-name jcnews-volume-watchlist-prod --template-file infra/volume-watchlist-queue.yaml \
      --capabilities CAPABILITY_IAM \
-     --parameter-overrides TopicArn=<arn of sendTickerFromApolloServerToAmplify> EnvName=sandbox
-   aws cloudformation describe-stacks --profile JCNews --region <topic region> \
-     --stack-name jcnews-volume-watchlist-sandbox --query "Stacks[0].Outputs[?OutputKey=='ReaderUserName'].OutputValue" --output text
+     --parameter-overrides TopicArn=arn:aws:sns:us-east-2:585768142838:sendTickerFromApolloServerToAmplify EnvName=prod
+   aws cloudformation describe-stacks --profile JCNews --region us-east-2 \
+     --stack-name jcnews-volume-watchlist-prod --query "Stacks[0].Outputs[?OutputKey=='ReaderUserName'].OutputValue" --output text
    ```
-   The existing Lambda subscription on the topic stays as it is. If the subscription fails, the topic's access policy
-   must allow this account to subscribe.
-2. Create the reader user's key into the profile `jcnews-volume-watchlist` (as in B2.1).
-3. Run the consumer against a **scratch** output file:
+   If the subscription fails, the topic's access policy must allow this account to subscribe (SNS console -> the
+   topic -> Access policy).
+2. Create the reader user's access key **straight into** the profile `jcnews-volume-watchlist` of
+   `~/.aws/credentials`, the same way as the publisher key (B2.1): never printed, never pasted anywhere else,
+   `chmod 600 ~/.aws/credentials`.
+3. Keep the queue URL in a file only you can read (the LaunchAgent sample reads it from there; never paste it into
+   chat or a log):
+   ```bash
+   mkdir -p ~/.config/jcnews && chmod 700 ~/.config/jcnews
+   aws cloudformation describe-stacks --profile JCNews --region us-east-2 --stack-name jcnews-volume-watchlist-prod \
+     --query "Stacks[0].Outputs[?OutputKey=='QueueUrl'].OutputValue" --output text > ~/.config/jcnews/watchlist-queue-url
+   chmod 600 ~/.config/jcnews/watchlist-queue-url
+   ```
+4. Dry run against a **scratch** output file and state folder:
    ```bash
    cd ~/Documents/jcnews/Amplify/amplify
-   export VOLUME_WATCHLIST_QUEUE_URL="$(aws cloudformation describe-stacks --profile JCNews --region <topic region> \
-     --stack-name jcnews-volume-watchlist-sandbox --query "Stacks[0].Outputs[?OutputKey=='QueueUrl'].OutputValue" --output text)"
-   npx tsx scripts/volume/watchlist-consumer.ts --source sqs      # default --out local-dev/volume/watchlist/extra_symbols.txt
+   VOLUME_WATCHLIST_QUEUE_URL="$(cat ~/.config/jcnews/watchlist-queue-url)" \
+     npx tsx scripts/volume/watchlist-consumer.ts --source sqs --once \
+     --out /tmp/watchlist-dry/extra_symbols.txt --state-dir /tmp/watchlist-dry/state
    ```
-   Add a ticker in TraFix as a test user (first time that day for that user). Within ~20 s the log shows
-   `+1 symbol(s)` and the scratch file's managed block holds the bare ticker. Ctrl-C stops it.
-4. Only then, with the detector owner, decide on `--out ~/Documents/newsTrades/live/data/extra_symbols.txt`. The
-   consumer then owns only its marked block; the detector picks up changes within one poll (it checks the file's
-   modification time every 15 s), so no detector restart is needed.
+   Then run it without `--once`, search a ticker in the UI as a test user (a ticker that user has not looked at
+   today) and see `+1 symbol(s)` within about 20 s. In the SQS console the queue depth returns to 0 and the DLQ
+   stays empty.
+5. Only then, with the detector owner, decide on `--out ~/Documents/newsTrades/live/data/extra_symbols.txt`. The
+   consumer owns only its marked block; the detector re-reads the file by modification time (every 15 s), so no
+   detector restart is needed.
+
+**Cutover from `--source appsync`** (outside 07:15-19:00 ET, or with Michael's say-so), in this order:
+
+1. Start the SQS consumer with the **same** `--out` and the **same** `--state-dir` as the running appsync feed, so
+   today's already-known names carry over.
+2. Stop the appsync feed (`launchctl bootout gui/$(id -u)/ai.jcnews.volume-watchlist`, or Ctrl-C) and keep its
+   LaunchAgent removed. The two feeds never run at the same time on the same `--out` / `--state-dir`; the SQS one wins.
+3. Merge to `main` with Michael's go. That deploys the `valkey-query` fix (guest callers of `getTickersOfInterest`
+   are refused), which ends the appsync feed for production anyway.
+4. Check as a signed-in user that the website still shows that user's watchlist, and that a guest call is refused.
+5. From 09:45 ET check that the live detector emits `tick` events for several users' names.
+6. Install the SQS LaunchAgent (`docs/volume/watchlist-feed-sqs.plist.example`).
+
+**The first-day gap.** The subscriptionServer publishes a ticker only when it is new for that user **that day**
+(Valkey `interestList:<email>`, expires at midnight). Tickers users added earlier on the cutover day, before the
+queue existed, are never replayed. Either seed them by hand (bare tickers, one per line, into
+`<state-dir>/<YYYY-MM-DD>.txt` before the consumer starts: merged for that day only; or outside the managed block of
+the output file: kept until removed by hand), or do the cutover in the evening so the next morning starts clean.
+
+**Rollback:** stop the consumer and delete the stack
+(`aws cloudformation delete-stack --profile JCNews --region us-east-2 --stack-name jcnews-volume-watchlist-prod`).
+The SNS subscription goes with the stack; the topic and its Lambda subscription are untouched. The managed block
+keeps the day's names until midnight ET (or delete the block by hand). The `valkey-query` fix is rolled back on its
+own by reverting its commit on `main`; the website is unaffected either way.
 
 ## B4. Sandbox soak (one market day)
 
@@ -237,8 +288,10 @@ bounded queue. A Phase A cursor `<date>.json` is used once by a target without i
      both `REJECTED`.
    - Publish the recorded sample once (B2.2 with the production URL in `VOLUME_APPSYNC_URL`) and check CloudWatch.
    - Switch the LaunchAgent's `VOLUME_APPSYNC_URL` to production.
-3. Deploy the queue stack for production (B3.1 with `--stack-name jcnews-volume-watchlist-prod` and `EnvName=prod`),
-   create the reader key, run the consumer.
+3. Deploy the queue stack for production and cut the watchlist feed over to it (B3: deploy, reader key, dry run,
+   cutover order, first-day gap). The merge that carries the `valkey-query` guest fix (commit "valkey-query: take the
+   email only from the verified session ...") ends the `--source appsync` feed in production the moment it deploys:
+   follow B3's cutover order, which starts the SQS feed before that merge.
 4. **Later, a separate go:** rebuild the UI with `VITE_VOLUME_PAGE=true` (Amplify Hosting env var, then a redeploy).
 
 ## B6. Keys and cleanup
@@ -303,7 +356,8 @@ deploying, confirm in AWS:
   "Volume: delayed"; Heatmap II and the rest of the app keep working.
 - **UI:** set `VITE_VOLUME_PAGE` back to off and rebuild.
 - **Data:** the table (3-day TTL data) and the queue stack can be deleted without touching anything else. The
-  table is in its own nested stack and has removal policy destroy.
+  table is in its own nested stack and has removal policy destroy. Deleting the queue stack also removes its SNS
+  subscription (B3, Rollback).
 - **Publisher access:** deactivate the publisher user's key; every publish is then rejected.
 
 ## Open decisions (defaults built in Phase A)
@@ -316,3 +370,4 @@ deploying, confirm in AWS:
 | 4 | Table partition | One partition per session date (one Query ranks the day). If B4 shows throttling: write-shard the partition (`VOL#<date>#<n>`, n = hash(ticker) % 4) and Query the shards in parallel |
 | 5 | Long-lived IAM user keys on the Mac | Two IAM users (publisher, reader), 90-day rotation. Better later: one role assumed from a short-lived identity (phase 2 item 2 in ARCHITECTURE.md) |
 | 6 | `publishNewArticle` has the same guest exposure | Built: B7 (shared `authorizePublisher`, `ARTICLE_PUBLISHER_ARNS`). Open: the dedicated article-publisher user (B7.6) |
+| 7 | Watchlist feed | All users via the SQS queue (B3), daily cap 1,500 symbols, queue retention 1 day (DLQ 2 days). Open: the cap value, seeding on the cutover day, whether any guest path stays for local demos |

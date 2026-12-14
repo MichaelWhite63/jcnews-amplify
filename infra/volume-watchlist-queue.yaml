@@ -1,5 +1,6 @@
 # Volume page: SQS queue on the ticker-of-interest SNS topic (docs/volume/VOLUME_PAGE_DESIGN.md 5.1).
-# NOT deployed by Phase A. Deploy it in the TOPIC'S REGION (docs/volume/AWS_PHASE_B_RUNBOOK.md, B3).
+# NOT deployed by Phase A. Deploy it in the TOPIC'S REGION, us-east-2 (docs/volume/AWS_PHASE_B_RUNBOOK.md, B3).
+# Messages hold user emails: the queue keeps them at most 1 day, the dead-letter queue 2 days (only today's are useful).
 # Written as JSON-compatible YAML (long-form intrinsics, no !Ref tags) so the tests can parse it without a YAML library.
 {
   "AWSTemplateFormatVersion": "2010-09-09",
@@ -21,7 +22,7 @@
       "Type": "AWS::SQS::Queue",
       "Properties": {
         "QueueName": { "Fn::Sub": "jcnews-volume-watchlist-dlq-${EnvName}" },
-        "MessageRetentionPeriod": 1209600,
+        "MessageRetentionPeriod": 172800,
         "SqsManagedSseEnabled": true
       }
     },
@@ -29,7 +30,7 @@
       "Type": "AWS::SQS::Queue",
       "Properties": {
         "QueueName": { "Fn::Sub": "jcnews-volume-watchlist-${EnvName}" },
-        "MessageRetentionPeriod": 1209600,
+        "MessageRetentionPeriod": 86400,
         "ReceiveMessageWaitTimeSeconds": 20,
         "VisibilityTimeout": 60,
         "SqsManagedSseEnabled": true,

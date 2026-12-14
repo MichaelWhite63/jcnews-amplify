@@ -17,10 +17,15 @@ test('template parses; parameters TopicArn and EnvName', () => {
   assert.ok(!/!Ref|!GetAtt|!Sub/.test(text.split('\n').filter(l => !l.startsWith('#')).join('\n')), 'no short-form tags')
 })
 
-test('queue: 14-day retention, 20 s long polling, SSE-SQS, DLQ after 5 receives', () => {
+test('queue: 1-day retention (DLQ 2 days: messages hold emails), 20 s long polling, 60 s visibility, SSE-SQS, DLQ after 5 receives', () => {
   const q = R.WatchlistQueue.Properties
   assert.equal(R.WatchlistQueue.Type, 'AWS::SQS::Queue')
-  assert.equal(q.MessageRetentionPeriod, 14 * 86400)
+  assert.equal(q.MessageRetentionPeriod, 86400)
+  assert.equal(R.WatchlistDeadLetterQueue.Properties.MessageRetentionPeriod, 172800)
+  assert.equal(q.VisibilityTimeout, 60)
+  assert.deepEqual(Object.keys(q).sort(), ['MessageRetentionPeriod', 'QueueName', 'ReceiveMessageWaitTimeSeconds', 'RedrivePolicy', 'SqsManagedSseEnabled', 'VisibilityTimeout'])
+  assert.deepEqual(Object.keys(R.WatchlistDeadLetterQueue.Properties).sort(), ['MessageRetentionPeriod', 'QueueName', 'SqsManagedSseEnabled'])
+  assert.deepEqual(Object.keys(R).sort(), ['WatchlistDeadLetterQueue', 'WatchlistQueue', 'WatchlistQueuePolicy', 'WatchlistReaderUser', 'WatchlistSubscription'])
   assert.equal(q.ReceiveMessageWaitTimeSeconds, 20)
   assert.equal(q.SqsManagedSseEnabled, true)
   assert.deepEqual(q.RedrivePolicy, { deadLetterTargetArn: { 'Fn::GetAtt': ['WatchlistDeadLetterQueue', 'Arn'] }, maxReceiveCount: 5 })
