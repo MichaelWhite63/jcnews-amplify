@@ -514,7 +514,7 @@ The "watchlist" is the **ticker-of-interest list**, which is **per user, per day
 | **System of record** | Valkey (ElastiCache) **set `interestList:<email>`** (lower-level key written in `subscriptionServer/src/appCache.ts:107-126`, `markNewTickersOfInterest`; members are `TICKER` upper-cased, e.g. `AAPL US`) | per user (email) | `EXPIRE` = seconds until midnight; resets daily |
 | Written when | a user's client (TraFix) calls Apollo `initialRelevance(s)` (`src/resolvers.ts:~220-240`); first time per user per day only | | |
 | Notification | SNS topic `sendTickerFromApolloServerToAmplify`, message `{event, email, symbol|symbols}`; Lambda `AWS_Lambda/readSNSTickersOfInterestThenWriteToAmplify` turns it into AppSync `notifyTickerOfInterest(email, ticker)` | per user | live event only, no history |
-| UI read (page load) | AppSync query `getTickersOfInterest(email)` -> `amplify/functions/valkey-query/handler.ts:35` (`SMEMBERS interestList:<email>`; email taken from the verified session) | per user | |
+| UI read (page load) | AppSync query `getTickersOfInterest(email)` -> `amplify/functions/valkey-query/handler.ts:35` (`SMEMBERS interestList:<email>`; email taken only from the verified session, guest and IAM callers refused) | per user | |
 | UI cache | browser localStorage key **`interestTickers`** = `[{ticker, ts}]`, kept 72 h (`App.tsx:124-132, 224-228, 372-381`) | per browser | 72 h |
 | Not used | DB table `positions` (`database/position.ts`) exists but the call in `initialRelevances` is commented out | | dormant |
 

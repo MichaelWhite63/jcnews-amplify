@@ -5,6 +5,10 @@
  *   {"event":"initialRelevances","symbols":[...]}
  * so the consumer's parser, day-set union, state file and managed block are reused unchanged.
  *
+ * LOCAL/SANDBOX ONLY, ENDING: the valkey-query fix refuses guest callers of getTickersOfInterest (the email comes only
+ * from a verified browser session), so against an API with that fix every poll fails with "guest calls to
+ * getTickersOfInterest are refused". The production feed is --source sqs (every user's watchlist).
+ *
  * Read-only: TICKERS_QUERY is the only GraphQL document this module can send (no mutation, no subscription).
  * Never logged, stored, returned or put in an error: the email, the AppSync URL, the identity-pool id, the identity
  * id, credentials and response bodies. Logs and errors carry an outcome class, an HTTP status or an error type only.
@@ -24,12 +28,27 @@ export const BACKOFF_MAX_MS = 120_000
 export const CRED_REFRESH_MS = 5 * 60_000
 const CALL_TIMEOUT_MS = 20_000
 
+/** kind of the error when the API refuses the guest call (the valkey-query fix: the email comes only from a session). */
+export const GUEST_REFUSED = 'guest-refused'
+
 /** An error that is safe to log: it names an outcome only. */
 export class AppsyncPollError extends Error {
   constructor(public step: 'credentials' | 'query', public kind: string, public status: number | null = null) {
-    super(`${step === 'credentials' ? 'guest credentials' : 'getTickersOfInterest'} failed (${status !== null ? `HTTP ${status}` : kind})`)
+    super(kind === GUEST_REFUSED
+      ? 'guest calls to getTickersOfInterest are refused (use --source sqs)'
+      : `${step === 'credentials' ? 'guest credentials' : 'getTickersOfInterest'} failed (${status !== null ? `HTTP ${status}` : kind})`)
     this.name = 'AppsyncPollError'
   }
+}
+
+/**
+ * True for the answer AppSync gives once guests are refused: the Lambda's Error('Unauthorized') (errorType
+ * Lambda:Unhandled, message Unauthorized) or AppSync's own auth refusal (errorType Unauthorized). Only compared with
+ * fixed strings; the message is never logged or kept.
+ */
+export function isGuestRefusal(err: unknown): boolean {
+  const e = (err ?? {}) as { errorType?: unknown; message?: unknown }
+  return e.errorType === 'Unauthorized' || (e.errorType === 'Lambda:Unhandled' && e.message === 'Unauthorized')
 }
 
 export interface AppsyncTarget {
@@ -197,6 +216,7 @@ export function appsyncSource(opts: AppsyncSourceOptions): MessageSource & { sta
     let j: any
     try { j = await res.json() } catch { throw new AppsyncPollError('query', 'bad response') }
     if (Array.isArray(j?.errors) && j.errors.length) {
+      if (isGuestRefusal(j.errors[0])) throw new AppsyncPollError('query', GUEST_REFUSED)
       const t = j.errors[0]?.errorType
       throw new AppsyncPollError('query', typeof t === 'string' && /^[A-Za-z:._-]{1,60}$/.test(t) ? t : 'GraphQLError')
     }

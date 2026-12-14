@@ -98,8 +98,10 @@ A **VOLUME** button appears with the other view buttons.
   `VITE_ACCESS_DEV_API=http://localhost:8787 VITE_ACCESS_DATA_AUTH=iam` **plus** the two `VITE_VOLUME_*` variables,
   and open a link minted with `access-admin.ts mint`.
 
-Either way, news and the server watchlist are still read from the deployed API as today; only volume data comes
-from the local dev server.
+Either way, news is still read from the deployed API as today; only volume data comes from the local dev server.
+The server watchlist (`getTickersOfInterest`) needs a real session from the deployed API: both ways above read
+the API as a guest, so once the `valkey-query` guest fix is deployed the watchlist is not prefilled from Valkey
+there (the browser's own `interestTickers` and your searches still work).
 
 **Your watchlist decides the 1.2x / 2.0x threshold**: `interestTickers` in localStorage plus `getTickersOfInterest`.
 Locally that list is usually empty, so set it in the DevTools console to match the watchlist file (plus one name
@@ -309,9 +311,10 @@ VOLUME_WATCHLIST_QUEUE_URL='<queue-url>' npx tsx scripts/volume/watchlist-consum
 ### Watchlist feed from the customer's product watchlist (AppSync read; local/sandbox only, ending)
 
 > **Local/sandbox only, and ending.** This feed reads ONE user's list with guest credentials. The `valkey-query` fix
-> refuses guest callers of `getTickersOfInterest` (the email now comes only from a verified browser session), so
-> from the deploy of that fix on, this feed gets `getTickersOfInterest failed (...)` on every poll against
-> production. Use the SQS feed above for production.
+> (commit "valkey-query: take the email only from the verified session, refuse guests, stop logging it") refuses
+> guest callers of `getTickersOfInterest`: the email comes only from a verified browser session. From the deploy of
+> that commit on, every poll against that API logs `appsync poll failed: guest calls to getTickersOfInterest are
+> refused (use --source sqs)`. Use the SQS feed above for production.
 
 
 The detector gives a stock a 1.2x flag level and a once-a-minute `tick` event (a gauge on Heatmap II even below 1x)

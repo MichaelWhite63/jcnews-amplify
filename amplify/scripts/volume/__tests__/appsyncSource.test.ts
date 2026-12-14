@@ -17,7 +17,7 @@ import { BLOCK_START, readBlock } from '../watchlist/managedBlock'
 import { MemFs } from './publisherFakes'
 
 // Made-up values only.
-const EMAIL = 'test.customer@example.invalid'
+const EMAIL = 'test.customer@example.test'
 const URL_ = 'https://abcdefghijklmnopqrstuvwxyz.appsync-api.us-east-2.amazonaws.com/graphql'
 const POOL = 'us-east-2:00000000-1111-2222-3333-444444444444'
 const IDENTITY = 'us-east-2:99999999-8888-7777-6666-555555555555'
@@ -26,7 +26,7 @@ const SECRET = 'testSecretKey/abcdefghijklmnopqrstuvwxyz0123'
 const TOKEN = 'testSessionToken+abcdefghijklmnopqrstuvwxyz=='
 const OUTPUTS = { auth: { aws_region: 'us-east-2', identity_pool_id: POOL }, data: { url: URL_, aws_region: 'us-east-2' } }
 const TARGET: AppsyncTarget = targetFromOutputs(OUTPUTS)
-const SECRETS = [EMAIL, 'example.invalid', 'abcdefghijklmnopqrstuvwxyz.appsync', POOL, IDENTITY, AKID, SECRET, TOKEN]
+const SECRETS = [EMAIL, 'example.test', 'abcdefghijklmnopqrstuvwxyz.appsync', POOL, IDENTITY, AKID, SECRET, TOKEN]
 
 const noSecrets = (text: string, what: string) => { for (const s of SECRETS) assert.ok(!text.includes(s), `${what} contains a secret value`) }
 
@@ -68,7 +68,7 @@ test('outputs: https AppSync URL required; loopback only with the test option; e
   assert.throws(() => targetFromOutputs(local), ConfigError, 'no loopback without the test option')
   assert.equal(targetFromOutputs(local, true).cognitoEndpoint, 'http://127.0.0.1:9911/')
   for (const bad of [
-    { ...OUTPUTS, data: { url: 'https://evil.example.invalid/graphql' } },
+    { ...OUTPUTS, data: { url: 'https://evil.example.test/graphql' } },
     { ...OUTPUTS, data: { url: 'http://abc.appsync-api.us-east-2.amazonaws.com/graphql' } },
     { ...OUTPUTS, auth: { aws_region: 'us-east-2' } },
     { ...OUTPUTS, auth: { aws_region: 'us-east-2', identity_pool_id: 'eu-west-1:x' } },
@@ -185,7 +185,7 @@ test('failures: no message, error type or status only, back-off doubling up to 2
       outcomes.push(`${m.length}:${src.stats.outcome}:${src.stats.failure}`)
     }
   })
-  assert.deepEqual(outcomes, ['0:error:HTTP 403', '0:error:Unauthorized', '0:error:network', '0:error:GraphQLError', '1:ok:null', '1:ok:null'])
+  assert.deepEqual(outcomes, ['0:error:HTTP 403', '0:error:guest-refused', '0:error:network', '0:error:GraphQLError', '1:ok:null', '1:ok:null'])
   assert.deepEqual(waits, [30_000, 60_000, 120_000, BACKOFF_MAX_MS, 15_000], 'first poll at once; back-off 2x per failure, capped at 2 min; normal after recovery')
   assert.ok(logs.some(l => l.includes('getTickersOfInterest failed (HTTP 403)')))
   assert.ok(logs.some(l => l.includes('recovered after 4 failure(s)')))
@@ -198,6 +198,26 @@ test('failures: no message, error type or status only, back-off doubling up to 2
   const src2 = appsyncSource({ target: TARGET, email: EMAIL, fetchImpl: aws2.fetchImpl, sleep: async ms => { waits2.push(ms) }, log: () => {} })
   for (let i = 0; i < 3; i++) await src2.receive()
   assert.deepEqual(waits2, [120_000, 120_000])
+})
+
+test('guest refused (the valkey-query fix deployed): a clear message, no response text; other Lambda errors unchanged', async () => {
+  const script: (() => Response)[] = [
+    // what AppSync returns when the Lambda throws Error('Unauthorized')
+    () => Response.json({ data: { getTickersOfInterest: null }, errors: [{ path: ['getTickersOfInterest'], data: null, errorType: 'Lambda:Unhandled', errorInfo: null, locations: [{ line: 1, column: 46 }], message: 'Unauthorized' }] }),
+    () => Response.json({ data: { getTickersOfInterest: null }, errors: [{ errorType: 'Lambda:Unhandled', message: `boom for ${EMAIL}` }] }),
+  ]
+  const aws = fakeAws((_c, n) => script[n - 1]())
+  const logs: string[] = []
+  const src = appsyncSource({ target: TARGET, email: EMAIL, fetchImpl: aws.fetchImpl, sleep: noWait, log: l => logs.push(l) })
+  const { out } = await captureConsole(async () => {
+    assert.deepEqual(await src.receive(), [])
+    assert.equal(src.stats.failure, 'guest-refused')
+    assert.deepEqual(await src.receive(), [])
+    assert.equal(src.stats.failure, 'Lambda:Unhandled')
+  })
+  assert.match(logs[0], /appsync poll failed: guest calls to getTickersOfInterest are refused \(use --source sqs\); next try in/)
+  assert.match(logs[1], /getTickersOfInterest failed \(Lambda:Unhandled\)/)
+  noSecrets(logs.join('\n') + out, 'guest-refused logs')
 })
 
 test('credentials: failures are typed without values; refreshed before expiry; identity id kept', async () => {

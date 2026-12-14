@@ -3,7 +3,12 @@
 <!--
   SAMPLE ONLY, NOT INSTALLED. Watchlist feed (docs/volume/LOCAL_RUN.md, "Watchlist feed from the customer's product
   watchlist"): polls the read-only AppSync query getTickersOfInterest every 60 s and writes the managed block of the
-  watchlist file. Starts 09:10 ET Mon-Fri (before the detector's 09:25 start, so the first tick at 09:45 covers the
+  watchlist file.
+
+  ENDING, LOCAL/SANDBOX ONLY: this feed calls getTickersOfInterest as a guest. From the deploy of the valkey-query fix
+  (guest callers refused; the email comes only from a browser session) it gets "guest calls to getTickersOfInterest
+  are refused" on every poll. The production feed is watchlist-feed-sqs.plist.example (every user's watchlist); the
+  two never run at the same time. Starts 09:10 ET Mon-Fri (before the detector's 09:25 start, so the first tick at 09:45 covers the
   whole list) and exits by itself at 16:05 ET (stop-at). Times below are the Mac's local time: this assumes the Mac
   runs on US Eastern time.
 

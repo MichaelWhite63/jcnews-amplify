@@ -71,7 +71,7 @@ Terminal B, the UI:
 VITE_ACCESS_DEV_API=http://localhost:8787 VITE_ACCESS_DATA_AUTH=iam npm run dev   # http://localhost:5173
 ```
 
-Both `VITE_` flags only take effect under `vite dev`; production builds ignore them. With `VITE_ACCESS_DATA_AUTH=iam`, news is read with the legacy guest mode, because the deployed API can't validate locally signed sessions.
+Both `VITE_` flags only take effect under `vite dev`; production builds ignore them. With `VITE_ACCESS_DATA_AUTH=iam`, news is read with the legacy guest mode, because the deployed API can't validate locally signed sessions. The server watchlist (`getTickersOfInterest`) refuses guests, so in this mode it is not prefilled from Valkey.
 
 Terminal C, mint a test link (it prints a `http://localhost:5173/?ticker=…&token=…` URL):
 

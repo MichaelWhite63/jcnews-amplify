@@ -56,7 +56,7 @@ flowchart LR
 | Backend | `amplify/backend.ts` | Registers the 2 new Lambdas, Secrets Manager IAM, WAF web ACL + association (`ACCESS_WAF=off` disables it) |
 | Lambdas | `amplify/functions/access-exchange/*`, `amplify/functions/access-authorizer/*` | Thin handlers around the shared core |
 | Core | `amplify/functions/access-shared/` | `config.ts` (env durations), `linkToken.ts` (signed link tokens; **vendored byte-for-byte into subscriptionServer**), `tokens.ts` (safeEqual/normalizeEmail), `jwt.ts` (HS256 with `kid` rotation), `service.ts` (mint, exchange, rotation, authorizer, revoke), `mysqlRepo.ts`, `runtime.ts` (Secrets Manager / env wiring), `identity.ts` (read `resolverContext`) |
-| Existing handlers | `amplify/functions/news-query/handler.ts`, `valkey-query/handler.ts` | When a session identity is present: email and allowedSources come from the authorizer (default deny on `[]`) |
+| Existing handlers | `amplify/functions/news-query/handler.ts`, `valkey-query/handler.ts` | When a session identity is present: email and allowedSources come from the authorizer (default deny on `[]`). `valkey-query` (`getTickersOfInterest`) takes the email **only** from the session and refuses every other caller (guest, IAM) with `Unauthorized` |
 | DB | `amplify/db/migrations/001_persons_tokens_valid_after.sql` | Additive: one nullable `persons` column |
 | UI | `src/access/accessSession.ts` (logic), `AccessProvider.tsx`, `AccessScreens.tsx`, `exchangeClient.ts`, `access.css`; `src/main.tsx`; `src/App.tsx` | Gate, storage, refresh, cross-tab sync, screens, header email + Sign out |
 | Hosting | `customHttp.yml`, `index.html` | `Referrer-Policy: no-referrer` and other headers |
@@ -231,6 +231,7 @@ Details, alarms and WAF rules are in `SUBSCRIPTION_SERVER_CHANGES.md`. Vendor AP
 
 Phase 1 secures the **UI**, not the **API**. Until phase 2, anyone with the public `amplify_outputs.json` can still:
 - call the reader operations with **guest IAM**, passing any `email` / `allowedSources` (guest callers keep the legacy behaviour);
+  **except `getTickersOfInterest`**, which refuses guests since the `valkey-query` fix (a user's watchlist was readable by anyone with their email);
 - call `publishNewArticle` and `notifyTickerOfInterest` as guest and push fake articles to subscribers;
 - subscribe to `onNewArticle` and receive **all sources**. Source filtering is still client-side; the server sets no subscription filters.
 
@@ -238,6 +239,6 @@ Phase 2 checklist:
 1. Remove `allow.guest()` from all reader queries, mutations and subscriptions in `amplify/data/resource.ts`. Keep it only on `exchangeToken`.
 2. Restrict `publishNewArticle`: give a dedicated publisher IAM role only `appsync:GraphQL` on `…/types/Mutation/fields/publishNewArticle`, and replace the Mac's long-lived `programmatic-access-account` keys with an assumed role. Verify in a sandbox how Gen 2's generic-IAM check treats it once guest access is gone. Alternatively, move the publisher into Amplify and use `allow.resource()`.
 3. Server-side subscription filtering: switch `onNewArticle` / `onTickerOfInterest` to JS resolvers that call `extensions.setSubscriptionFilter` from `ctx.identity.resolverContext` (sources; email).
-4. Default-deny in the handlers for *all* callers: no `resolverContext` → no rows. Then drop the `email` / `allowedSources` arguments from the schema.
+4. Default-deny in the handlers for *all* callers: no `resolverContext` → no rows. Then drop the `email` / `allowedSources` arguments from the schema. (Done for `getTickersOfInterest` in its handler; its `email` argument is still in the schema, ignored.)
 5. Turn off unauthenticated identities in the identity pool, or keep them only for the two access ops.
 6. Optional: per-request audit (person id, op) to CloudWatch, a CSP, and "sign out everywhere".
