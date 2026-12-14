@@ -156,17 +156,17 @@ test('WatchlistHeatmap without volumeOnly, or with a row that returns null, matc
   }
 })
 
-test('Tiles: day price change under the ratio (neutral, arrow for direction), in the tooltip, and nothing when null', async () => {
+test('Tiles: day price change under the ratio (green up / red down class, arrow kept), in the tooltip, and nothing when null', async () => {
   const { WatchlistHeatmap, WatchlistHeatmapII, renderToStaticMarkup, createElement } = await loadHeatmapII()
   const volumeFeed = handFeed({ 'MSFT US': 3.4, 'COTY US': 2.6, 'QUIET US': 2.2 })
   volumeFeed.state.dayChange.set('MSFT US', { pct: 2.3, atMs: NOW_MS })
   volumeFeed.state.dayChange.set('COTY US', { pct: -1.4, atMs: NOW_MS })
   const html = renderToStaticMarkup(createElement(WatchlistHeatmapII, { ...viz, volumeFeed, Heatmap: WatchlistHeatmap }))
   const btn = (tk: string) => html.match(new RegExp(`<button class="vonly-tile[^"]*" aria-label="${tk}:[^"]*"[^>]*>.*?</button>`, 's'))![0]
-  assert.match(btn('MSFT'), /<span class="vonly-ratio">3\.4x<\/span><span class="vonly-pct"><span class="vonly-arrow" aria-hidden="true">▲<\/span>\+2\.3%<\/span><span class="vonly-cap">No news<\/span>/)
-  assert.match(btn('COTY'), /<span class="vonly-ratio">2\.6x<\/span><span class="vonly-pct"><span class="vonly-arrow" aria-hidden="true">▼<\/span>−1\.4%<\/span>/)
+  assert.match(btn('MSFT'), /<span class="vonly-ratio">3\.4x<\/span><span class="vonly-pct vdc-up"><span class="vonly-arrow" aria-hidden="true">▲<\/span>\+2\.3%<\/span><span class="vonly-cap">No news<\/span>/)
+  assert.match(btn('COTY'), /<span class="vonly-ratio">2\.6x<\/span><span class="vonly-pct vdc-down"><span class="vonly-arrow" aria-hidden="true">▼<\/span>−1\.4%<\/span>/)
   assert.ok(!btn('QUIET').includes('vonly-pct'), 'null: nothing drawn, no placeholder')
-  assert.ok(!/—|vol-up|vol-down/.test(html.slice(html.indexOf('<section class="vonly"'))), 'no dash placeholder and no red/green classes')
+  assert.ok(!/—|vol-up|vol-down/.test(html.slice(html.indexOf('<section class="vonly"'))), 'no dash placeholder and none of the old vol-up / vol-down classes')
   const t = tiles(html)
   assert.match(t[0].label, /as of 10:40 AM ET\. Day change \+2\.3%\.$/)
   assert.match(t[1].label, /Day change −1\.4%\.$/)
@@ -183,7 +183,7 @@ test('Tiles: 0.0% has no arrow; a long change drops the arrow before anything is
   vf.state.dayChange.set('AAPL US', { pct: -123.4, atMs: NOW_MS })
   const list = selectVolumeOnly(vf, ['MSFT US', 'COTY US', 'AAPL US'], WATCHING, new Set(), NOW_MS)
   const html = renderToStaticMarkup(createElement(VolumeOnlyTiles, { tiles: list, span: 'this session', selected: null, onSelect: () => {}, displayTicker }))
-  const pcts = [...html.matchAll(/<span class="vonly-pct">(.*?)<\/span><span class="vonly-cap">/g)].map(m => m[1])
+  const pcts = [...html.matchAll(/<span class="vonly-pct vdc-\w+">(.*?)<\/span><span class="vonly-cap">/g)].map(m => m[1])
   assert.deepEqual(pcts, ['0.0%', '<span class="vonly-arrow" aria-hidden="true">▲</span>+12.3%', '−123.4%'])
 })
 

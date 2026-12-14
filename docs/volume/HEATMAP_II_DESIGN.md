@@ -163,6 +163,25 @@ Contrast, checked with the existing `contrastRatio` helper (>= 3:1, non-text UI 
 vs the track, every fill colour, the news red and the news amber; the track (or its outline) vs red and amber.
 The side panel (box selected) adds: **Volume 1.5x normal · Elevated · first ≥ 1.2x at 10:12 AM ET** (and ≥ 2x / ≥ 5x times when they exist) and, if `VolumeSparkline` fits, today's curve vs normal.
 
+### 3.5 Day price change on the boxes (2026-12-14)
+
+Every news box with a known day change shows it once, as "▲ +1.2%" / "▼ −8.7%" / "0.0%" (the one shared formatter, `heatmapBadge.ts`
+`dayChangeBadgeText`). **Where** (`src/volume/boxDayChange.ts`, one pure rule): after the ticker in the badge when `badgePct` has room
+(unchanged); otherwise in a small pill with the badge's dark background (`rgba(13,15,20,0.78)`), 8 px from the box's **bottom-left corner**;
+when the corner is taken, just **under the badge** (4 px below it); otherwise nowhere. A pill spot is used only when the pill (12-13 px bold,
+width estimated at 0.62 em per character + 6 px padding each side) stays inside the box, starts at least 4 px below the badge, ends at least
+4 px left of the gauge's room, and, on boxes that draw counts (min(w, h) >= 70), clears by 4 px the centred count of every section it
+overlaps horizontally. Headlines are kept clear through the optional `HeatmapStripe.box` hook: sections the pill reaches are shrunk by the
+same amount top and bottom before `fitHeadline` runs, so the shared fitting code is unchanged. Boxes with no ticker badge (w <= 44 or
+h <= 28) never get a pill. **No data** (no cumVolume event today, a null ratio, warm-up before 9:45 ET, offline): nothing, no dash and no
+"0.0%", as on the tiles; the box aria-label keeps "Day change +2.4%." when known, so the pill is `aria-hidden` and has no pointer events.
+Stale / closed: the last known change, not faded (as before).
+**Colours** (`src/volume/dayChange.css`, `DAY_CHANGE_COLORS`; the arrow stays, so colour is never the only signal): up `#86efac`, down
+`#fca5a5`, flat `#f0f2f8`, on the pill and on the badge's change text (now full opacity in Heatmap II). WCAG contrast on the pill/badge
+background over the High red / Medium amber: up 11.5 / 9.3, down 8.5 / 6.8, flat 14.4 / 11.6 (still >= 6.1 with the hover/glow brightening).
+The "Volume, no news" tiles colour the change the same way: dark theme the same colours on `#13161e` (12.9 / 9.5 / 16.2); light theme
+`#166534` / `#b91c1c` / `#111827` on `#eceef4` (6.2 / 5.6 / 15.3). Watchlist Heatmap I never gets the `vdc-*` classes or the pill.
+
 ## 4. Data flow
 
 ```

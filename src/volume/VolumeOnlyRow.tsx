@@ -2,7 +2,9 @@ import { fmtDayChange, fmtRatio, fmtTimeEtMs } from './volumeModel'
 import { VolumeStripe } from './VolumeStripe'
 import type { GaugeGeom } from './stripeModel'
 import { splitTiles, VOLUME_ONLY_MIN_RATIO, type VolumeOnlyTile } from './volumeOnlyModel'
+import { dayChangeClass } from './boxDayChange'
 import './volumeOnly.css'
+import './dayChange.css'
 
 /**
  * The gauge inside a 96 x 120 px tile: 12 px wide, 12 px from the tile's right edge, 100 px track (tall enough for the
@@ -27,12 +29,12 @@ export function tileLabel(tile: VolumeOnlyTile, span: string, displayTicker: (t:
   return `${displayTicker(tile.ticker)}: no High or Medium news ${span}. ${tile.info.label}${day}${first}`
 }
 
-/** The day change under the ratio: arrow + number in the tile's neutral text colour; nothing when null. */
+/** The day change under the ratio: arrow + number, green up / red down / neutral flat (dayChange.css); nothing when null. */
 function TilePct({ pct }: { pct: number | null }) {
   if (pct === null) return null
   const { arrow, num } = fmtDayChange(pct)
   return (
-    <span className="vonly-pct">
+    <span className={`vonly-pct ${dayChangeClass(pct)}`}>
       {arrow && num.length <= PCT_ARROW_MAX_CHARS && <span className="vonly-arrow" aria-hidden="true">{arrow}</span>}
       {num}
     </span>

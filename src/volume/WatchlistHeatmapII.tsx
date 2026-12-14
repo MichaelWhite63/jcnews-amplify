@@ -11,6 +11,8 @@ import { badgePct } from '../heatmapBadge'
 import { selectVolumeOnly } from './volumeOnlyModel'
 import { VolumeOnlyTiles } from './VolumeOnlyRow'
 import { devSourceWarning } from './volumeSource'
+import { boxDayChange, dayChangeClass, fitAroundPill } from './boxDayChange'
+import './dayChange.css'
 
 export interface WatchlistHeatmapIIProps extends WatchlistVizProps {
   volumeFeed: VolumeFeed
@@ -68,6 +70,18 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
       ),
       label: t => info(t).label,
       side: t => <StripeSide info={info(t)} state={state} ticker={normTicker(t)} dayChangePct={pct(t)} />,
+      // The day change: in the badge when it fits there (coloured), else a pill in the bottom-left corner when there
+      // is room (boxDayChange.ts), else nowhere. The box's aria-label already says "Day change +2.4%.".
+      box: (t, w, h, secs) => {
+        const p = pct(t)
+        const d = boxDayChange({ boxW: w, boxH: h, tickerLen: displayTicker(t).length, pct: p, reserve: gaugeGeom(w, h).reserve, secs })
+        if (d.where !== 'pill') return { node: null, fit: secs, pctClass: p === null ? '' : dayChangeClass(p) }
+        return {
+          node: <span className={`vdc-pill ${dayChangeClass(p!)}`} style={{ fontSize: d.font }} aria-hidden="true">{d.text}</span>,
+          fit: fitAroundPill(secs, d.rect),
+          pctClass: '',
+        }
+      },
     }
     // version changes on every applied flush (state is a mutable object kept in a ref).
   }, [version, state, watch, phase, nowMs, displayTicker])

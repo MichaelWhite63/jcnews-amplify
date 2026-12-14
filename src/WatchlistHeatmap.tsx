@@ -21,6 +21,21 @@ export interface HeatmapStripe {
   label(ticker: string): string
   /** Optional block under the ticker name in the side panel. */
   side?(ticker: string): ReactNode
+  /**
+   * Optional per-box extra (Watchlist Heatmap II's day-change pill), given the plain geometry of the box's drawn
+   * sections by level. Absent: the box renders exactly as without it.
+   */
+  box?(ticker: string, boxW: number, boxH: number, secs: Partial<Record<'High' | 'Medium', HeatmapSectionGeom>>): HeatmapBoxExtra
+}
+
+/** What HeatmapStripe.box adds to one box. */
+export interface HeatmapBoxExtra {
+  /** Drawn in the box after the ticker badge (absolutely positioned, aria-hidden, no pointer events); null = nothing. */
+  node: ReactNode
+  /** Section geometry the headline fitting uses instead of the plain one (kept clear of node). */
+  fit: Partial<Record<'High' | 'Medium', HeatmapSectionGeom>>
+  /** Extra class on the badge's day change text ('' = none). */
+  pctClass: string
 }
 
 /** Where a High / Medium section sits in its box (box coordinates, px), for fitting a label into it. */
@@ -179,13 +194,17 @@ export default function WatchlistHeatmap({
                 badge: w > 44 && h > 28 ? { right: badgeWidth(w, h, tkLen) + (bp?.width ?? 0), bottom: badgeBottom(w, h) } : null,
               }
             }
+            const more = stripe?.box ? stripe.box(c.ticker, w, h, {
+              ...(c.high > 0 ? { High: geomOf('High', c.high) } : {}),
+              ...(c.medium > 0 ? { Medium: geomOf('Medium', c.medium) } : {}),
+            }) : null
             // Colour says the level, so the label under the count is the level's newest headline (count only when it
             // does not fit); the full headline, time and source are the section's tooltip. Plain text (React escapes it).
             const section = (cls: string, n: number, level: 'High' | 'Medium') => {
               if (n <= 0) return false
               const stories = storiesOfLevel(c, level)
               const text = stories[0] ? headlineOf(stories[0]) : ''
-              const fit = !small && text ? fitHeadline(geomOf(level, n)) : null
+              const fit = !small && text ? fitHeadline(more?.fit[level] ?? geomOf(level, n)) : null
               return (
                 <div className={`viz-sec ${cls}`} style={{ flex: `${n} 1 0` }} title={sectionTip(level, stories)}>
                   {!small && <><span className="viz-n" style={{ fontSize: nSize }}>{n}</span>{fit && (
@@ -204,8 +223,9 @@ export default function WatchlistHeatmap({
                   {section('mid', c.medium, 'Medium')}
                 </div>
                 {w > 44 && h > 28 && <span className="viz-box-tk" style={{ fontSize: tkSize }}>{displayTicker(c.ticker)}{bp && (
-                  <span className="viz-badge-pct" style={{ fontSize: bp.font }}>{bp.text}</span>
+                  <span className={more?.pctClass ? `viz-badge-pct ${more.pctClass}` : 'viz-badge-pct'} style={{ fontSize: bp.font }}>{bp.text}</span>
                 )}</span>}
+                {more?.node}
                 {sw > 0 && stripe!.node(c.ticker, w, h)}
               </button>
             )
