@@ -15,10 +15,14 @@ export interface MessageSource {
   delete(messages: QueueMessage[]): Promise<number>
 }
 
+/** status 0 = no HTTP answer (type NetworkError or Timeout). Messages carry the type and status only. */
 export class SqsError extends Error {
-  constructor(public type: string, public status: number) { super(`SQS ${type} (HTTP ${status})`) }
-  get retryable() { return this.status >= 500 || this.status === 429 || /Throttl|RequestThrottled|OverLimit|ServiceUnavailable|InternalError/.test(this.type) }
+  constructor(public type: string, public status: number) { super(status ? `SQS ${type} (HTTP ${status})` : `SQS ${type}`); this.name = 'SqsError' }
+  get retryable() { return this.status === 0 || this.status >= 500 || this.status === 429 || /Throttl|RequestThrottled|OverLimit|ServiceUnavailable|InternalError|BadResponse/.test(this.type) }
 }
+
+/** A call (the 20 s long poll included) that has not answered after this long is abandoned and retried. */
+export const SQS_CALL_TIMEOUT_MS = 35_000
 
 export function queueRegion(queueUrl: string): string {
   let u: URL
@@ -26,6 +30,9 @@ export function queueRegion(queueUrl: string): string {
   if (u.protocol !== 'https:') throw new ConfigError('VOLUME_WATCHLIST_QUEUE_URL must use https')
   const m = /^sqs\.([a-z0-9-]+)\.amazonaws\.com$/.exec(u.hostname)
   if (!m) throw new ConfigError('VOLUME_WATCHLIST_QUEUE_URL must be an sqs.<region>.amazonaws.com queue URL')
+  if (!/^\/\d{12}\/[A-Za-z0-9_-]{1,80}$/.test(u.pathname) || u.search || u.hash || u.username || u.port) {
+    throw new ConfigError('VOLUME_WATCHLIST_QUEUE_URL must be https://sqs.<region>.amazonaws.com/<account>/<queue name>')
+  }
   return m[1]
 }
 
@@ -46,9 +53,19 @@ export function sqsSource(opts: {
       url: endpoint, headers: { 'content-type': 'application/x-amz-json-1.0', 'x-amz-target': `AmazonSQS.${op}` },
       body, region, service: 'sqs', creds: opts.creds(), now: now(),
     })
-    const res = await doFetch(endpoint, { method: 'POST', headers, body, signal })
-    const text = await res.text()
-    if (res.ok) return text ? JSON.parse(text) : {}
+    const timeout = AbortSignal.timeout(SQS_CALL_TIMEOUT_MS)
+    let res: Response
+    let text: string
+    try {
+      res = await doFetch(endpoint, { method: 'POST', headers, body, signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
+      text = await res.text()
+    } catch {
+      // The fetch error may carry the URL: only its class is kept.
+      throw new SqsError(timeout.aborted && !signal?.aborted ? 'Timeout' : 'NetworkError', 0)
+    }
+    if (res.ok) {
+      try { return text ? JSON.parse(text) : {} } catch { throw new SqsError('BadResponse', res.status) }
+    }
     let type = 'Error'
     try { type = String(JSON.parse(text).__type ?? type).split('#').pop() ?? type } catch { /* not JSON */ }
     throw new SqsError(type, res.status)

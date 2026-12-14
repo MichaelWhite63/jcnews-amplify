@@ -5,13 +5,15 @@
  *
  *   (cd amplify && VOLUME_WATCHLIST_EMAIL='<customer-email>' npx tsx scripts/volume/watchlist-consumer.ts --source appsync)
  *   (cd amplify && npx tsx scripts/volume/watchlist-consumer.ts --source files ./my-messages --out /tmp/x.txt)
- *   (cd amplify && VOLUME_WATCHLIST_QUEUE_URL=... npx tsx scripts/volume/watchlist-consumer.ts --source sqs)  # Phase B
+ *   (cd amplify && VOLUME_WATCHLIST_QUEUE_URL='<queue-url>' npx tsx scripts/volume/watchlist-consumer.ts --source sqs)  # all users
  *
  * Options:
- *   --source sqs|files|appsync  required. sqs: queue URL from VOLUME_WATCHLIST_QUEUE_URL (never logged);
+ *   --source sqs|files|appsync  required. sqs (production, every user's watchlist): queue URL from
+ *                             VOLUME_WATCHLIST_QUEUE_URL (https://sqs.<region>.amazonaws.com/<account>/<name>; never logged);
  *                             files: the folder given as the next argument (every *.json = one message body; run once);
  *                             appsync: polls the read-only query getTickersOfInterest(email) with the identity pool's
- *                             guest credentials (the same call the UI makes on load)
+ *                             guest credentials (one user only; local/sandbox only: it stops working once the
+ *                             valkey-query fix that refuses guest callers is deployed)
  *   --out PATH                default local-dev/volume/watchlist/extra_symbols.txt (inside this repo). Pointing it at
  *                             the detector's data/extra_symbols.txt is a Phase B decision (docs/volume/AWS_PHASE_B_RUNBOOK.md)
  *   --state-dir DIR           default local-dev/volume/watchlist-state
@@ -21,7 +23,9 @@
  *   --outputs PATH            appsync: amplify_outputs.json to read the API URL, region and identity pool from (default
  *                             <repo>/amplify_outputs.json; read at start-up, nothing from it is printed)
  *   --interval S              appsync: seconds between polls (default 60, minimum 15; back-off up to 120 s after a failure)
- *   --once                    appsync: one poll, write, print counts, exit
+ *   --once                    sqs: one receive (long poll up to 20 s), appsync: one poll; then write, print counts, exit
+ *   --max-symbols N           daily cap on the union (default 1500, 0 = no cap); names beyond it are dropped for the
+ *                             day and counted as "capped" in the log
  *   --stop-at HH:MM           exit (code 0) at this ET time, e.g. 16:05 for a LaunchAgent started before the open
  *   --test-allow-loopback     TESTS ONLY: accept an http://127.0.0.1 data.url in --outputs (a local fake AppSync)
  * Exit codes: 0 done / stopped, 2 bad configuration, 1 unexpected error.
@@ -33,9 +37,10 @@ import { parseArgs } from 'node:util'
 import { ConfigError, resolveCredentials } from './publisher/credentials'
 import { etParts } from '../../functions/volume-ingest/volumeCore'
 import { nodeFs } from './publisher/nodeFs'
-import { WatchlistConsumer } from './watchlist/consumer'
+import { DEFAULT_MAX_SYMBOLS, WatchlistConsumer } from './watchlist/consumer'
+import { runLoop } from './watchlist/runLoop'
 import { appsyncSource, DEFAULT_INTERVAL_MS, MIN_INTERVAL_MS, targetFromOutputs, type PollStats } from './watchlist/appsyncSource'
-import { filesSource, sqsSource, SqsError, type MessageSource } from './watchlist/sqs'
+import { filesSource, sqsSource, type MessageSource } from './watchlist/sqs'
 
 const REPO = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..')
 
@@ -50,6 +55,7 @@ function setup() {
         'email-env': { type: 'string', default: 'VOLUME_WATCHLIST_EMAIL' }, outputs: { type: 'string' },
         interval: { type: 'string' }, once: { type: 'boolean', default: false },
         'test-allow-loopback': { type: 'boolean', default: false }, 'stop-at': { type: 'string' },
+        'max-symbols': { type: 'string' },
       },
     })
   } catch (e) { throw new ConfigError(e instanceof Error ? e.message : String(e)) }
@@ -69,6 +75,7 @@ function setup() {
     if (!url) throw new ConfigError('VOLUME_WATCHLIST_QUEUE_URL is not set')
     const { creds, source: from } = resolveCredentials(process.env, o.profile!)
     source = sqsSource({ queueUrl: url, creds: () => creds })
+    once = o.once!
     console.log(`[volume-watch] SQS source, credentials from ${from === 'env' ? 'the environment' : `profile ${o.profile}`}`)
   } else if (o.source === 'appsync') {
     const envName = o['email-env']!
@@ -95,9 +102,11 @@ function setup() {
     if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) throw new ConfigError('--stop-at must be HH:MM (ET)')
     stopAtMin = Number(m[1]) * 60 + Number(m[2])
   }
+  const maxSymbols = o['max-symbols'] === undefined ? DEFAULT_MAX_SYMBOLS : Number(o['max-symbols'])
+  if (!/^\d+$/.test(o['max-symbols'] ?? '0') || !Number.isSafeInteger(maxSymbols)) throw new ConfigError('--max-symbols must be a whole number (0 = no cap)')
   const out = resolve(o.out ?? join(REPO, 'local-dev/volume/watchlist/extra_symbols.txt'))
   const stateDir = resolve(o['state-dir'] ?? join(REPO, 'local-dev/volume/watchlist-state'))
-  return { consumer: new WatchlistConsumer({ source, fs: nodeFs, out, stateDir }), once, stats, stopAtMin }
+  return { consumer: new WatchlistConsumer({ source, fs: nodeFs, out, stateDir, maxSymbols }), once, stats, stopAtMin }
 }
 
 let s: ReturnType<typeof setup>
@@ -122,28 +131,14 @@ if (stopAtMin !== null) {
 
 try {
   consumer.start()
-  let failures = 0
-  let wroteAny = false
-  while (!ac.signal.aborted) {
-    try {
-      if ((await consumer.round(ac.signal)).wrote) wroteAny = true
-      failures = 0
-      if (once) break
-    } catch (e) {
-      if (ac.signal.aborted) break
-      if (e instanceof SqsError && !e.retryable) { console.error(`[volume-watch] ${e.message}: stopping`); process.exit(2) }
-      failures++
-      const wait = Math.min(60_000, 1000 * 2 ** Math.min(failures, 6)) * (0.5 + Math.random())
-      console.error(`[volume-watch] round failed (${e instanceof SqsError ? e.message : e instanceof Error ? e.name : 'error'}); retry in ${Math.round(wait / 1000)} s`)
-      await new Promise(r => setTimeout(r, wait))
-    }
-  }
+  const { exitCode, wroteAny } = await runLoop({ consumer, signal: ac.signal, once })
+  if (exitCode !== 0) process.exit(exitCode)
   const t = consumer.totals
   if (stats) {
     console.log(`[volume-watch] appsync: ${stats.polls} poll(s), last outcome ${stats.outcome ?? 'none'}` +
       `${stats.failure ? ` (${stats.failure})` : ''}, ${stats.returned} symbol(s) returned by the last successful poll`)
   }
-  console.log(`[volume-watch] stopped: ${t.messages} message(s), +${t.added} symbol(s), ${consumer.symbols.length} today, skipped symbols ${t.skippedSymbols}, ignored ${t.ignored}, malformed ${t.malformed}, stale ${t.stale}, managed block ${wroteAny ? 'written' : 'unchanged'}`)
+  console.log(`[volume-watch] stopped: ${t.messages} message(s), +${t.added} symbol(s), ${consumer.symbols.length} today, skipped symbols ${t.skippedSymbols}, ignored ${t.ignored}, malformed ${t.malformed}, stale ${t.stale}, capped ${t.capped}, managed block ${wroteAny ? 'written' : 'unchanged'}`)
   process.exit(0)
 } catch (e) {
   console.error(`[volume-watch] unexpected error: ${e instanceof Error ? e.name : e}`)
