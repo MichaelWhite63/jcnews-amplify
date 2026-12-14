@@ -246,6 +246,41 @@ npx tsx scripts/volume/watchlist-consumer.ts --source files <folder of *.json SN
 # writes the managed block of local-dev/volume/watchlist/extra_symbols.txt (gitignored); --out <file> to choose another
 ```
 
+### Watchlist feed from the customer's product watchlist (AppSync read, no new AWS)
+
+The detector gives a stock a 1.2x flag level and a once-a-minute `tick` event (a gauge on Heatmap II even below 1x)
+only if the stock is in its watchlist file. `--source appsync` fills that file from the customer's product watchlist:
+every 60 s it runs the read-only query `getTickersOfInterest(email)`, the same call the UI makes on load, signed with
+the identity pool's guest credentials (TraFix -> subscriptionServer -> Valkey `interestList:<customer-email>` ->
+AppSync). No SQS queue or other new AWS resource is needed.
+
+```bash
+cd ~/Documents/jcnews/Amplify/amplify
+VOLUME_WATCHLIST_EMAIL='<customer-email>' npx tsx scripts/volume/watchlist-consumer.ts --source appsync
+# one poll, counts only, then exit:   ... --source appsync --once
+# stop by itself at 16:05 ET:         ... --source appsync --stop-at 16:05
+```
+
+- **The email** comes from the environment only (`VOLUME_WATCHLIST_EMAIL`, or `--email-env NAME`). Put it on your
+  own command line; it is never printed, logged, stored in the state files or written into the output file.
+- **API**: URL, region and identity pool are read from `amplify_outputs.json` at the repo root (`--outputs PATH` for
+  another). Nothing from it is printed. The URL must be an https AppSync endpoint (`--test-allow-loopback` is for
+  tests with a local fake only).
+- **Where it writes**: the managed block of `--out`, by default `local-dev/volume/watchlist/extra_symbols.txt`
+  (gitignored, scratch), and the day set in `local-dev/volume/watchlist-state/<date>.txt`. Only bare US tickers
+  (`MU US` -> `MU`); other exchanges are counted as skipped. Lines outside the block are kept; the block is rewritten
+  atomically and only when it changes.
+- **Timing**: the first poll runs at once, then every 60 s (`--interval S`, minimum 15). A failed call logs only the
+  HTTP status or error type and backs off (2x per failure, at most 2 minutes). The detector checks the file's
+  modification time every 15-second poll, so a new symbol is watched within about 15 s of being written (no restart).
+- **The list only grows during the day**: a symbol that leaves the customer's list stays in the block (and in the
+  detector's own day list, `data/watchlist_state/<date>.txt`) until midnight ET; then the block starts empty.
+- **Pointing it at the detector** (`--out ~/Documents/newsTrades/live/data/extra_symbols.txt`) changes which names the
+  live detector tracks. **That is Michael's decision**; the safe order is to run with the default `--out` first, look
+  at the block, then re-run with the detector's file. Start it before 09:25 ET so the first tick (09:45) covers the
+  whole list; stop it after 16:05 ET. A LaunchAgent sample (not installed) is in
+  [watchlist-feed.plist.example](watchlist-feed.plist.example).
+
 ## Watchlist Heatmap II and the Saturday test
 
 Design: [HEATMAP_II_DESIGN.md](HEATMAP_II_DESIGN.md). **WATCHLIST HEATMAP II** is the Watchlist Heatmap (news logic
@@ -414,7 +449,7 @@ Saturday steps (dev server and UI started as in steps 1-3 above; before 9:45 AM 
 | Heatmap II screen, stripes, tests, flag | Deploying the AppSync schema (`onVolumeBatch` / `getVolumeSnapshot` / `publishVolumeBatch`), the table and the publisher user: the code is in `backend.ts` / `amplify/volume/volumeResources.ts`, not deployed |
 | Volume values from the dev server (`publish-volume.mjs`, `fake-publisher.ts`, replay) | The publisher's access key (profile `jcnews-volume-publisher`) and `--target appsync` against a real URL |
 | **The detector publisher** tailing real detector files to the dev server (`publish-detector.ts --target dev`, below) | The SQS queue (`infra/volume-watchlist-queue.yaml`) and `watchlist-consumer.ts --source sqs` |
-| **The watchlist consumer** on made-up message files (`watchlist-consumer.ts --source files`, below) | Pointing the consumer at the detector's `data/extra_symbols.txt` (a decision with the detector owner) |
+| **The watchlist consumer** on made-up message files (`watchlist-consumer.ts --source files`, below) and on the customer's product watchlist (`--source appsync`: the existing read-only `getTickersOfInterest` query, below) | Pointing the consumer at the detector's `data/extra_symbols.txt` (a decision with the detector owner; with `--source appsync` it is possible today, see below) |
 | News from `publish-article.mjs` via the **deployed** news AppSync (needs internet and the JCNews profile) | Production UI showing real volume (the flag stays off in production until then) |
 | Replay of real detector output files | Checking with real guest credentials that guest IAM can neither read nor publish (`guest-auth-check.mjs`) |
 

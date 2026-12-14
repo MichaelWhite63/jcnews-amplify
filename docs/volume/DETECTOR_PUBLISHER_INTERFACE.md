@@ -8,7 +8,7 @@ The JC News side adds two **separate processes** on the Mac. Neither imports det
 | Process | Reads | Writes |
 |---|---|---|
 | **Publisher** `amplify/scripts/volume/publish-detector.ts` | your `alerts_cum/` JSONL files (**read-only**) | AppSync (or the local dev server); its own cursor in the Amplify repo (`local-dev/volume/publisher-state/`) |
-| **Watchlist consumer** `amplify/scripts/volume/watchlist-consumer.ts` | the SQS queue on the ticker-of-interest topic | one marked block in a watchlist file (see below); its own day file in the Amplify repo |
+| **Watchlist consumer** `amplify/scripts/volume/watchlist-consumer.ts` | the SQS queue on the ticker-of-interest topic, or (`--source appsync`) the customer's product watchlist through the read-only AppSync query `getTickersOfInterest` | one marked block in a watchlist file (see below); its own day file in the Amplify repo |
 
 ## 1. What the publisher reads (no change needed)
 
@@ -71,6 +71,19 @@ instead of the derived numbers (the `asOf` then shows when the detector last pol
   by modification time every poll, so no restart is needed.
 - The block holds the union of today's users' lists (ET date). At midnight ET the block is emptied; your detector's
   own day list (`data/watchlist_state/D.txt`) keeps the day's symbols as before.
+- **Source without the SQS queue** (`--source appsync`, available now): instead of SNS messages the consumer polls
+  the customer's product watchlist every 60 s with the read-only AppSync query `getTickersOfInterest(email)` (the
+  call the UI makes on load; guest credentials of the identity pool; the email comes from `VOLUME_WATCHLIST_EMAIL`
+  and is never written anywhere). The answer goes through the same parser, day-set union, state file and managed
+  block, so everything above holds: bare US tickers only, atomic rewrite only on change, the list only grows during
+  the ET day, emptied at midnight ET. The detector then applies its watchlist rules to those names: 1.2x / clear 1.1
+  and a `tick` event every minute from 09:45 (2.0x / clear 1.8 for everyone else), within ~15 s of the file change.
+  ```
+  cd ~/Documents/jcnews/Amplify/amplify
+  VOLUME_WATCHLIST_EMAIL='<customer-email>' npx tsx scripts/volume/watchlist-consumer.ts --source appsync \
+    --out ~/Documents/newsTrades/live/data/extra_symbols.txt      # only after Michael decides; default --out is scratch
+  ```
+  Details and timing: [LOCAL_RUN.md](LOCAL_RUN.md), "Watchlist feed from the customer's product watchlist".
 - **Alternative** (needs a detector change): the consumer writes a separate file (for example
   `data/extra_symbols.jcnews.txt`) and the detector reads both. Tell Michael which you prefer.
 
