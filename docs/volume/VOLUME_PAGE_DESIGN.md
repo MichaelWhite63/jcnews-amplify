@@ -551,17 +551,21 @@ sends `Message: JSON.stringify(resolverArgs)` with **no MessageAttributes and no
   `event` values. The body has no timestamp; use the envelope `Timestamp`.
 * The existing Lambda `readSNSTickersOfInterestThenWriteToAmplify` stays subscribed; adding a queue does not change it.
 
-**Who reads it:** the **detector on Michael's Mac** (`~/Documents/newsTrades/live/bin/lv_detector.py`). It long-polls
-`ReceiveMessage`, parses each message, adds the symbols to its watchlist set, then deletes the message. It needs
-AWS credentials on the Mac limited to `sqs:ReceiveMessage`, `sqs:DeleteMessage` and `sqs:GetQueueAttributes` on
-that one queue. Keep messages up to 14 days (default 4) so a detector restart during the day loses nothing.
+**Who reads it (as built):** the **watchlist consumer on Michael's Mac** (`amplify/scripts/volume/watchlist-consumer.ts
+--source sqs`), not the detector itself. It long-polls `ReceiveMessage`, parses each message, adds the symbols to the
+day's union, writes the managed block of the detector's watchlist file, then deletes the message
+([DETECTOR_PUBLISHER_INTERFACE.md](DETECTOR_PUBLISHER_INTERFACE.md) section 3). It uses AWS credentials limited to
+`sqs:ReceiveMessage`, `sqs:DeleteMessage` and `sqs:GetQueueAttributes` on that one queue. Messages are kept at most
+**1 day** (dead-letter queue 2 days): they hold emails, and only today's are useful. A daily cap (1,500 symbols by
+default) bounds what junk calls to the public mutations can add. Tickers a user added before the queue existed are
+not replayed (the first-day gap; seeding in the runbook, B3).
 Because the email is in the message, the detector can keep per-user sets if ever needed; for ticks it only
 needs the union. Emails are personal data: do not log them.
 
 **Restart backfill (Michael's decision):** after a restart the detector reloads **its own saved watchlist file
-for the day**. The detector writes each symbol it learns from the queue to that file as messages arrive, and on
-start-up reads it back (ignoring it if it is from an earlier day). Messages that arrived while it was down stay
-in the queue (retention) and are read after the restart. No union query is needed.
+for the day**, and the consumer reloads its own day state (`<state-dir>/<date>.txt`, ignored if from an earlier
+day). Messages that arrived while the consumer was down stay in the queue (retention, 1 day) and are read after
+the restart. No union query is needed.
 Local stage: no SQS. The detector reads a local file of "XXX US" lines behind the same reader interface, so
 moving to SQS later is a config change.
 

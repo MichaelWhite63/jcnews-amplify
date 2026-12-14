@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  SAMPLE ONLY, NOT INSTALLED. All-user watchlist feed (docs/volume/LOCAL_RUN.md, "Watchlist feed for all users (SQS)";
+  docs/volume/AWS_PHASE_B_RUNBOOK.md B3): long-polls the SQS queue on the ticker-of-interest SNS topic and writes the
+  union of every user's tickers for the ET day into the managed block of the watchlist file. Starts 09:10 ET Mon-Fri
+  (before the detector's 09:25 start, so the first tick at 09:45 covers the list) and exits by itself at 16:05 ET
+  (stop-at). Times below are the Mac's local time: this assumes the Mac runs on US Eastern time.
+
+  No secret is in this file. The queue URL is read at start from a file you create yourself (runbook B3.3):
+      mkdir -p ~/.config/jcnews && chmod 700 ~/.config/jcnews
+      (write the stack output QueueUrl into ~/.config/jcnews/watchlist-queue-url, never print it)
+      chmod 600 ~/.config/jcnews/watchlist-queue-url
+  The wrapper refuses to start if that file is readable by anyone but you. The AWS key is NOT here: the consumer
+  reads the profile jcnews-volume-watchlist from ~/.aws/credentials (runbook B3.2).
+
+  As written, the feed writes the SCRATCH file (local-dev/volume/watchlist/extra_symbols.txt). Feeding the live
+  detector means adding  - -out /Users/michaelwhite/Documents/newsTrades/live/data/extra_symbols.txt  (without the
+  space between the dashes) to the command: that is Michael's decision, made with the detector owner.
+
+  ONE FEED ONLY: this SQS feed replaces the appsync feed (watchlist-feed.plist.example, label
+  ai.jcnews.volume-watchlist). The two must never run at the same time on the same out file and state folder. The
+  SQS feed wins: remove the appsync LaunchAgent before installing this one. The appsync feed stops working anyway
+  once the valkey-query fix (guest callers of getTickersOfInterest refused) is deployed.
+
+  Install (outside 07:15-19:00 ET):
+      launchctl bootout gui/$(id -u)/ai.jcnews.volume-watchlist 2>/dev/null; rm -f ~/Library/LaunchAgents/ai.jcnews.volume-watchlist.plist
+      cp docs/volume/watchlist-feed-sqs.plist.example ~/Library/LaunchAgents/ai.jcnews.volume-watchlist-sqs.plist
+      chmod 600 ~/Library/LaunchAgents/ai.jcnews.volume-watchlist-sqs.plist
+      launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai.jcnews.volume-watchlist-sqs.plist
+  Remove:
+      launchctl bootout gui/$(id -u)/ai.jcnews.volume-watchlist-sqs
+  Log (counts only, never an email or the queue URL): ~/Library/Logs/jcnews-volume-watchlist-sqs.log
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>ai.jcnews.volume-watchlist-sqs</string>
+  <key>WorkingDirectory</key><string>/Users/michaelwhite/Documents/jcnews/Amplify/amplify</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string><string>-c</string>
+    <string>f="$HOME/.config/jcnews/watchlist-queue-url"; [ -f "$f" ] &amp;&amp; [ "$(stat -f %Lp "$f")" = 600 ] || { echo "[volume-watch] $f missing or not mode 600: not starting"; exit 2; }; VOLUME_WATCHLIST_QUEUE_URL="$(cat "$f")" exec /opt/homebrew/bin/npx tsx scripts/volume/watchlist-consumer.ts --source sqs --stop-at 16:05</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/bin:/bin</string>
+    <key>AWS_REGION</key><string>us-east-2</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>9</integer><key>Minute</key><integer>10</integer></dict>
+    <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>9</integer><key>Minute</key><integer>10</integer></dict>
+    <dict><key>Weekday</key><integer>3</integer><key>Hour</key><integer>9</integer><key>Minute</key><integer>10</integer></dict>
+    <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>9</integer><key>Minute</key><integer>10</integer></dict>
+    <dict><key>Weekday</key><integer>5</integer><key>Hour</key><integer>9</integer><key>Minute</key><integer>10</integer></dict>
+  </array>
+  <!-- Restarted after any non-zero exit (crash; exit 2 = configuration error or a non-retryable SQS error such as
+       AccessDenied: launchd retries every 10 s, so check the log), never after the 16:05 stop (exit 0). This key also
+       starts the job when it is loaded; loaded after 16:05 it exits at once. -->
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>StandardOutPath</key><string>/Users/michaelwhite/Library/Logs/jcnews-volume-watchlist-sqs.log</string>
+  <key>StandardErrorPath</key><string>/Users/michaelwhite/Library/Logs/jcnews-volume-watchlist-sqs.log</string>
+</dict>
+</plist>

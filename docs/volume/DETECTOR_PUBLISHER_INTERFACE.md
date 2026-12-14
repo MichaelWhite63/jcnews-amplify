@@ -71,19 +71,30 @@ instead of the derived numbers (the `asOf` then shows when the detector last pol
   by modification time every poll, so no restart is needed.
 - The block holds the union of today's users' lists (ET date). At midnight ET the block is emptied; your detector's
   own day list (`data/watchlist_state/D.txt`) keeps the day's symbols as before.
-- **Source without the SQS queue** (`--source appsync`, available now): instead of SNS messages the consumer polls
-  the customer's product watchlist every 60 s with the read-only AppSync query `getTickersOfInterest(email)` (the
-  call the UI makes on load; guest credentials of the identity pool; the email comes from `VOLUME_WATCHLIST_EMAIL`
-  and is never written anywhere). The answer goes through the same parser, day-set union, state file and managed
-  block, so everything above holds: bare US tickers only, atomic rewrite only on change, the list only grows during
-  the ET day, emptied at midnight ET. The detector then applies its watchlist rules to those names: 1.2x / clear 1.1
-  and a `tick` event every minute from 09:45 (2.0x / clear 1.8 for everyone else), within ~15 s of the file change.
+- **The production source: every user's watchlist from the SQS queue** (`--source sqs`). Each user's ticker of
+  interest (TraFix -> subscriptionServer -> SNS topic `sendTickerFromApolloServerToAmplify`) lands in an SQS queue;
+  the consumer merges the **union of all users' tickers** for the ET day into the block above. The detector then
+  applies its watchlist rules to those names: 1.2x / clear 1.1 and a `tick` event every minute from 09:45 (2.0x /
+  clear 1.8 for everyone else), within ~15 s of the file change.
+  - **Tickers only, emails never stored.** The queue messages carry the user's email; the consumer reads only the
+    symbols. No email reaches the file, the state files or the log.
+  - **Cap:** at most 1,500 symbols a day by default (`--max-symbols N`, 0 = no cap). Anyone can call the public
+    ticker mutations with any symbols; past the cap, names are dropped for the day and counted (`capped N` in the
+    log), so your detector never gets an unbounded list of names to baseline.
+  - **The first-day gap:** a ticker is published only the first time a user asks for it that day. On the day the
+    queue goes live, tickers users added before it existed do not arrive; Michael seeds them by hand (or the switch
+    is made in the evening). From the next day on the list is complete.
   ```
   cd ~/Documents/jcnews/Amplify/amplify
-  VOLUME_WATCHLIST_EMAIL='<customer-email>' npx tsx scripts/volume/watchlist-consumer.ts --source appsync \
+  VOLUME_WATCHLIST_QUEUE_URL='<queue-url>' npx tsx scripts/volume/watchlist-consumer.ts --source sqs \
     --out ~/Documents/newsTrades/live/data/extra_symbols.txt      # only after Michael decides; default --out is scratch
   ```
-  Details and timing: [LOCAL_RUN.md](LOCAL_RUN.md), "Watchlist feed from the customer's product watchlist".
+  Details: [LOCAL_RUN.md](LOCAL_RUN.md), "Watchlist feed for all users (SQS)"; deployment:
+  [AWS_PHASE_B_RUNBOOK.md](AWS_PHASE_B_RUNBOOK.md) B3.
+- **The one-user AppSync source** (`--source appsync`, local/sandbox only, ending): polls ONE user's product
+  watchlist with the read-only query `getTickersOfInterest(email)` as a guest. The `valkey-query` fix refuses guest
+  callers, so it stops working against production once that fix is deployed; the SQS source replaces it. The two
+  never run at the same time on the same file.
 - **Alternative** (needs a detector change): the consumer writes a separate file (for example
   `data/extra_symbols.jcnews.txt`) and the detector reads both. Tell Michael which you prefer.
 

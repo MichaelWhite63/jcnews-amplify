@@ -217,6 +217,14 @@ without resending what it already delivered; missed heartbeats are not replayed.
 The bypass UI has no session, so it would call AppSync as a guest, and AppSync refuses guests on volume (intended).
 It gets live volume from the local dev server instead; the publisher feeds both.
 
+**Watchlist prefill after the `valkey-query` guest fix.** On load the UI asks `getTickersOfInterest` for the user's
+Valkey watchlist. The bypass UI makes that call as a guest, and once the fix is deployed guests are refused: the
+bypass UI then no longer prefills the user's watchlist from Valkey (it starts from the browser's own
+`interestTickers` and the tickers you search). This is intended; there is no guest switch. To see a user's real
+watchlist locally, open the UI with a minted access link (a real session; [docs/access/LOCAL_TESTING.md](../access/LOCAL_TESTING.md)).
+The detector side does not need the UI: the SQS feed ("Watchlist feed for all users (SQS)" below) gives it every
+user's names.
+
 ```bash
 # terminal 1: dev server (http://127.0.0.1:8790)
 cd ~/Documents/jcnews/Amplify/amplify && npx tsx scripts/volume/dev-server.ts
@@ -246,7 +254,65 @@ npx tsx scripts/volume/watchlist-consumer.ts --source files <folder of *.json SN
 # writes the managed block of local-dev/volume/watchlist/extra_symbols.txt (gitignored); --out <file> to choose another
 ```
 
-### Watchlist feed from the customer's product watchlist (AppSync read, no new AWS)
+### Watchlist feed for all users (SQS)
+
+The production watchlist feed. Every user's "ticker of interest" (TraFix -> subscriptionServer `initialRelevance(s)`
+-> SNS topic `sendTickerFromApolloServerToAmplify`) reaches an SQS queue (`infra/volume-watchlist-queue.yaml`,
+deployed by hand: [AWS_PHASE_B_RUNBOOK.md](AWS_PHASE_B_RUNBOOK.md) B3). `--source sqs` long-polls it and writes the
+**union of every user's tickers for the ET day** into the managed block, so every user's names get the detector's
+1.2x level, the per-minute `tick` and the day's price change, not only one customer's.
+
+```bash
+cd ~/Documents/jcnews/Amplify/amplify
+# the queue URL from a mode-600 file (runbook B3.3); never paste it into chat or a log
+VOLUME_WATCHLIST_QUEUE_URL='<queue-url>' npx tsx scripts/volume/watchlist-consumer.ts --source sqs
+# one receive (up to 20 s), counts only, then exit:  ... --source sqs --once
+# stop by itself at 16:05 ET:                         ... --source sqs --stop-at 16:05
+# scratch files for a dry run:                        ... --out /tmp/watchlist-dry/extra_symbols.txt --state-dir /tmp/watchlist-dry/state
+```
+
+- **Credentials**: `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` from the environment, else the profile
+  `jcnews-volume-watchlist` of `~/.aws/credentials` (`--profile NAME` for another). The reader user may only
+  receive and delete on that one queue. The queue URL must be `https://sqs.<region>.amazonaws.com/<account>/<name>`
+  (region us-east-2); it is never printed.
+- **Messages carry user emails**; only the tickers are kept. No email is logged or written to the state or output
+  file. The queue keeps messages at most 1 day (the dead-letter queue 2 days).
+- **What it writes**: the same managed block and state files as the other sources (defaults
+  `local-dev/volume/watchlist/extra_symbols.txt` and `local-dev/volume/watchlist-state/<date>.txt`). Bare US tickers
+  only (`MU US` -> `MU`); the list only grows during the ET day and starts empty at midnight ET; a message sent before
+  midnight and read after it is skipped as stale. Every message is deleted after both files are written, junk
+  included (counted, not retried). A failed write deletes nothing (the queue redelivers).
+- **Daily cap**: at most 1,500 symbols a day (`--max-symbols N`, `0` = no cap). The public ticker mutations take any
+  email and any symbols, so a flood could otherwise grow the detector's list (and its on-the-spot baselines) without
+  bound. Names beyond the cap are dropped for the day and counted.
+- **Reading the log** (counts only), one line per round that received something or changed the file:
+  `[volume-watch] 2026-12-14: 3 message(s), +2 symbol(s) (41 today), skipped symbols 1, ignored 1, malformed 1, stale 0, capped 0, file updated`
+  (zero counts are left out). `skipped symbols` = not a US ticker; `ignored` = valid JSON that is not a ticker
+  event (e.g. a subscription confirmation); `malformed` = unreadable; `stale` = sent before midnight ET;
+  `delete failed N` = the queue will redeliver N (harmless). Failures: `round failed (SQS InternalError (HTTP 500));
+  retry in 4 s` (back-off up to about a minute); `SQS AccessDenied (HTTP 403): stopping` = exit 2, check the key.
+  On stop: one `stopped: ...` line with the day's totals.
+- **Stop**: Ctrl-C (or SIGTERM; exits 0 within a second, also in the middle of a back-off), `--stop-at HH:MM`, or
+  `launchctl bootout gui/$(id -u)/ai.jcnews.volume-watchlist-sqs` for the LaunchAgent
+  ([watchlist-feed-sqs.plist.example](watchlist-feed-sqs.plist.example), not installed).
+- **The first-day gap**: the subscriptionServer publishes a ticker only the first time a user asks for it **that
+  day**, so tickers users added before the queue existed (on the cutover day) never arrive. Seed them by hand: bare
+  tickers, one per line, into `<state-dir>/<YYYY-MM-DD>.txt` before the consumer starts (merged for that day only;
+  unreadable lines are skipped and counted), or outside the managed block of the output file (kept until you remove
+  them). Or cut over in the evening so the next morning starts clean.
+- **One feed at a time**: the SQS feed replaces `--source appsync`. Never run both on the same `--out` and
+  `--state-dir`. To switch on a running day, start the SQS feed on the same `--out` and `--state-dir`, then stop the
+  appsync feed (runbook B3, cutover).
+- **Pointing it at the detector** (`--out ~/Documents/newsTrades/live/data/extra_symbols.txt`) is Michael's decision
+  with the detector owner, as for the appsync feed below.
+
+### Watchlist feed from the customer's product watchlist (AppSync read; local/sandbox only, ending)
+
+> **Local/sandbox only, and ending.** This feed reads ONE user's list with guest credentials. The `valkey-query` fix
+> refuses guest callers of `getTickersOfInterest` (the email now comes only from a verified browser session), so
+> from the deploy of that fix on, this feed gets `getTickersOfInterest failed (...)` on every poll against
+> production. Use the SQS feed above for production.
+
 
 The detector gives a stock a 1.2x flag level and a once-a-minute `tick` event (a gauge on Heatmap II even below 1x)
 only if the stock is in its watchlist file. `--source appsync` fills that file from the customer's product watchlist:
@@ -449,7 +515,7 @@ Saturday steps (dev server and UI started as in steps 1-3 above; before 9:45 AM 
 | Heatmap II screen, stripes, tests, flag | Deploying the AppSync schema (`onVolumeBatch` / `getVolumeSnapshot` / `publishVolumeBatch`), the table and the publisher user: the code is in `backend.ts` / `amplify/volume/volumeResources.ts`, not deployed |
 | Volume values from the dev server (`publish-volume.mjs`, `fake-publisher.ts`, replay) | The publisher's access key (profile `jcnews-volume-publisher`) and `--target appsync` against a real URL |
 | **The detector publisher** tailing real detector files to the dev server (`publish-detector.ts --target dev`, below) | The SQS queue (`infra/volume-watchlist-queue.yaml`) and `watchlist-consumer.ts --source sqs` |
-| **The watchlist consumer** on made-up message files (`watchlist-consumer.ts --source files`, below) and on the customer's product watchlist (`--source appsync`: the existing read-only `getTickersOfInterest` query, below) | Pointing the consumer at the detector's `data/extra_symbols.txt` (a decision with the detector owner; with `--source appsync` it is possible today, see below) |
+| **The watchlist consumer** on made-up message files (`watchlist-consumer.ts --source files`, below) and on the customer's product watchlist (`--source appsync`: the read-only `getTickersOfInterest` query as a guest, below; ends when the `valkey-query` guest fix is deployed) | Pointing the consumer at the detector's `data/extra_symbols.txt` (a decision with the detector owner) |
 | News from `publish-article.mjs` via the **deployed** news AppSync (needs internet and the JCNews profile) | Production UI showing real volume (the flag stays off in production until then) |
 | Replay of real detector output files | Checking with real guest credentials that guest IAM can neither read nor publish (`guest-auth-check.mjs`) |
 
