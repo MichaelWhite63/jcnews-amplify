@@ -86,6 +86,11 @@ export interface BoxDayChangeIn {
   reserve: number
   /** Plain geometry of the box's drawn sections (WatchlistHeatmap geomOf). */
   secs: Sections
+  /**
+   * px the price adds above the count's slot, per section (boxPrice.ts: the "prev close" label). The price uses the
+   * count's slot (centred, nSize tall), so absent / 0 is exactly the count check.
+   */
+  above?: Partial<Record<'High' | 'Medium', number>>
 }
 
 export type BoxDayChange =
@@ -103,10 +108,11 @@ export type BoxDayChange =
  *      - it stays inside the box (PILL_INSET from the bottom) and its top is at least PILL_GAP below the badge;
  *      - its right edge is at least PILL_GAP left of the gauge's room (or of the box's right inset when no gauge);
  *      - on boxes that draw counts (min(w, h) >= 70): every section it overlaps horizontally has its centred count
- *        (section mid +- nSize / 2, where the count sits when no headline fits) at least PILL_GAP clear of it.
+ *        (section mid +- nSize / 2, where the count sits when no headline fits; in Heatmap II the price, in the same
+ *        slot, plus `above` for its label) at least PILL_GAP clear of it.
  *        Headlines are kept clear by fitAroundPill (a headline moves the count towards the centre, never past it).
  */
-export function boxDayChange({ boxW: w, boxH: h, tickerLen, pct, reserve, secs }: BoxDayChangeIn): BoxDayChange {
+export function boxDayChange({ boxW: w, boxH: h, tickerLen, pct, reserve, secs, above = {} }: BoxDayChangeIn): BoxDayChange {
   if (pct === null) return { where: 'none', why: 'nodata' }
   if (!(w > BADGE_MIN_W && h > BADGE_MIN_H)) return { where: 'none', why: 'nobadge' }
   const right = reserve > 0 ? w - reserve : w - PILL_INSET
@@ -116,10 +122,10 @@ export function boxDayChange({ boxW: w, boxH: h, tickerLen, pct, reserve, secs }
     if (r.y < badgeBottom(w, h) + PILL_GAP || r.y + r.h > h - PILL_INSET) return false
     if (r.x + r.w + PILL_GAP > right) return false
     if (Math.min(w, h) < SMALL_BOX) return true
-    return Object.values(secs).every(g => {
+    return (Object.entries(secs) as ['High' | 'Medium', HeatmapSectionGeom | undefined][]).every(([level, g]) => {
       if (!g || !overlapsX(g, r)) return true
       const mid = g.y + g.h / 2
-      return mid + g.nSize / 2 + PILL_GAP <= r.y || mid - g.nSize / 2 - PILL_GAP >= r.y + r.h
+      return mid + g.nSize / 2 + PILL_GAP <= r.y || mid - g.nSize / 2 - (above[level] ?? 0) - PILL_GAP >= r.y + r.h
     })
   }
   for (const spot of ['corner', 'under'] as const) {

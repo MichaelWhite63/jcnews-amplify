@@ -182,6 +182,25 @@ background over the High red / Medium amber: up 11.5 / 9.3, down 8.5 / 6.8, flat
 The "Volume, no news" tiles colour the change the same way: dark theme the same colours on `#13161e` (12.9 / 9.5 / 16.2); light theme
 `#166534` / `#b91c1c` / `#111827` on `#eceef4` (6.2 / 5.6 / 15.3). Watchlist Heatmap I never gets the `vdc-*` classes or the pill.
 
+### 3.6 Price on the boxes, in place of the story count (2026-12-15)
+
+The box size already says how many High + Medium stories there are, so Heatmap II no longer draws the count; each news box shows the
+stock's **last price** once, "$123.45" / "$1,234.50" (`src/volume/boxPrice.ts` `fmtPrice`), in the count's slot (same height and font
+size rule) of the box's **largest section** (a tie goes to High, or to the equal Medium section when the price only fits there). The other
+section of a split box shows its headline only. Box sizes, order, colours and the fitted headlines are unchanged (the fitting still reserves
+the count's height); the box aria-label keeps "2 High, 1 Medium" and adds "Price $123.45." / "Previous close $123.45." / "Price $123.45,
+delayed.". The price shrinks to fit left of the gauge (and right of the ticker badge when it stands alone); below 12 px it is a dash.
+Small boxes (min(w, h) < 70) still draw nothing. **Source**: the `price` of the ticker's newest cumVolume event in the App-level volume feed
+(`state.latest`; no new request): about once a minute for watchlist names that tick (from 9:45 ET), otherwise the last cross / update /
+clear, which can be hours old. Not tied to the ratio, unlike the day change. **Dash "–"** when there is no record or the price is null /
+not > 0: names with no volume record today (never crossed 2.0x, not yet ticking) have no price anywhere in the client. **Labelling**
+(`priceFor`): the stored session is an earlier day than today (ET) or the phase is premarket (also weekends, and 9:30 until today's first
+data): dimmed with a small "prev close" label above it (dropped when it would leave the section or touch the badge; the day-change pill
+keeps clear of it); feed delayed (stale) or offline with today's data: dimmed, no label; live, warm-up and closed today: normal. "Dimmed"
+is a regular weight instead of bold: the colour stays the section's (white on red 4.83:1, `#1c1206` on amber 8.59:1), because any lighter
+white on `#dc2626` falls under 4.5:1. Today's first batch resets `state.latest`, so the previous close turns into a dash until each
+name's first event. Watchlist Heatmap I keeps its counts (the optional `HeatmapBoxExtra.count` hook is absent there).
+
 ## 4. Data flow
 
 ```

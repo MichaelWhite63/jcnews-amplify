@@ -84,22 +84,27 @@ async function render(size: { w: number; h: number }, feed: NewsArticle[] = FEED
   return { plain, html }
 }
 const boxOf = (html: string, tk: string) => html.match(new RegExp(`<button class="viz-box[^"]*" style="[^"]*" aria-label="${tk}:[^"]*".*?</button>`, 's'))![0]
+// A section: its count (Heatmap I; null in Heatmap II, which draws the price instead: boxPrice.test.ts), its price
+// text (Heatmap II's larger section, else null), and the label (headline) after them.
 const sec = (box: string, cls: 'high' | 'mid') => {
-  const m = box.match(new RegExp(`<div class="viz-sec ${cls}" style="[^"]*" title="([^"]*)"><span class="viz-n" style="[^"]*">(\\d+)</span>(.*?)</div>`, 's'))!
-  return { title: m[1].replace(/&#x27;/g, "'"), n: Number(m[2]), label: m[3] }
+  const m = box.match(new RegExp(`<div class="viz-sec ${cls}" style="[^"]*" title="([^"]*)">(?:<span class="viz-n" style="[^"]*">(\\d+)</span>)?(?:<span class="vbp [^"]*" style="[^"]*">([^<]*)(?:<span class="vbp-lbl">[^<]*</span>)?</span>)?(.*?)</div>`, 's'))!
+  return { title: m[1].replace(/&#x27;/g, "'"), n: m[2] === undefined ? null : Number(m[2]), price: m[3] ?? null, label: m[4] }
 }
 
-test('large sections: the count and the newest headline, no "High" / "Medium" word; tooltip and aria-label unchanged', async () => {
+test('large sections: the price (Heatmap II) or count (Heatmap I) and the newest headline, no "High" / "Medium" word; tooltip and aria-label', async () => {
   const { plain, html } = await render({ w: 900, h: 520 })
   const nvda = boxOf(html, 'NVDA')
   const hi = sec(nvda, 'high'), mid = sec(nvda, 'mid')
-  assert.equal(hi.n, 2)
+  assert.deepEqual([sec(boxOf(plain, 'NVDA'), 'high').n, sec(boxOf(plain, 'NVDA'), 'mid').n], [2, 1], 'Heatmap I counts')
+  assert.equal(hi.n, null)
+  assert.equal(hi.price, '$100.00', 'Heatmap II: the price in the larger (High) section')
   assert.match(hi.label, /^<span class="viz-hl" style="font-size:13px;max-width:\d+px;-webkit-line-clamp:\d">Nvidia wins new data-centre order<\/span>$/)
-  assert.equal(mid.n, 1)
+  assert.equal(mid.n, null)
+  assert.equal(mid.price, null, 'once per box')
   assert.match(mid.label, /^<span class="viz-hl" [^>]*>Analyst lifts Nvidia target<\/span>$/)
   assert.equal(hi.title, 'Nvidia wins new data-centre order\n10:39 AM ET · Dow Jones\n+1 more High')
   assert.equal(mid.title, 'Analyst lifts Nvidia target\n10:28 AM ET · Dow Jones')
-  assert.ok(nvda.includes(`aria-label="NVDA: 2 High, 1 Medium. ${stripeInfo(volumeFeed, 'NVDA US', NOW_MS).label}"`))
+  assert.ok(nvda.includes(`aria-label="NVDA: 2 High, 1 Medium. ${stripeInfo(volumeFeed, 'NVDA US', NOW_MS).label} Price $100.00."`))
   // No level word anywhere in a box's visible text (aria-label and titles aside), in either heatmap.
   const visible = (box: string) => box.replace(/ (aria-label|title)="[^"]*"/g, '')
   for (const tk of ['NVDA', 'AAPL', 'AMD', 'MEI', 'TSLA']) {
@@ -118,13 +123,14 @@ test('large sections: the count and the newest headline, no "High" / "Medium" wo
   assert.equal(flexes(html).length, 8)
 })
 
-test('small sections show the count only; tiny boxes still show nothing; the tooltip keeps the full headline', async () => {
-  const { html } = await render({ w: 420, h: 360 })
+test('small sections show the price (Heatmap II) or count (Heatmap I) only; tiny boxes still show nothing; the tooltip keeps the full headline', async () => {
+  const { html, plain } = await render({ w: 420, h: 360 })
   // MEI and TSLA are ~93 px wide boxes: under the 80 px text cut once the gauge's room is taken.
   for (const [tk, cls, headline] of [['MEI', 'high', 'Methode announces restructuring'], ['TSLA', 'mid', 'Tesla deliveries preview']] as const) {
     const s = sec(boxOf(html, tk), cls)
-    assert.equal(s.label, '', `${tk}: count only`)
-    assert.equal(s.n, 1)
+    assert.equal(s.label, '', `${tk}: no headline`)
+    assert.equal(s.n, null)
+    assert.equal(sec(boxOf(plain, tk), cls).n, 1, `Heatmap I ${tk}: count only`)
     assert.ok(s.title.startsWith(`${headline}\n`), s.title)
   }
   // AAPL at 233 x 144: each half is too short for 2 lines under the badge / count.

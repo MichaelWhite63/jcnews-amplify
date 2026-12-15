@@ -11,8 +11,10 @@ import { badgePct } from '../heatmapBadge'
 import { selectVolumeOnly } from './volumeOnlyModel'
 import { VolumeOnlyTiles } from './VolumeOnlyRow'
 import { devSourceWarning } from './volumeSource'
-import { boxDayChange, dayChangeClass, fitAroundPill } from './boxDayChange'
+import { dayChangeClass } from './boxDayChange'
+import { planBox, PREV_LABEL, priceFor, priceSentence, todayEt, type BoxPrice, type PriceLayout } from './boxPrice'
 import './dayChange.css'
+import './boxPrice.css'
 
 export interface WatchlistHeatmapIIProps extends WatchlistVizProps {
   volumeFeed: VolumeFeed
@@ -58,6 +60,9 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
     }
     // The day change goes with the volume reading: none while the name has no usable ratio (no data, warm-up, offline).
     const pct = (t: string) => dayChangeFor({ state, phase }, t)
+    // The last price, in place of the story count (boxPrice.ts): not tied to the ratio.
+    const today = todayEt(nowMs)
+    const price = (t: string): BoxPrice => priceFor({ state, phase }, t, today)
     // Width the day change adds to the ticker badge (WatchlistHeatmap draws it when it fits left of the gauge).
     const badgeExtra = (t: string, w: number, h: number) =>
       badgePct(w, h, displayTicker(t).length, pct(t), w - gaugeGeom(w, h).reserve)?.width ?? 0
@@ -68,18 +73,23 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
       node: (t, w, h) => (
         <VolumeStripe info={gaugeTip(info(t), pct(t))} geom={gaugeGeom(w, h, displayTicker(t).length, badgeExtra(t, w, h))} />
       ),
-      label: t => info(t).label,
+      label: t => [info(t).label, priceSentence(price(t))].filter(Boolean).join(' '),
       side: t => <StripeSide info={info(t)} state={state} ticker={normTicker(t)} dayChangePct={pct(t)} />,
       // The day change: in the badge when it fits there (coloured), else a pill in the bottom-left corner when there
       // is room (boxDayChange.ts), else nowhere. The box's aria-label already says "Day change +2.4%.".
+      // The price replaces the story counts: once per box, in its largest section (boxPrice.ts); the pill keeps
+      // clear of it and of its "prev close" label.
       box: (t, w, h, secs) => {
         const p = pct(t)
-        const d = boxDayChange({ boxW: w, boxH: h, tickerLen: displayTicker(t).length, pct: p, reserve: gaugeGeom(w, h).reserve, secs })
-        if (d.where !== 'pill') return { node: null, fit: secs, pctClass: p === null ? '' : dayChangeClass(p) }
+        const pr = price(t)
+        const { day: d, fit, level, layout } = planBox({ boxW: w, boxH: h, tickerLen: displayTicker(t).length, pct: p, reserve: gaugeGeom(w, h).reserve, secs, price: pr })
+        const count = level && layout ? { [level]: <PriceSlot price={pr} layout={layout} /> } : {}
+        if (d.where !== 'pill') return { node: null, fit, pctClass: p === null ? '' : dayChangeClass(p), count }
         return {
           node: <span className={`vdc-pill ${dayChangeClass(p!)}`} style={{ fontSize: d.font }} aria-hidden="true">{d.text}</span>,
-          fit: fitAroundPill(secs, d.rect),
+          fit,
           pctClass: '',
+          count,
         }
       },
     }
@@ -118,6 +128,16 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
 
   return <Heatmap {...viz} stripe={stripe} windowKey="watchlistHeatmap2Window" belowMap={legend} volumeOnly={volumeOnly}
     dayChange={dayChange} />
+}
+
+/** The price in a section, in the count's slot (same height): dimmed for a previous close or a delayed feed. */
+function PriceSlot({ price, layout: l }: { price: BoxPrice; layout: PriceLayout }) {
+  const kind = l.text === price.text ? price.kind : 'none'
+  return (
+    <span className={`vbp vbp-${kind}`} style={{ fontSize: l.font, lineHeight: `${l.slot}px` }}>
+      {l.text}{l.label && <span className="vbp-lbl">{PREV_LABEL}</span>}
+    </span>
+  )
 }
 
 /** The gauge's tooltip in a box: the volume sentence, plus "Day change +2.3%." when known. */

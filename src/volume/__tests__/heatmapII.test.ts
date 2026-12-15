@@ -9,6 +9,7 @@ import { etToUtcMs } from '../../../amplify/functions/volume-ingest/volumeCore'
 import type { VolumeFeed } from '../useVolumeFeed'
 import { applyBatch, dayChangeOf, emptyFeed, fmtDayChange, marketPhase, recomputeFlags, titleCount, watchFlaggedCount } from '../volumeModel'
 import { gaugeGeom, stripeInfo } from '../stripeModel'
+import { fmtPrice } from '../boxPrice'
 
 const DATE = '2026-12-11'
 const watch = new Set(WATCHING)
@@ -66,9 +67,11 @@ test('Heatmap II: same boxes as the heatmap, a gauge inside each box, extended l
   }
   // The news area is not narrowed any more (the box colour shows on all four sides of the gauge): the coloured
   // sections render exactly as in Watchlist Heatmap I; only the headline's width differs (the text keeps clear of
-  // Heatmap II's gauge; headlineLabel.test.ts).
+  // Heatmap II's gauge; headlineLabel.test.ts), and Heatmap II draws the price where Heatmap I draws the counts
+  // (boxPrice.test.ts).
   const secs = (h: string) => [...h.matchAll(/<div class="viz-secs"[^>]*>.*?<\/div><\/div>/gs)].map(m => m[0]
-    .replace(/(<span class="viz-hl" style=")[^"]*(")/g, '$1$2'))
+    .replace(/(<span class="viz-hl" style=")[^"]*(")/g, '$1$2')
+    .replace(/<span class="viz-n" style="[^"]*">\d+<\/span>|<span class="vbp [^"]*" style="[^"]*">[^<]*(?:<span class="vbp-lbl">[^<]*<\/span>)?<\/span>/g, ''))
   assert.deepEqual(secs(html), secs(plain))
   assert.ok(secs(html).length > 0)
   assert.equal((html.match(/<span class="vstripe /g) ?? []).length, 5 + 1, 'one gauge per box plus the legend sample')
@@ -91,7 +94,10 @@ test('Heatmap II: same boxes as the heatmap, a gauge inside each box, extended l
   const pct = dayChangeOf(volumeFeed.state, 'NVDA US')
   assert.ok(pct !== null, 'the simulated detector sends a day change')
   const gaugeTitle = `${info.label} Day change ${fmtDayChange(pct).num}.`
-  assert.ok(nvda.label.endsWith(`. ${gaugeTitle}`), nvda.label)
+  const price = volumeFeed.state.latest.get('NVDA US')!.price!
+  assert.ok(nvda.label.endsWith(`. ${info.label} Price ${fmtPrice(price)}. Day change ${fmtDayChange(pct).num}.`), nvda.label)
+  assert.equal((html.match(/<span class="viz-n"/g) ?? []).length, 0, 'no story counts in Heatmap II')
+  assert.equal((html.match(/<span class="vbp /g) ?? []).length, 5, 'one price (or dash) per box')
   assert.match(html, new RegExp(`<span class="vstripe t${info.tier} s-ok[^"]*" style="right:\\d+px;top:\\d+px;bottom:\\d+px;width:\\d+px" title="${gaugeTitle.replace(/[.()+]/g, '\\$&')}"`))
 
   // A watchlist name the detector never ticked: hatched, no fill, wording says so.

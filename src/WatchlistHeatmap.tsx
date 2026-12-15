@@ -36,6 +36,11 @@ export interface HeatmapBoxExtra {
   fit: Partial<Record<'High' | 'Medium', HeatmapSectionGeom>>
   /** Extra class on the badge's day change text ('' = none). */
   pctClass: string
+  /**
+   * Optional (Watchlist Heatmap II's price): drawn in place of each section's story count, per level (a missing
+   * level draws nothing there). Absent: every section draws its count as always.
+   */
+  count?: Partial<Record<'High' | 'Medium', ReactNode>>
 }
 
 /** Where a High / Medium section sits in its box (box coordinates, px), for fitting a label into it. */
@@ -207,7 +212,7 @@ export default function WatchlistHeatmap({
               const fit = !small && text ? fitHeadline(more?.fit[level] ?? geomOf(level, n)) : null
               return (
                 <div className={`viz-sec ${cls}`} style={{ flex: `${n} 1 0` }} title={sectionTip(level, stories)}>
-                  {!small && <><span className="viz-n" style={{ fontSize: nSize }}>{n}</span>{fit && (
+                  {!small && <>{more?.count ? more.count[level] : <span className="viz-n" style={{ fontSize: nSize }}>{n}</span>}{fit && (
                     <span className="viz-hl" style={{ fontSize: fit.fontSize, maxWidth: fit.maxWidth, WebkitLineClamp: fit.lines }}>{text}</span>
                   )}</>}
                 </div>
