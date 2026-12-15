@@ -201,6 +201,27 @@ is a regular weight instead of bold: the colour stays the section's (white on re
 white on `#dc2626` falls under 4.5:1. Today's first batch resets `state.latest`, so the previous close turns into a dash until each
 name's first event. Watchlist Heatmap I keeps its counts (the optional `HeatmapBoxExtra.count` hook is absent there).
 
+### 3.7 Live feed recovery without a reload (2026-12-15)
+
+A page opened at 07:30 on 2026-12-15 showed no volume after 09:45 until it was reloaded. The publisher and AppSync
+were fine; the Mac slept 07:56:39-07:57:50 and the page's subscription never came back. The AppSync transport
+only reported a subscription error, never resubscribed, never asked for a reload after Amplify reconnected, and
+nothing noticed a silent stream. `src/volume/feedSupervisor.ts` now owns the subscription for `useVolumeFeed`:
+
+- **Error**: the transport reports the stream closed (`onClosed`); resubscribe after 5, 10, 20, 40 s, then every
+  60 s in market hours (doubling up to 15 min outside them).
+- **Amplify reconnect**: `Connected` after `ConnectionDisrupted` (Hub `api` channel) asks for a snapshot reload.
+- **Watchdog**: weekdays 09:25-16:05 ET, no batch for 2 min means resubscribe; the wait doubles after each silent
+  attempt (2, 4, 8, 15 min) and resets when a batch arrives. Heartbeats every 15 s keep it quiet while live.
+- **Wake**: a 5 s timer more than 30 s late on a visible page means a sleep: resubscribe at once.
+- **Reload guard**: recovery only marks a reload as needed; the snapshot is fetched once the stream is proven
+  back (first batch or the reconnect signal), at most once a minute.
+
+Traffic: nothing while batches arrive. A reconnect is a few KB; a recovery reload is one snapshot (at most about
+0.7 MB, `SNAPSHOT_BUDGET_BYTES`), less than one minute of live batches (about 0.8-1 MB). A silent weekday (holiday,
+publisher stopped) costs about 30 reconnects and no snapshot. Tests: `feedSupervisor.test.ts` (07:30 page, sleep,
+volume at 09:45) and `volumeTransport.test.ts`.
+
 ## 4. Data flow
 
 ```

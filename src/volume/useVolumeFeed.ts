@@ -4,6 +4,7 @@ import {
   watchFlaggedCount, type FeedState, type Phase, type VolumeBatch,
 } from './volumeModel'
 import type { VolumeTransport } from './volumeTransport'
+import { superviseFeed } from './feedSupervisor'
 
 export interface VolumeFeed {
   enabled: boolean
@@ -29,7 +30,9 @@ const OFF_STATE = emptyFeed()
  * App-level volume feed (design doc 2.6): subscribe first and buffer, then fetch the snapshot, apply it, replay
  * buffered batches newer than its asOf. Live batches are flushed to React at most once a second; a cross/clear
  * for a watchlist name flushes at once. Refetches the snapshot on reconnect, when the tab is visible again after
- * more than 60 s, and when a ticker joins the watchlist without data. Does nothing when `enabled` is false.
+ * more than 60 s, and when a ticker joins the watchlist without data. feedSupervisor resubscribes after an error,
+ * a silent stretch in market hours or a sleep, and reloads the snapshot once the stream is back (design doc 3.7).
+ * Does nothing when `enabled` is false.
  */
 export function useVolumeFeed(opts: {
   enabled: boolean
@@ -100,13 +103,15 @@ export function useVolumeFeed(opts: {
     const isUrgent = (b: VolumeBatch) => b.alerts.some(a =>
       a.alertKind === 'cumVolume' && (a.eventType === 'cross' || a.eventType === 'clear') && watchRef.current.has(a.ticker))
 
-    const unsubscribe = transport.subscribe({
+    const supervisor = superviseFeed({
+      transport,
       onBatch: (b) => {
         queue.push({ b, at: Date.now() })
         if (snapshotReady && !urgent && isUrgent(b)) urgent = setTimeout(() => { urgent = null; flush(true) }, 0)
       },
-      onReconnect: () => { void loadSnapshot() },
+      reload: () => { void loadSnapshot() },
       onError: (m) => setError(m),
+      visible: () => typeof document === 'undefined' || document.visibilityState === 'visible',
     })
     void loadSnapshot()
 
@@ -123,7 +128,7 @@ export function useVolumeFeed(opts: {
 
     return () => {
       alive = false
-      unsubscribe()
+      supervisor.stop()
       clearInterval(timer)
       if (urgent) clearTimeout(urgent)
       document.removeEventListener('visibilitychange', onVisibility)

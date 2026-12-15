@@ -124,3 +124,52 @@ test('operations missing (production outputs today): unavailable, no call made',
   none.subscribe(h)
   await assert.rejects(none.snapshot({ tickers: [] }), /not available/)
 })
+
+/** A Hub like Amplify's: listen returns a remover; emit sends a connection state. */
+function fakeHub() {
+  const cbs = new Set<(d: any) => void>()
+  return {
+    hub: { listen: (_c: 'api', cb: (d: any) => void) => { cbs.add(cb); return () => { cbs.delete(cb) } } },
+    state: (s: string) => { for (const cb of [...cbs]) cb({ payload: { event: 'ConnectionStateChange', data: { connectionState: s } } }) },
+    other: () => { for (const cb of [...cbs]) cb({ payload: { event: 'SubscriptionAck', data: {} } }) },
+    count: () => cbs.size,
+  }
+}
+
+test('a stream or setup error closes the subscription once (onClosed: the supervisor resubscribes)', () => {
+  const sub = fakeSubscription()
+  const hub = fakeHub()
+  let closed = 0
+  const { got, h } = handlers()
+  appsyncTransport({ subscriptions: { onVolumeBatch: sub.fn } }, authOpts, hub.hub).subscribe({ ...h, onClosed: () => { closed++ } })
+  sub.fail(new Error('Connection failed'))
+  sub.fail(new Error('again'))
+  assert.equal(closed, 1)
+  assert.deepEqual(got.errors, ['Volume subscription error'])
+  let closed2 = 0
+  appsyncTransport({ subscriptions: { onVolumeBatch: () => { throw new Error('no') } } }, authOpts, hub.hub)
+    .subscribe({ ...handlers().h, onClosed: () => { closed2++ } })
+  assert.equal(closed2, 1)
+  let closed3 = 0
+  appsyncTransport({ subscriptions: {} }, authOpts, hub.hub).subscribe({ ...handlers().h, onClosed: () => { closed3++ } })
+  assert.equal(closed3, 0, 'API not available is not retried')
+})
+
+test('connection state: Connected after a disruption asks for a reload; a plain connect or other events do not', () => {
+  const sub = fakeSubscription()
+  const hub = fakeHub()
+  const { got, h } = handlers()
+  const stop = appsyncTransport({ subscriptions: { onVolumeBatch: sub.fn } }, authOpts, hub.hub).subscribe(h)
+  hub.state('Connecting'); hub.state('Connected'); hub.other()
+  hub.state('Disconnected'); hub.state('Connected')
+  assert.equal(got.reconnects, 0, 'our own resubscribe or the first connect is not a recovery')
+  hub.state('ConnectionDisrupted'); hub.state('Connecting'); hub.state('Connected')
+  assert.equal(got.reconnects, 1)
+  hub.state('ConnectedPendingKeepAlive'); hub.state('Connected')
+  assert.equal(got.reconnects, 1)
+  hub.state('ConnectionDisruptedPendingNetwork'); hub.state('Connected')
+  assert.equal(got.reconnects, 2)
+  stop()
+  assert.equal(hub.count(), 0, 'listener removed on unsubscribe')
+  assert.equal(sub.unsubscribed(), 1)
+})

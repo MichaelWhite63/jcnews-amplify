@@ -10,12 +10,16 @@
  */
 import { validateBatch } from '../../amplify/functions/volume-ingest/volumeCore'
 import type { VolumeBatch, VolumeSnapshot } from '../../amplify/functions/volume-ingest/types'
+import { Hub } from 'aws-amplify/utils'
+import { CONNECTION_STATE_CHANGE, ConnectionState } from 'aws-amplify/api'
 
 export interface TransportHandlers {
   onBatch(batch: VolumeBatch): void
   /** The live stream (re)connected after a drop: refetch the snapshot. */
   onReconnect(): void
   onError(message: string): void
+  /** The stream ended and will not deliver again by itself: the caller resubscribes (feedSupervisor). */
+  onClosed?(): void
 }
 
 export interface SnapshotRequest { tickers: string[]; scope?: string; sessionDate?: string }
@@ -78,25 +82,46 @@ export function devTransport(baseUrl: string): VolumeTransport {
 
 type AuthOpts = () => Record<string, unknown>
 
-export function appsyncTransport(client: any, authOpts: AuthOpts): VolumeTransport {
+/** The part of Amplify's Hub the transport uses (tests pass a fake). */
+export interface HubLike {
+  listen(channel: 'api', cb: (data: { payload: { event: string; data?: any } }) => void): () => void
+}
+
+const DISRUPTED = new Set<string>([ConnectionState.ConnectionDisrupted, ConnectionState.ConnectionDisruptedPendingNetwork])
+
+export function appsyncTransport(client: any, authOpts: AuthOpts, hub: HubLike = Hub as unknown as HubLike): VolumeTransport {
   return {
     kind: 'appsync',
     subscribe(h) {
       const make = client?.subscriptions?.onVolumeBatch
       if (typeof make !== 'function') { h.onError('Volume API not available on this backend'); return () => {} }
       let sub: { unsubscribe?: () => void } | undefined
+      let closed = false
+      const close = (m: string) => { if (closed) return; closed = true; h.onError(m); h.onClosed?.() }
+      // Amplify reconnects a disrupted socket by itself but does not replay what was missed: when the
+      // connection comes back after a disruption, tell the caller so it reloads the snapshot.
+      let disrupted = false
+      let stopHub: (() => void) | undefined
+      try {
+        stopHub = hub.listen('api', ({ payload }) => {
+          if (payload?.event !== CONNECTION_STATE_CHANGE) return
+          const state = payload.data?.connectionState
+          if (DISRUPTED.has(state)) disrupted = true
+          else if (state === ConnectionState.Connected && disrupted) { disrupted = false; if (!closed) h.onReconnect() }
+        })
+      } catch { /* no Hub: the supervisor's watchdog still covers a dead stream */ }
       try {
         sub = make(authOpts()).subscribe({
           next: (raw: any) => {
             const b = normalizeBatch(raw?.data?.onVolumeBatch ?? raw?.onVolumeBatch ?? raw)
             if (b) h.onBatch(b)
           },
-          error: () => h.onError('Volume subscription error'),
+          error: () => close('Volume subscription error'),
         })
       } catch {
-        h.onError('Volume subscription setup failed')
+        close('Volume subscription setup failed')
       }
-      return () => sub?.unsubscribe?.()
+      return () => { stopHub?.(); sub?.unsubscribe?.() }
     },
     async snapshot(req) {
       const q = client?.queries?.getVolumeSnapshot
