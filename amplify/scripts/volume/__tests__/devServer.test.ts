@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { MemoryVolumeStore } from '../../../functions/volume-ingest/store'
-import { batch, cum, DATE, spike } from '../../../functions/volume-ingest/__tests__/fixtures'
+import { batch, cum, DATE, preTick, spike, status } from '../../../functions/volume-ingest/__tests__/fixtures'
 import { createVolumeDevServer } from '../devServerApp'
 import { JsonFileVolumeStore } from '../jsonFileStore'
 
@@ -79,6 +79,28 @@ test('dev server: publish stores, pushes over SSE, snapshot returns watchlist + 
     const opts = await fetch(`${base}/getVolumeSnapshot`, { method: 'OPTIONS' })
     assert.equal(opts.status, 204)
     assert.equal(opts.headers.get('access-control-allow-origin'), ORIGIN)
+  })
+})
+
+test('dev server round trip: a pre-market tick batch comes back from the snapshot with all six fields', async () => {
+  await withServer(async (base) => {
+    const prior = batch(T('21:29:50'), [cum('NVDA US', T('21:29:40'), { cumRatio: 2.4, price: 119.13 })], { session: 'closed' })
+    assert.equal((await post(base, '/publishVolumeBatch', prior)).status, 200)
+    const D1 = '2026-12-12'
+    const pre = {
+      status: status(`${D1}T12:34:10Z`, { sessionDate: D1, session: 'pre' }),
+      alerts: [preTick('NVDA US', `${D1}T12:34:05Z`, { alertId: `${D1}:NVDA:cumVolume:tick:12:34:05`, priceAt: `${D1}T12:34:01Z` })],
+    }
+    assert.equal((await post(base, '/publishVolumeBatch', pre)).status, 200)
+    const snap = await (await post(base, '/getVolumeSnapshot', { tickers: ['NVDA US'] })).json() as any
+    assert.equal(snap.sessionDate, D1)
+    const a = snap.latest[0]
+    assert.deepEqual(
+      [a.prevClose, a.session, a.priceSource, a.priceAt, a.preMarketVol, a.preMarketChangePct],
+      [119.22, 'pre', 'lastTrade', `${D1}T12:34:01Z`, 812_000, 1.694])
+    assert.equal(a.cumRatio, null)
+    const old = await (await post(base, '/getVolumeSnapshot', { tickers: ['NVDA US'], sessionDate: DATE })).json() as any
+    assert.equal(old.latest[0].cumRatio, 2.4, 'the prior session by date')
   })
 })
 
