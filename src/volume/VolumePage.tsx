@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { NewsArticle } from '../djStory'
 import { isNewArticle } from '../newArticle'
-import { levelOf } from '../watchlistViz'
+import { levelOf, shownMs } from '../watchlistViz'
 import { fmtTimeET, Segmented } from '../WatchlistTimeline'
 import type { VolumeFeed } from './useVolumeFeed'
 import { useSavedSetting } from './useSavedSetting'
@@ -12,6 +12,8 @@ import {
 } from './volumeModel'
 import { SpikeFeed, VolumeHeatmap, VolumeSparkline } from './volumeParts'
 import { devSourceWarning } from './volumeSource'
+import { recentStories, volSinceHeadline } from './heatmap3/newsVolume'
+import { isPrevSession } from './heatmap3/preMarket'
 import '../watchlistViz.css'
 import './volume.css'
 
@@ -86,7 +88,25 @@ function Bar({ row }: { row: VolRow }) {
   )
 }
 
-function rowLabel(r: VolRow, displayTicker: (t: string) => string): string {
+/**
+ * "News + Vol" from the stories this page already holds (the watchlist feed): a flagged name with a High or Medium
+ * story shown in the last 120 minutes. Replaces the detector's flag, which is never set on cumulative-volume events.
+ * The title is the volume since that headline (timing only). null: no label.
+ */
+export interface NewsVolSignal { level: 'High' | 'Medium'; ms: number; title: string }
+type NewsByTicker = ReturnType<typeof recentStories>
+
+function newsVolSignal(r: VolRow, news: NewsByTicker, feed: VolumeFeed, nowMs: number): NewsVolSignal | null {
+  const n = news.get(r.ticker)
+  if (!r.flagged || !n) return null
+  const v = volSinceHeadline({
+    points: feed.state.curves.get(r.ticker) ?? [], storyMs: n.ms, sessionDate: feed.state.sessionDate, cumRatio: r.ratio,
+    prev: isPrevSession(feed, nowMs),
+  })
+  return { level: n.level, ms: n.ms, title: `${n.level} story at ${fmtTimeET(n.ms)} ET. ${v.label}.` }
+}
+
+function rowLabel(r: VolRow, displayTicker: (t: string) => string, sig: NewsVolSignal | null = null): string {
   const parts = [displayTicker(r.ticker)]
   if (r.isWatch) parts.push('on your watchlist')
   if (r.noData) parts.push('no volume data')
@@ -94,7 +114,7 @@ function rowLabel(r: VolRow, displayTicker: (t: string) => string): string {
   if (r.crossedAtMs !== null) parts.push(`crossed ${r.threshold.toFixed(1)}x at ${fmtTimeET(r.crossedAtMs)}`)
   if (r.spikes.length) parts.push(`${r.spikes.length} five-minute spike${r.spikes.length > 1 ? 's' : ''}`)
   if (r.thin) parts.push('thin volume')
-  parts.push(r.news ? 'news in the prior 2 hours' : 'no news')
+  parts.push(sig ? `${sig.level} story at ${fmtTimeET(sig.ms)}` : r.news ? 'news in the prior 2 hours' : 'no news')
   return parts.join(', ')
 }
 
@@ -160,8 +180,11 @@ export default function VolumePage(p: VolumePageProps) {
   const tilt = marketTilt(st)
   const count20 = st?.countAtOrAbove?.['2.0'] ?? null
   const select = (t: string) => setSelected(prev => (prev === t ? null : t))
+  const recentNews = useMemo(() => recentStories(p.interestFeed.map(a => ({ ticker: a.ticker, level: levelOf(a.importance), ms: shownMs(a) })), nowMs),
+    [p.interestFeed, nowMs])
 
   const renderRow = (r: VolRow) => {
+    const sig = newsVolSignal(r, recentNews, feed, nowMs)
     const isNew = r.flagged && r.crossedAtMs !== null && isNewArticle(new Date(r.crossedAtMs).toISOString(), nowMs)
     const age = phase === 'stale' && r.alert ? fmtAge(nowMs - Date.parse(r.alert.detectedAt)) : null
     return (
@@ -169,7 +192,7 @@ export default function VolumePage(p: VolumePageProps) {
         <button
           className={`vol-row${r.flagged ? ' flagged' : ' quiet'}${selected === r.ticker ? ' sel' : ''}${isNew ? ' new' : ''}`}
           aria-pressed={selected === r.ticker}
-          aria-label={rowLabel(r, displayTicker)}
+          aria-label={rowLabel(r, displayTicker, sig)}
           onClick={() => select(r.ticker)}
         >
           <span className="vol-tk">{displayTicker(r.ticker)}{r.isWatch && scope === 'market' && <span className="vol-star" aria-hidden="true">★</span>}</span>
@@ -188,7 +211,8 @@ export default function VolumePage(p: VolumePageProps) {
             {r.thin && <span className="vol-tag">thin</span>}
             {/* No "Unexplained vol": the detector never sets the news flag on cumulative-volume events (only spikes
                 carry it), so every flagged row would read "unexplained" even with a High story. Hidden (Dec 15). */}
-            {r.signal === 'newsvol' ? <span className="vol-signal solid">News + Vol</span>
+            {sig ? <span className="vol-signal solid" title={sig.title}>News + Vol</span>
+              : r.signal === 'newsvol' ? <span className="vol-signal solid">News + Vol</span>
               : r.news ? <span className="vol-news">News</span> : null}
           </span>
         </button>
@@ -266,7 +290,7 @@ export default function VolumePage(p: VolumePageProps) {
         </div>
 
         <aside className="viz-side vol-side">
-          {selected ? <Detail key={selected} ticker={selected} {...p} onClose={() => setSelected(null)} spikesOn={spikes === 'on'} />
+          {selected ? <Detail key={selected} ticker={selected} {...p} onClose={() => setSelected(null)} spikesOn={spikes === 'on'} recentNews={recentNews} />
             : <><h3>Details</h3><p className="viz-sub">Select a row for its volume curve, crossing times and news. Use the arrow keys to move between rows.</p></>}
         </aside>
       </div>
@@ -286,10 +310,11 @@ export default function VolumePage(p: VolumePageProps) {
 }
 
 /** Detail pane for one ticker (exported for the render test). */
-export function Detail({ ticker, feed, displayTicker, interestFeed, renderStory, loadTickerNews, onOpenNews, onClose, spikesOn }: VolumePageProps & {
-  ticker: string; onClose: () => void; spikesOn: boolean
+export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, renderStory, loadTickerNews, onOpenNews, onClose, spikesOn, recentNews }: VolumePageProps & {
+  ticker: string; onClose: () => void; spikesOn: boolean; recentNews?: NewsByTicker
 }) {
   const row = buildRow(feed.state, ticker, feed.watch, spikesOn ? spikesByTicker(feed.state.spikes) : new Map())
+  const sig = recentNews ? newsVolSignal(row, recentNews, feed, nowMs) : null
   const a = row.alert
   const stories = interestFeed.filter(s => s.ticker === ticker && levelOf(s.importance) !== 'Low')
   const [fetched, setFetched] = useState<NewsArticle[] | null>(null)
@@ -316,7 +341,8 @@ export function Detail({ ticker, feed, displayTicker, interestFeed, renderStory,
       </div>
       <p className="viz-sub">
         {row.isWatch ? 'On your watchlist: flagged at 1.2x.' : 'Not on your watchlist: flagged at 2.0x.'}
-        {row.signal === 'newsvol' && <> <span className="vol-signal solid">News + Vol</span></>}
+        {(sig || row.signal === 'newsvol') && <> <span className="vol-signal solid" title={sig?.title}>News + Vol</span></>}
+        {sig && <> {sig.title}</>}
         {row.thin && <> <span className="vol-tag">thin</span> small baseline, ratio is noisy.</>}
       </p>
       <h4>Cumulative volume vs normal (today)</h4>

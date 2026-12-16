@@ -135,3 +135,23 @@ export function volSinceHeadline(a: NewsVolumeInput): NewsVolume {
     short: `vol ${x} since`,
   }
 }
+
+// ── Volume page: "News + Vol" from the stories the page already holds ────────
+
+/** The Volume page's news window (same 120 minutes as the detector's newsPrior120m). */
+export const NEWS_WINDOW_MS = 120 * 60000
+
+/**
+ * Per ticker, the newest High / Medium story shown in the last NEWS_WINDOW_MS (stories in the future by more than a
+ * minute, i.e. clock skew, are ignored). `rows` are watchlist news rows (ticker, importance, shown time in ms).
+ */
+export function recentStories(rows: readonly { ticker: string; level: 'High' | 'Medium' | 'Low'; ms: number }[], nowMs: number):
+  Map<string, { ms: number; level: NewsLevel }> {
+  const out = new Map<string, { ms: number; level: NewsLevel }>()
+  for (const r of rows) {
+    if (r.level === 'Low' || !Number.isFinite(r.ms) || nowMs - r.ms > NEWS_WINDOW_MS || r.ms - nowMs > 60000) continue
+    const prev = out.get(r.ticker)
+    if (!prev || r.ms > prev.ms) out.set(r.ticker, { ms: r.ms, level: r.level })
+  }
+  return out
+}

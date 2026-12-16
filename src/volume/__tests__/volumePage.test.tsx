@@ -112,3 +112,38 @@ test('no "Unexplained vol" label: the detector never sets the cumulative news fl
   // The spike feed's "Unexplained spike" stays: spikes do carry the detector's news flag.
   assert.match(html, /Unexplained spike|>News</)
 })
+
+test('"News + Vol" from the page\'s own stories: a flagged name with a High/Medium story in the last 120 min', async () => {
+  const { recentStories } = await import('../heatmap3/newsVolume')
+  const feed = simulatedFeed(11 * 60)
+  const p = props(feed)
+  // No watchlist name is flagged in this simulated morning: use the top market name (Market scope).
+  const flagged = [...feed.state.latest.values()].filter(a => feed.state.flags.get(a.ticker)?.flagged && (a.baseCumVol ?? 0) >= 20_000)
+    .sort((a, b) => (b.cumRatio ?? 0) - (a.cumRatio ?? 0))[0].ticker
+  const store = new Map([['volume.scope', 'market']])
+  ;(globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: () => {} }
+  const story = (id: number, minAgo: number, importance: string) => ({
+    id, ticker: flagged, headline: `Story ${id}`, summary: '', article: '', source: 'Dow Jones', url: '', importance, category: '',
+    publishedDate: new Date(p.nowMs - minAgo * 60000).toISOString(), djAccessionNumber: null, djSeq: null, djTakeId: null,
+    djHot: null, djCorrected: null, djTemp: null, djDisplayTime: null, djCodes: null,
+  })
+  const withNews = renderToStaticMarkup(<VolumePage {...p} interestFeed={[story(1, 45, '2')]} />)
+  assert.match(withNews, /<span class="vol-signal solid" title="High story at \d+:\d\d (AM|PM) ET\. Vol (\d+(\.\d)?x since \d+:\d\d (AM|PM) headline|since headline: no baseline)\.">News \+ Vol<\/span>/)
+  assert.match(withNews, new RegExp(`aria-label="${flagged.replace(/ US$/, '')}, [^"]*High story at`))
+  // (The fake detector sets its own news flag on some other rows: look at this name's row only.)
+  const rowOf = (html: string) => html.match(new RegExp(`aria-label="${flagged.replace(/ US$/, '')},.*?</button>`, 's'))![0]
+  assert.match(rowOf(withNews), /News \+ Vol/)
+  const old = renderToStaticMarkup(<VolumePage {...p} interestFeed={[story(2, 121, '2')]} />)
+  assert.ok(!rowOf(old).includes('News + Vol'), 'older than 120 min')
+  const low = renderToStaticMarkup(<VolumePage {...p} interestFeed={[story(3, 10, '8')]} />)
+  assert.ok(!rowOf(low).includes('News + Vol'), 'Low stories do not count')
+  const detail = renderToStaticMarkup(<Detail {...p} interestFeed={[story(1, 45, '2')]} ticker={flagged} onClose={() => {}} spikesOn
+    recentNews={recentStories([{ ticker: flagged, level: 'High', ms: p.nowMs - 45 * 60000 }], p.nowMs)} />)
+  assert.match(detail, /News \+ Vol/)
+  assert.ok(!/caused|because of|driven by/i.test(withNews + detail))
+  delete (globalThis as any).localStorage
+  assert.deepEqual([...recentStories([
+    { ticker: 'A', level: 'Medium', ms: p.nowMs - 10 * 60000 }, { ticker: 'A', level: 'High', ms: p.nowMs - 5 * 60000 },
+    { ticker: 'B', level: 'Low', ms: p.nowMs }, { ticker: 'C', level: 'High', ms: p.nowMs + 5 * 60000 },
+  ], p.nowMs)], [['A', { ms: p.nowMs - 5 * 60000, level: 'High' }]])
+})
