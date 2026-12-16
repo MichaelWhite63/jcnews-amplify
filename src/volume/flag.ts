@@ -7,6 +7,13 @@ import { chooseVolumeSource, devSourceWarning } from './volumeSource'
 export const VOLUME_PAGE_ON: boolean = import.meta.env.VITE_VOLUME_PAGE === 'true'
 
 /**
+ * Watchlist Heatmap III (docs/volume/HEATMAP_III_DESIGN.md): its own switch on top of VITE_VOLUME_PAGE, because
+ * Heatmap II is live in production with VITE_VOLUME_PAGE=true and a screen gated only by that flag would appear for
+ * every user at the next push to main. Michael turns VITE_HEATMAP_III on in the Amplify Console when ready.
+ */
+export const HEATMAP_III_ON: boolean = import.meta.env.VITE_VOLUME_PAGE === 'true' && import.meta.env.VITE_HEATMAP_III === 'true'
+
+/**
  * LOCAL TESTING ONLY (vite dev): base URL of amplify/scripts/volume/dev-server.ts, or undefined for AppSync.
  * Production builds fold this to undefined (AppSync). Under vite dev, VITE_VOLUME_SOURCE=appsync forces AppSync even
  * when VITE_VOLUME_DEV_API is set. The rule is chooseVolumeSource (volumeSource.ts); App.tsx picks the transport from it.

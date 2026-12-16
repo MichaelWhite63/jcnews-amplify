@@ -12,6 +12,8 @@ interface ImportMetaEnv {
   readonly VITE_SINGLE_TAB_HANDOFF?: string
   /** Volume page (src/volume). Only the exact value 'true' turns it on. */
   readonly VITE_VOLUME_PAGE?: string
+  /** Watchlist Heatmap III (src/volume/heatmap3). Needs VITE_VOLUME_PAGE too; only the exact value 'true' turns it on. */
+  readonly VITE_HEATMAP_III?: string
   /** LOCAL TESTING ONLY: base URL of amplify/scripts/volume/dev-server.ts (ignored in production builds). */
   readonly VITE_VOLUME_DEV_API?: string
   /**
