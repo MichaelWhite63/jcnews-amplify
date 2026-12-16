@@ -4,6 +4,8 @@ Status: design only (nothing built). Written 2026-12-11 for Michael White. Build
 [CLAUDE_PROMPT_HEATMAP_II.md](CLAUDE_PROMPT_HEATMAP_II.md). Depends on the Volume page work on branch
 `feature/volume-page` (HEAD d8a365a at the time of writing, not pushed, not deployed).
 
+Successor view (Heatmap II itself unchanged): [HEATMAP_III_DESIGN.md](HEATMAP_III_DESIGN.md).
+
 ## 0. What Michael asked for (his words)
 
 > Add a new screen that adds volume to the watchlist heatmap. Call the new screen "watchlist heatmap II". Keep the
