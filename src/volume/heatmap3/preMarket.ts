@@ -38,7 +38,7 @@ export const isPrevSession = (feed: { state: Pick<FeedState, 'sessionDate'>; pha
   return (sd !== null && sd < etParts(nowMs).date) || feed.phase === 'premarket'
 }
 
-export function sessionBasis(feed: { state: Pick<FeedState, 'sessionDate'>; phase: Phase }, nowMs: number): SessionBasis {
+export function sessionBasis(feed: { state: Pick<FeedState, 'sessionDate'> & Partial<Pick<FeedState, 'pre' | 'preDate'>>; phase: Phase }, nowMs: number): SessionBasis {
   const prev = isPrevSession(feed, nowMs)
   const sd = feed.state.sessionDate
   const closeLabel = sd ? `${fmtSessionDate(sd)} close` : 'prev close'
@@ -46,7 +46,11 @@ export function sessionBasis(feed: { state: Pick<FeedState, 'sessionDate'>; phas
   const now = etParts(nowMs)
   const weekday = now.weekday >= 1 && now.weekday <= 5
   const close = sd ? `the ${fmtSessionDate(sd)} close` : null
-  const banner = (weekday && now.minute < OPEN_MIN) || feed.phase === 'premarket'
+  // Today's pre-market ticks are arriving (NPT-16): prices are live, the volume is still the previous session's.
+  const live = feed.state.preDate === now.date && (feed.state.pre?.size ?? 0) > 0
+  const banner = live
+    ? `Pre-market. Prices are live pre-market; ${close ? `volume values are ${close}` : 'no volume values yet'} (scored from 9:45 AM ET).`
+    : (weekday && now.minute < OPEN_MIN) || feed.phase === 'premarket'
     ? `Pre-market. Volume is scored from 9:45 AM ET; ${close ? `values shown are ${close}.` : 'no volume values yet.'}`
     : `Market closed today. ${close ? `Volume values shown are ${close}.` : 'No volume values.'}`
   return { prev, closeLabel, banner }

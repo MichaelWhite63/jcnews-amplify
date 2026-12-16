@@ -101,6 +101,8 @@ export interface WatchlistHeatmapProps extends WatchlistVizProps {
    * fits, and added to the box's aria-label. Absent: no price change anywhere.
    */
   dayChange?(ticker: string): number | null
+  /** The words before the change in the aria-label ("Pre-market change" before the open). Absent: "Day change". */
+  dayChangeLabel?(ticker: string): string
 }
 
 const fmtPct = (pct: number) => fmtDayChange(pct).num
@@ -111,7 +113,7 @@ const fmtPct = (pct: number) => fmtDayChange(pct).num
  * time and source); the badge shows the ticker and, when known, the day's price change.
  */
 export default function WatchlistHeatmap({
-  feed, nowMs, watching, displayTicker, renderStory, stripe, windowKey = 'watchlistHeatmapWindow', belowMap, volumeOnly, dayChange,
+  feed, nowMs, watching, displayTicker, renderStory, stripe, windowKey = 'watchlistHeatmapWindow', belowMap, volumeOnly, dayChange, dayChangeLabel,
 }: WatchlistHeatmapProps) {
   const [win, setWin] = useSavedWindow(windowKey)
   const [selTicker, setSelTicker] = useState<string | null>(null)
@@ -179,7 +181,7 @@ export default function WatchlistHeatmap({
             const sw = stripe ? stripe.width(w, h) : 0
             const pct = dayChange ? dayChange(c.ticker) : null
             const extra = stripe ? stripe.label(c.ticker) : ''
-            const day = pct !== null ? `Day change ${fmtPct(pct)}.` : ''
+            const day = pct !== null ? `${dayChangeLabel ? dayChangeLabel(c.ticker) : 'Day change'} ${fmtPct(pct)}.` : ''
             const label = `${displayTicker(c.ticker)}: ${c.high} High, ${c.medium} Medium${extra ? `. ${extra}` : ''}${day ? `${extra ? ' ' : '. '}${day}` : ''}`
             const tkLen = displayTicker(c.ticker).length
             const bp = badgePct(w, h, tkLen, pct, sw > 0 ? w - sw : w - 8)

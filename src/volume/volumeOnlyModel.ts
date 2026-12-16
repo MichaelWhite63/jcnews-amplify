@@ -1,7 +1,8 @@
 // Watchlist Heatmap II: the "Volume, no news" row under the map. Pure functions, no React.
 // A watchlist name with no High/Medium news in the current window (so no box) but heavy volume gets a small grey tile.
 
-import { dayChangeOf, normTicker, OTHER_OFF, OTHER_ON, type Phase } from './volumeModel'
+import { normTicker, OTHER_OFF, OTHER_ON, type Phase } from './volumeModel'
+import { dayChangeNow } from './preMarketPrice'
 import { stripeInfo, type StripeFeed, type StripeInfo } from './stripeModel'
 
 /**
@@ -54,7 +55,7 @@ export function selectVolumeOnly(
     if (ratio === null) continue
     const min = showing.has(key) ? VOLUME_ONLY_KEEP_RATIO : VOLUME_ONLY_MIN_RATIO
     if (ratio < min) continue
-    tiles.push({ ticker, key, ratio, stale: info.state === 'stale', dayChangePct: dayChangeOf(feed.state, key), info })
+    tiles.push({ ticker, key, ratio, stale: info.state === 'stale', dayChangePct: dayChangeNow(feed, key, nowMs), info })
   }
   return tiles.sort((a, b) => b.ratio - a.ratio || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
 }

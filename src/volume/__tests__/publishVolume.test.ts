@@ -201,6 +201,28 @@ test('replay of a real detector JSONL (read-only, skipped when absent)', { skip:
   batches.forEach((b: unknown, i: number) => valid(b, `shadow batch ${i}`))
 })
 
+test('replay of the committed pre-market fixture (NPT-16): moved onto another day, priceAt moves too; pre-open in the client', () => {
+  const text = readFileSync(new URL('../../../tests/fixtures/premarket/2026-12-16.jsonl', import.meta.url), 'utf8')
+  const { batches, count, skipped } = replayBatches(text, { toDate: '2026-12-17' })
+  assert.equal(skipped, 0)
+  assert.equal(count, 55)
+  batches.forEach((b: unknown, i: number) => valid(b, `premarket batch ${i}`))
+  const first = (batches[0] as any)
+  assert.equal(first.status.session, 'pre', 'status stamped from the data\'s own time, not the clock')
+  const a = first.alerts[0]
+  assert.equal(a.session, 'pre')
+  assert.equal(a.cumRatio, null)
+  assert.equal(a.priceAt.slice(0, 10), '2026-12-17', 'priceAt shifted with detectedAt')
+  assert.ok(!('feed' in a))
+  // Applied in the client: kept apart as pre-market ticks; no new day before 09:45.
+  const s = emptyFeed()
+  for (const b of batches as any[]) applyBatch(s, b, Date.parse(b.status.asOf))
+  assert.equal(s.sessionDate, null)
+  assert.equal(s.preDate, '2026-12-17')
+  const lastNvda = text.trim().split('\n').map(l => JSON.parse(l)).filter(d => d.ticker === 'NVDA US').at(-1)
+  assert.equal(s.pre.get('NVDA US')!.price, lastNvda.price, 'the newest NVDA pre tick (07:50 in the fixture)')
+})
+
 test('scenes are valid watchlist-style tickers', () => {
   for (const [t, r] of SCENES.spread as [string, number][]) assert.ok(/^[A-Z]+ US$/.test(t) && r > 0)
 })

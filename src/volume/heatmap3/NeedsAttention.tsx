@@ -7,7 +7,7 @@ import { holdLayout, LAYOUT_MIN_MS, type HeldLayout, type Rect } from './layoutH
 import { newLabel } from './lastSeen'
 import { FORMULA, HALF_LIVES, type HalfLife, type Urgency } from './urgency'
 import type { FiredAlert } from './alerts'
-import { fmtX, type TileModel } from './viewModel'
+import { fmtX, preMark, type TileModel } from './viewModel'
 import { fmtAge } from './newsVolume'
 
 /** The volume part of a chip: "vol 2.4x since", "vol 2.4x since open", "vol n/a", "vol prev close". */
@@ -95,10 +95,10 @@ export function NeedsAttention({ ranked, tiles, alerts, halfLife, setHalfLife, s
             return (
               <li key={t}>
                 <button className="hm3-chip" aria-pressed={sel === t} onClick={() => onSelect(t)}
-                  aria-label={`${displayTicker(t)}${nl ? `, ${nl}` : ''}: ${parts}, score ${u.score.toFixed(2)}${day ? `, day change ${fmtDayChange(pct!).num}${m?.prev ? ' (prev close)' : ''}` : ''}`}>
+                  aria-label={`${displayTicker(t)}${nl ? `, ${nl}` : ''}: ${parts}, score ${u.score.toFixed(2)}${day ? `, ${m && preMark(m) ? 'pre-market change' : 'day change'} ${fmtDayChange(pct!).num}` : ''}`}>
                   <span>
                     <b>{displayTicker(t)}</b>{nl && <span className="hm3-new">{nl}</span>}{' '}
-                    {day && <span className={`hm3-pct hm3-${dayChangeDir(pct!)}${m?.prev ? ' hm3-prev' : ''}`}>{day}{m?.prev ? ' prev close' : ''}</span>}
+                    {day && <span className={`hm3-pct hm3-${dayChangeDir(pct!)}`}>{day}{m && preMark(m) ? ` ${preMark(m)}` : ''}</span>}
                   </span>
                   <span><span className={`hm3-tag ${u.level === 'High' ? 'hm3-high' : 'hm3-mid'}`}>{u.level}</span> {parts.slice(u.level.length + 1)}</span>
                   <span>score {u.score.toFixed(2)}{u.volFactor > 1 ? ` (vol ×${u.volFactor.toFixed(2)})` : ''}{m && m.cumRatio !== null ? ` · day vol ${fmtX(m.cumRatio)} ${m.prev ? 'prev close' : 'today'}` : ''}</span>

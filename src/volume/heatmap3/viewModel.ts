@@ -5,10 +5,11 @@ import type { NewsArticle } from '../../djStory'
 import type { HeadlineTip } from './headlineTip'
 import { levelOf, shownMs, type TickerCount } from '../../watchlistViz'
 import { etParts, CLOSE_MIN } from '../../../amplify/functions/volume-ingest/volumeCore'
-import { priceFor, priceSentence, todayEt, type BoxPrice } from '../boxPrice'
+import { boxPriceFor, priceSentence, type BoxPrice } from '../boxPrice'
+import { preMarketPriceFor, type PreQuote } from '../preMarketPrice'
 import { stripeInfo, type StripeInfo } from '../stripeModel'
 import {
-  dayChangeFor, dayChangeOf, fmtDayChange, fmtRatio, normTicker, type CurvePoint, type FeedState, type Phase,
+  dayChangeFor, fmtDayChange, fmtRatio, normTicker, type CurvePoint, type FeedState, type Phase,
 } from '../volumeModel'
 import { fmtAge, fmtClock, FRESH_MS, leadStory, volSinceHeadline, type LeadStory, type NewsLevel, type NewsVolume } from './newsVolume'
 import { recentRatio, recentTag, type RecentRatio } from './recentRatio'
@@ -31,8 +32,10 @@ export interface TileModel {
   prev: boolean
   info: StripeInfo
   cumRatio: number | null
-  /** Day change in percent (previous session's before the open), null when unknown. */
+  /** Day change in percent; before the open today's pre-market change (or null), never the previous session's. */
   pct: number | null
+  /** Before the open: the pre-market price rule's result (preMarketPrice.ts); null after the open. */
+  quote: PreQuote | null
   price: BoxPrice
   points: CurvePoint[]
   lead: LeadStory | null
@@ -68,11 +71,14 @@ export function stripeFor(ctx: ViewCtx, ticker: string): StripeInfo {
   return { ...i, state: 'closed', label, tooltip: label }
 }
 
-/** The day change: today's while there is a usable ratio (Heatmap II's rule), else the previous session's before the open. */
+/**
+ * The day change: today's while there is a usable ratio (Heatmap II's rule); before the open today's pre-market
+ * change, or none without a pre-market trade (Michael, Dec 16: never yesterday's change).
+ */
 export function pctFor(ctx: ViewCtx, ticker: string): number | null {
-  if (!ctx.basis.prev) return dayChangeFor({ state: ctx.state, phase: ctx.phase }, ticker)
-  const k = normTicker(ticker)
-  return usable(ctx.state.latest.get(k)?.cumRatio) === null ? null : dayChangeOf(ctx.state, k)
+  const feed = { state: ctx.state, phase: ctx.phase }
+  const q = preMarketPriceFor(feed, ticker, ctx.nowMs)
+  return q ? q.pct : dayChangeFor(feed, ticker)
 }
 
 /** Minutes since 00:00 ET "now" on the stored session's day (16:00 once that day is over). */
@@ -87,14 +93,15 @@ export function tileModel(ctx: ViewCtx, ticker: string, stories: readonly LeadSt
   const prev = ctx.basis.prev
   const info = stripeFor(ctx, key)
   const cumRatio = usable(ctx.state.latest.get(key)?.cumRatio)
+  const quote = preMarketPriceFor({ state: ctx.state, phase: ctx.phase }, key, ctx.nowMs)
   const pct = pctFor(ctx, key)
-  const price = priceFor({ state: ctx.state, phase: ctx.phase }, key, todayEt(ctx.nowMs))
+  const price = boxPriceFor({ state: ctx.state, phase: ctx.phase }, key, ctx.nowMs)
   const points = ctx.state.curves.get(key) ?? []
   const lead = leadStory(stories)
   const volSince = lead ? volSinceHeadline({ points, storyMs: lead.ms, sessionDate: ctx.state.sessionDate, cumRatio, prev }) : null
   const recent = recentRatio(points, sessionMinute(ctx), prev)
   const m: TileModel = {
-    ticker, key, prev, info, cumRatio, pct, price, points, lead,
+    ticker, key, prev, info, cumRatio, pct, quote, price, points, lead,
     age: lead ? fmtAge(ctx.nowMs - lead.ms) : null,
     fresh: lead !== null && ctx.nowMs - lead.ms < FRESH_MS,
     volSince, recent, tag15: recentTag(recent, cumRatio),
@@ -105,9 +112,15 @@ export function tileModel(ctx: ViewCtx, ticker: string, stories: readonly LeadSt
   return m
 }
 
-/** "Day change +2.3%" / "Day change +2.3% (prev close)" / ''. */
-export const daySentence = (m: Pick<TileModel, 'pct' | 'prev'>) =>
-  (m.pct === null ? '' : `Day change ${fmtDayChange(m.pct).num}${m.prev ? ' (prev close)' : ''}`)
+/** "Day change +2.3%" / "Pre-market change +1.7%" (before the open) / ''. */
+export const daySentence = (m: Pick<TileModel, 'pct' | 'quote'>) =>
+  (m.pct === null ? '' : `${changeLabel(m)} ${fmtDayChange(m.pct).num}`)
+
+/** "Pre-market change" while the change is the pre-market one, else "Day change". */
+export const changeLabel = (m: Pick<TileModel, 'quote'>) => (m.quote?.kind === 'pre' ? 'Pre-market change' : 'Day change')
+
+/** The short marker after a pre-market change ("pre-mkt", or "live" from 09:30 to 09:44); '' after the open. */
+export const preMark = (m: Pick<TileModel, 'quote'>) => (m.quote?.kind === 'pre' ? m.quote.word ?? '' : '')
 
 /** "High headline 12m ago (10:12 AM)" / ''. */
 export const ageSentence = (m: Pick<TileModel, 'lead' | 'age'>) =>

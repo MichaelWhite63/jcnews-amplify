@@ -13,6 +13,7 @@ import { fitHeadline, HL_GAP, HL_LINE, HL_PAD_X, HL_PAD_Y } from '../heatmapHead
 import { etParts } from '../../amplify/functions/volume-ingest/volumeCore'
 import { normTicker, type FeedState, type Phase } from './volumeModel'
 import { boxDayChange, fitAroundPill, type BoxDayChange } from './boxDayChange'
+import { fmtEtClock, preMarketPriceFor } from './preMarketPrice'
 
 /** Shown when no price is known or it cannot fit: never "0" or "$0.00". */
 export const PRICE_DASH = '–'
@@ -28,10 +29,25 @@ export const fmtPrice = (p: number | null | undefined): string => (isPrice(p) ? 
 /**
  * live: today's price, shown normally (also after today's close). prevClose: from an earlier session (before the
  * open, or a weekend / offline day showing the last trading day): dimmed, labelled "prev close". stale: today's
- * price while the feed is delayed: dimmed, no label. none: no price known: a dash.
+ * price while the feed is delayed: dimmed, no label. none: no price known: a dash. preMarket: today's pre-market (or
+ * 09:30-09:44) trade before volume scoring starts (preMarketPrice.ts): shown normally, labelled "pre-mkt 7:34".
  */
-export type PriceKind = 'live' | 'prevClose' | 'stale' | 'none'
-export interface BoxPrice { text: string; kind: PriceKind; price: number | null }
+export type PriceKind = 'live' | 'prevClose' | 'stale' | 'none' | 'preMarket'
+export interface BoxPrice {
+  text: string
+  kind: PriceKind
+  price: number | null
+  /** The label above the price (prevClose / preMarket): "prev close", "pre-mkt 7:34". Default PREV_LABEL. */
+  label?: string
+  /** Full wording for the tooltip ("prev close · no pre-market trade yet", "pre-mkt 7:34 AM ET"). */
+  long?: string
+  /** preMarket: the trade time (aria-label). */
+  atMs?: number | null
+  /** prevClose: today's pre-market ticks are arriving but this name has no trade yet. */
+  noTradeYet?: boolean
+  /** preMarket: "live" from 09:30 to 09:44. */
+  live?: boolean
+}
 
 /** Today's date in New York, YYYY-MM-DD. */
 export const todayEt = (nowMs: number) => etParts(nowMs).date
@@ -54,10 +70,27 @@ export function priceFor(feed: { state: FeedState; phase: Phase }, ticker: strin
   return { text, kind: 'live', price: p }
 }
 
-/** Words for the box's aria-label: "Price $123.45." / "Previous close $123.45." / "Price $123.45, delayed." / ''. */
+/**
+ * The price every view shows (preMarketPrice.ts before the open, else priceFor): before the open, today's pre-market
+ * price with its time, or the previous close (never yesterday's change shown as today's).
+ */
+export function boxPriceFor(feed: { state: FeedState; phase: Phase }, ticker: string, nowMs: number): BoxPrice {
+  const q = preMarketPriceFor(feed, ticker, nowMs)
+  if (!q) return priceFor(feed, ticker, todayEt(nowMs))
+  if (!isPrice(q.price)) return { text: PRICE_DASH, kind: 'none', price: null }
+  const text = fmtPrice(q.price)
+  if (q.kind === 'pre') return { text, kind: 'preMarket', price: q.price, label: q.short, long: q.long, atMs: q.atMs, live: q.word === 'live' }
+  return { text, kind: 'prevClose', price: q.price, label: PREV_LABEL, long: q.long, noTradeYet: q.noTradeYet }
+}
+
+/**
+ * Words for the box's aria-label: "Price $123.45." / "Previous close $123.45." / "Price $123.45, delayed." /
+ * "Pre-market price $121.24 at 7:34 AM ET." / "Previous close $119.22, no pre-market trade yet." / ''.
+ */
 export function priceSentence(p: BoxPrice): string {
   if (p.kind === 'none') return ''
-  if (p.kind === 'prevClose') return `Previous close ${p.text}.`
+  if (p.kind === 'preMarket') return `${p.live ? 'Live price' : 'Pre-market price'} ${p.text}${p.atMs != null ? ` at ${fmtEtClock(p.atMs)} ET` : ''}.`
+  if (p.kind === 'prevClose') return `Previous close ${p.text}${p.noTradeYet ? ', no pre-market trade yet' : ''}.`
   return p.kind === 'stale' ? `Price ${p.text}, delayed.` : `Price ${p.text}.`
 }
 
@@ -70,7 +103,7 @@ export const PRICE_PUNCT_EM = 0.32
 export const priceEm = (text: string) => [...text].reduce((n, c) => n + (c === '.' || c === ',' ? PRICE_PUNCT_EM : PRICE_CHAR_EM), 0)
 /** Below this font the price is not drawn (dash instead), px. */
 export const PRICE_MIN_FONT = 12
-/** The "prev close" label: text, font (px), line height (em), estimated advance per character (em), gap above the price (px). */
+/** The label above the price ("prev close", or "pre-mkt 7:34" from BoxPrice.label): text, font (px), line height (em), estimated advance per character (em), gap above the price (px). */
 export const PREV_LABEL = 'prev close'
 export const LABEL_FONT = 10
 export const LABEL_LINE = 1.1
@@ -96,6 +129,14 @@ export function priceLevels(secs: Sections): Level[] {
   if (Math.abs(hi - md) < 1e-6) return ['High', 'Medium']
   return [hi > md ? 'High' : 'Medium']
 }
+
+/** The price carries a label above it (a previous close or a pre-market trade). */
+export const hasLabel = (p: BoxPrice) => p.kind === 'prevClose' || p.kind === 'preMarket'
+/** The label's text: "prev close" or "pre-mkt 7:34" (it falls back to the tooltip when it does not fit). */
+export const priceLabel = (p: BoxPrice) => p.label ?? PREV_LABEL
+/** The price's tooltip when it says more than the label ("$119.22 prev close · no pre-market trade yet", "$121.24 pre-mkt 7:34 AM ET"); else none. */
+export const priceTitle = (p: BoxPrice): string | undefined =>
+  (p.long && p.long !== priceLabel(p) ? `${p.text} ${p.long}` : undefined)
 
 export interface PriceLayout {
   /** What is drawn: the price, or the dash when it does not fit. */
@@ -148,8 +189,8 @@ export function layoutPrice(plain: HeatmapSectionGeom, fit: HeatmapSectionGeom, 
   const rect = { x: centre - pw / 2, y: blockTop, w: pw, h: slot }
 
   let labelRect: PriceLayout['labelRect'] = null
-  if (p.kind === 'prevClose' && text !== PRICE_DASH) {
-    const lw = LABEL_CHAR_EM * LABEL_FONT * PREV_LABEL.length
+  if (hasLabel(p) && text !== PRICE_DASH) {
+    const lw = LABEL_CHAR_EM * LABEL_FONT * priceLabel(p).length
     const lh = LABEL_ROOM - LABEL_GAP
     const top = blockTop - LABEL_ROOM
     const lx = centre - lw / 2
@@ -180,7 +221,7 @@ export interface BoxPlan {
 export function planBox(a: { boxW: number; boxH: number; tickerLen: number; pct: number | null; reserve: number; secs: Sections; price: BoxPrice }): BoxPlan {
   const { secs, price } = a
   const levels = priceLevels(secs)
-  const above = price.kind === 'prevClose' ? Object.fromEntries(levels.map(l => [l, LABEL_ROOM])) : {}
+  const above = hasLabel(price) ? Object.fromEntries(levels.map(l => [l, LABEL_ROOM])) : {}
   const day = boxDayChange({ boxW: a.boxW, boxH: a.boxH, tickerLen: a.tickerLen, pct: a.pct, reserve: a.reserve, secs, above })
   const fit = day.where === 'pill' ? fitAroundPill(secs, day.rect) : secs
   const lay = (l: Level) => layoutPrice(secs[l]!, fit[l]!, true, price)

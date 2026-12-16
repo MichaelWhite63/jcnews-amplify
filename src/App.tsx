@@ -23,7 +23,7 @@ import { headlineOf, sectionTip } from './heatmapHeadlineTip'
 import { titleOwner } from './volume/titleOwner'
 import { HEATMAP_III_ON, VOLUME_DEV_API, VOLUME_PAGE_ON } from './volume/flag'
 import { useVolumeFeed } from './volume/useVolumeFeed'
-import { dayChangeFor } from './volume/volumeModel'
+import { changeWord, dayChangeNow } from './volume/preMarketPrice'
 import { appsyncTransport, devTransport } from './volume/volumeTransport'
 import './App.css'
 import './access/access.css'
@@ -171,9 +171,13 @@ function App() {
   })
   // Watchlist Heatmap: the day's price change in each box badge. It comes from the volume feed, so it is only known
   // with VITE_VOLUME_PAGE on (flag off: the feed is disabled and nothing is shown).
+  // Before the open: today's pre-market change (or none), never yesterday's (volume/preMarketPrice.ts).
   const heatmapDayChange = useMemo(
-    () => (VOLUME_PAGE_ON ? (t: string) => dayChangeFor(volumeFeed, t) : undefined),
-    [volumeFeed.version, volumeFeed.state, volumeFeed.phase])
+    () => (VOLUME_PAGE_ON ? (t: string) => dayChangeNow(volumeFeed, t, nowMs) : undefined),
+    [volumeFeed.version, volumeFeed.state, volumeFeed.phase, nowMs])
+  const heatmapDayChangeLabel = useMemo(
+    () => (VOLUME_PAGE_ON ? (t: string) => changeWord(volumeFeed, t, nowMs) : undefined),
+    [volumeFeed.version, volumeFeed.state, volumeFeed.phase, nowMs])
   const [volumeFocus, setVolumeFocus] = useState<string | null>(null)
   const [importanceFilter, setImportanceFilter] = useState<string>('All')
   const [zxyzTypeFilter, setZxyzTypeFilter] = useState<string>('Both')
@@ -898,6 +902,7 @@ function App() {
               displayTicker={displayTicker}
               renderStory={renderInterestStory}
               dayChange={heatmapDayChange}
+              dayChangeLabel={heatmapDayChangeLabel}
             />
           ) : activeView === 'interest_list' ? (
             <>

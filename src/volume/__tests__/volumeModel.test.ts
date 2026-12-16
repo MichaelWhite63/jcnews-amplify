@@ -194,7 +194,11 @@ test('phases: loading, offline, warm-up, live, stale, closed, pre-market, yester
   const none = emptyFeed(); none.loaded = true
   assert.equal(marketPhase(none, ms('15:00:00')), 'offline')
 
-  const s = feed([], new Set(), '14:40:00') // 09:40 ET
+  // 09:40 ET: a heartbeat alone is pre-open data (the previous session stays until 09:45, NPT-16); a spike starts the day.
+  const hb = feed([], new Set(), '14:40:00')
+  assert.equal(marketPhase(hb, ms('14:40:10')), 'premarket')
+  assert.equal(hb.sessionDate, null, 'no new day from a heartbeat before 09:45')
+  const s = feed([spike('MEI US', T('14:39:30'))], new Set(), '14:40:00')
   assert.equal(marketPhase(s, ms('14:40:10')), 'warmup')
   applyBatch(s, batch(T('15:42:15'), []), ms('15:42:15'))
   assert.equal(marketPhase(s, ms('15:43:44')), 'live', '89 s')

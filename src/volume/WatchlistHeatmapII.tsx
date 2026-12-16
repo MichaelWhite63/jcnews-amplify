@@ -3,7 +3,8 @@ import type { ComponentType } from 'react'
 import type { HeatmapStripe, HeatmapVolumeOnly, WatchlistHeatmapProps } from '../WatchlistHeatmap'
 import type { WatchlistVizProps, Win } from '../WatchlistTimeline'
 import type { VolumeFeed } from './useVolumeFeed'
-import { dayChangeFor, dayChangeOf, fmtDayChange, fmtTimeEtMs, normTicker, TIER_NAME, type FeedState } from './volumeModel'
+import { fmtDayChange, fmtTimeEtMs, normTicker, TIER_NAME, type FeedState, type Phase } from './volumeModel'
+import { changeWord, dayChangeNow, preMarketPriceFor } from './preMarketPrice'
 import { VolumeSparkline } from './volumeParts'
 import { VolumeStripe } from './VolumeStripe'
 import { feedStatusLine, gaugeGeom, stripeFill, stripeInfo, stripeTicks, type GaugeGeom, type StripeInfo } from './stripeModel'
@@ -12,7 +13,7 @@ import { selectVolumeOnly } from './volumeOnlyModel'
 import { VolumeOnlyTiles } from './VolumeOnlyRow'
 import { devSourceWarning } from './volumeSource'
 import { dayChangeClass } from './boxDayChange'
-import { planBox, PREV_LABEL, priceFor, priceSentence, todayEt, type BoxPrice, type PriceLayout } from './boxPrice'
+import { boxPriceFor, planBox, priceLabel, priceTitle, priceSentence, type BoxPrice, type PriceLayout } from './boxPrice'
 import './dayChange.css'
 import './boxPrice.css'
 
@@ -59,10 +60,11 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
       return i
     }
     // The day change goes with the volume reading: none while the name has no usable ratio (no data, warm-up, offline).
-    const pct = (t: string) => dayChangeFor({ state, phase }, t)
-    // The last price, in place of the story count (boxPrice.ts): not tied to the ratio.
-    const today = todayEt(nowMs)
-    const price = (t: string): BoxPrice => priceFor({ state, phase }, t, today)
+    // Before the open: today's pre-market change, or none (preMarketPrice.ts), never yesterday's.
+    const pct = (t: string) => dayChangeNow({ state, phase }, t, nowMs)
+    const word = (t: string) => changeWord({ state, phase }, t, nowMs)
+    // The last price, in place of the story count (boxPrice.ts): not tied to the ratio. Before the open: pre-market.
+    const price = (t: string): BoxPrice => boxPriceFor({ state, phase }, t, nowMs)
     // Width the day change adds to the ticker badge (WatchlistHeatmap draws it when it fits left of the gauge).
     const badgeExtra = (t: string, w: number, h: number) =>
       badgePct(w, h, displayTicker(t).length, pct(t), w - gaugeGeom(w, h).reserve)?.width ?? 0
@@ -71,10 +73,11 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
       // The badge length lets the gauge start below the ticker badge on boxes too narrow for both side by side.
       // The gauge's own tooltip (hover the gauge) is the volume sentence plus the day change, when there is one.
       node: (t, w, h) => (
-        <VolumeStripe info={gaugeTip(info(t), pct(t))} geom={gaugeGeom(w, h, displayTicker(t).length, badgeExtra(t, w, h))} />
+        <VolumeStripe info={gaugeTip(info(t), pct(t), word(t))} geom={gaugeGeom(w, h, displayTicker(t).length, badgeExtra(t, w, h))} />
       ),
       label: t => [info(t).label, priceSentence(price(t))].filter(Boolean).join(' '),
-      side: t => <StripeSide info={info(t)} state={state} ticker={normTicker(t)} dayChangePct={pct(t)} />,
+      side: t => <StripeSide info={info(t)} state={state} ticker={normTicker(t)} dayChangePct={pct(t)} dayWord={word(t)}
+        priceLine={preMarketLine({ state, phase }, t, nowMs)} />,
       // The day change: in the badge when it fits there (coloured), else a pill in the bottom-left corner when there
       // is room (boxDayChange.ts), else nowhere. The box's aria-label already says "Day change +2.4%.".
       // The price replaces the story counts: once per box, in its largest section (boxPrice.ts); the pill keeps
@@ -108,7 +111,8 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
         tiled: new Set(tiles.map(t => t.ticker)),
         node: <VolumeOnlyTiles tiles={tiles} span={span} selected={selected} onSelect={select} displayTicker={displayTicker} />,
         side: t => <StripeSide info={stripeInfo({ state, watch, phase }, t, nowMs)} state={state} ticker={normTicker(t)}
-          dayChangePct={dayChangeOf(state, normTicker(t))} />,
+          dayChangePct={dayChangeNow({ state, phase }, t, nowMs)} dayWord={changeWord({ state, phase }, t, nowMs)}
+          priceLine={preMarketLine({ state, phase }, t, nowMs)} />,
       }
     },
   }), [version, state, watch, phase, nowMs, displayTicker, watching])
@@ -124,37 +128,63 @@ export default function WatchlistHeatmapII({ volumeFeed, Heatmap, ...viz }: Watc
     </div>
   )
 
-  const dayChange = useMemo(() => (t: string) => dayChangeFor({ state, phase }, t), [version, state, phase])
+  const dayChange = useMemo(() => (t: string) => dayChangeNow({ state, phase }, t, nowMs), [version, state, phase, nowMs])
+  const dayChangeLabel = useMemo(() => (t: string) => changeWord({ state, phase }, t, nowMs), [version, state, phase, nowMs])
 
   return <Heatmap {...viz} stripe={stripe} windowKey="watchlistHeatmap2Window" belowMap={legend} volumeOnly={volumeOnly}
-    dayChange={dayChange} />
+    dayChange={dayChange} dayChangeLabel={dayChangeLabel} />
 }
 
-/** The price in a section, in the count's slot (same height): dimmed for a previous close or a delayed feed. */
+/**
+ * The price in a section, in the count's slot (same height): dimmed for a previous close or a delayed feed; a
+ * pre-market trade is shown normally with "pre-mkt 7:34". The full wording is the tooltip.
+ */
 function PriceSlot({ price, layout: l }: { price: BoxPrice; layout: PriceLayout }) {
   const kind = l.text === price.text ? price.kind : 'none'
   return (
-    <span className={`vbp vbp-${kind}`} style={{ fontSize: l.font, lineHeight: `${l.slot}px` }}>
-      {l.text}{l.label && <span className="vbp-lbl">{PREV_LABEL}</span>}
+    <span className={`vbp vbp-${kind}`} style={{ fontSize: l.font, lineHeight: `${l.slot}px` }} title={priceTitle(price)}>
+      {l.text}{l.label && <span className="vbp-lbl">{priceLabel(price)}</span>}
     </span>
   )
 }
 
-/** The gauge's tooltip in a box: the volume sentence, plus "Day change +2.3%." when known. */
-export function gaugeTip(info: StripeInfo, dayChangePct: number | null): StripeInfo {
-  if (dayChangePct === null || info.ratio === null) return info
-  return { ...info, tooltip: `${info.tooltip} Day change ${fmtDayChange(dayChangePct).num}.` }
+/**
+ * The side panel's price line before the open: "Pre-market $121.24 at 7:34 AM ET" / "Prev close $119.22 · no
+ * pre-market trade yet" / "Prev close $119.22"; undefined after the open (the side panel is unchanged then).
+ */
+export function preMarketLine(feed: { state: FeedState; phase: Phase }, ticker: string, nowMs: number): string | undefined {
+  const q = preMarketPriceFor(feed, ticker, nowMs)
+  if (!q || q.price === null) return undefined
+  const p = boxPriceFor(feed, ticker, nowMs)
+  if (q.kind === 'pre') return `${q.word === 'live' ? 'Live' : 'Pre-market'} ${p.text} at ${q.long.replace(/^\S+ /, '')}`
+  return `Prev close ${p.text}${q.noTradeYet ? ' · no pre-market trade yet' : ''}`
 }
 
-/** dayChangePct: adds "· Day change +2.3%" to the volume line when given (null / absent: nothing). */
-export function StripeSide({ info, state, ticker, dayChangePct = null }: {
-  info: StripeInfo; state: FeedState; ticker: string; dayChangePct?: number | null
+/**
+ * The gauge's tooltip in a box: the volume sentence, plus "Day change +2.3%." when known (with a volume reading), or
+ * "Pre-market change +1.7%." before the open (no volume reading yet).
+ */
+export function gaugeTip(info: StripeInfo, dayChangePct: number | null, word = 'Day change'): StripeInfo {
+  if (dayChangePct === null || (info.ratio === null && word === 'Day change')) return info
+  return { ...info, tooltip: `${info.tooltip} ${word} ${fmtDayChange(dayChangePct).num}.` }
+}
+
+/**
+ * dayChangePct: adds "· Day change +2.3%" to the volume line when given (null / absent: nothing). Before the open,
+ * priceLine (the pre-market price or the previous close) and the pre-market change get a line of their own.
+ */
+export function StripeSide({ info, state, ticker, dayChangePct = null, dayWord = 'Day change', priceLine }: {
+  info: StripeInfo; state: FeedState; ticker: string; dayChangePct?: number | null; dayWord?: string; priceLine?: string
 }) {
+  const pre = priceLine !== undefined
   const times = ([[1.2, info.firstCrossed.at12], [2, info.firstCrossed.at2], [5, info.firstCrossed.at5]] as const)
     .filter(([, ms]) => ms !== null)
   const curve = state.curves.get(ticker) ?? []
   return (
     <div className="vstripe-side">
+      {pre && (
+        <span>{priceLine}{dayChangePct !== null && <> · {dayWord} {fmtDayChange(dayChangePct).arrow} {fmtDayChange(dayChangePct).num}</>}</span>
+      )}
       {info.ratio === null ? (
         <small>{info.label}</small>
       ) : (
@@ -162,7 +192,7 @@ export function StripeSide({ info, state, ticker, dayChangePct = null }: {
           <span>
             Volume <b>{info.ratio.toFixed(1)}x</b> normal · {TIER_NAME[info.tier]} · flag level {info.threshold.toFixed(1)}x
             {info.state === 'closed' ? ' · final' : info.state === 'stale' ? ' · delayed' : ''}
-            {dayChangePct !== null && ` · Day change ${fmtDayChange(dayChangePct).num}`}
+            {dayChangePct !== null && !pre && ` · ${dayWord} ${fmtDayChange(dayChangePct).num}`}
           </span>
           {times.length > 0 && (
             <small>{times.map(([lvl, ms]) => `first ≥ ${lvl.toFixed(1)}x at ${fmtTimeEtMs(ms!)} ET`).join(' · ')}</small>

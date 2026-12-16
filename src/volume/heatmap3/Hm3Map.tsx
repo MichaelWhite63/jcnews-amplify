@@ -8,10 +8,10 @@ import type { HeadlineTip } from './headlineTip'
 import { VolumeStripe } from '../VolumeStripe'
 import { gaugeGeom, type StripeInfo } from '../stripeModel'
 import { dayChangeDir } from '../boxDayChange'
-import { planBox, PREV_LABEL, type BoxPrice, type PriceLayout } from '../boxPrice'
+import { planBox, priceLabel, priceTitle, type BoxPrice, type PriceLayout } from '../boxPrice'
 import { holdLayout, LAYOUT_MIN_MS, type HeldLayout, type Rect } from './layoutHold'
 import { newLabel } from './lastSeen'
-import { tileLabel, type TileModel } from './viewModel'
+import { changeLabel, preMark, tileLabel, type TileModel } from './viewModel'
 
 /** The bottom-left meta pill (age · vol since · 15m · day change): its height and the box size it needs, px. */
 export const META_H = 18
@@ -124,10 +124,10 @@ export function Hm3Map(p: Hm3MapProps) {
   )
 }
 
-/** The gauge's own tooltip: the volume sentence, plus the day change when known. */
+/** The gauge's own tooltip: the volume sentence, plus the day change (before the open: the pre-market change) when known. */
 const gaugeTip = (info: StripeInfo, m: TileModel): StripeInfo =>
-  (m.pct === null || info.ratio === null ? info
-    : { ...info, tooltip: `${info.tooltip} Day change ${fmtDayChange(m.pct).num}${m.prev ? ' (prev close)' : ''}.` })
+  (m.pct === null || (info.ratio === null && m.quote?.kind !== 'pre') ? info
+    : { ...info, tooltip: `${info.tooltip} ${changeLabel(m)} ${fmtDayChange(m.pct).num}.` })
 
 function Hm3Box({ c, m, r, displayTicker, sel, flash, also, onSelect, tip }: {
   c: TickerCount<NewsArticle>; m: TileModel; r: Rect; displayTicker: (t: string) => string; sel: boolean; flash: boolean
@@ -152,7 +152,7 @@ function Hm3Box({ c, m, r, displayTicker, sel, flash, also, onSelect, tip }: {
   if (m.age) metaItems.push({ text: m.age, cls: `hm3-age${m.fresh ? ' fresh' : ''}` })
   if (m.volSince?.short) metaItems.push({ text: m.volSince.short, cls: m.prev ? 'hm3-prev' : '' })
   if (m.tag15) metaItems.push({ text: m.tag15, cls: '' })
-  if (m.pct !== null && !bp) metaItems.push({ text: `${fmtDayChange(m.pct).arrow} ${fmtDayChange(m.pct).num}${m.prev ? ' prev' : ''}`.trim(), cls: `hm3-${dayChangeDir(m.pct)}` })
+  if (m.pct !== null && !bp) metaItems.push({ text: `${fmtDayChange(m.pct).arrow} ${fmtDayChange(m.pct).num}${preMark(m) ? ` ${preMark(m)}` : ''}`.trim(), cls: `hm3-${dayChangeDir(m.pct)}` })
   if (also.length) metaItems.push({ text: `also in ${also.join(', ')}`, cls: '' })
   const showMeta = !small && w >= META_MIN_W && h >= META_MIN_H && metaItems.length > 0
   const metaTop = h - 8 - META_H
@@ -215,12 +215,15 @@ function Hm3Box({ c, m, r, displayTicker, sel, flash, also, onSelect, tip }: {
   )
 }
 
-/** The price in a section, in the count's slot: regular weight for a previous close or a delayed feed, with "prev close". */
+/**
+ * The price in a section, in the count's slot: regular weight for a previous close or a delayed feed, with "prev
+ * close"; a pre-market trade in bold with "pre-mkt 7:34". The full wording is the tooltip (and the aria-label).
+ */
 function PriceSlot({ price, layout: l }: { price: BoxPrice; layout: PriceLayout }) {
   const kind = l.text === price.text ? price.kind : 'none'
   return (
-    <span className={`vbp vbp-${kind}`} style={{ fontSize: l.font, lineHeight: `${l.slot}px` }}>
-      {l.text}{l.label && <span className="vbp-lbl">{PREV_LABEL}</span>}
+    <span className={`vbp vbp-${kind}`} style={{ fontSize: l.font, lineHeight: `${l.slot}px` }} title={priceTitle(price)}>
+      {l.text}{l.label && <span className="vbp-lbl">{priceLabel(price)}</span>}
     </span>
   )
 }

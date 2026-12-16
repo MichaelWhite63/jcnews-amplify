@@ -134,16 +134,29 @@ export interface FeedState {
    * Kept apart from `latest` (whose newest event may carry null) so `latest` and the Volume page do not change.
    */
   dayChange: Map<string, DayChange>
+  /**
+   * Today's pre-market price ticks (NPT-16), newest per ticker, kept apart from the volume state: while today has only
+   * pre-open data, `sessionDate` / `status` / `latest` / `curves` / `spikes` stay the previous session's (its closing
+   * volume) and every view reads prices from here through preMarketPrice.ts. Cleared when today's regular data starts.
+   */
+  pre: Map<string, VolumeAlert>
+  /** ET date of `pre` (null: none). */
+  preDate: string | null
+  /** The newest status received for `preDate` (the publisher's clock). */
+  preStatus: VolumeStatus | null
 }
 
 export interface DayChange { pct: number; atMs: number }
 
 export const emptyFeed = (): FeedState => ({
   loaded: false, sessionDate: null, status: null, latest: new Map(), curves: new Map(), spikes: [], flags: new Map(),
-  lastUpdateMs: null, dayChange: new Map(),
+  lastUpdateMs: null, dayChange: new Map(), pre: new Map(), preDate: null, preStatus: null,
 })
 
 function resetForDate(s: FeedState, date: string) {
+  // Today's regular data starts (or a later day): the pre-market ticks are no longer used. An earlier date (the prior
+  // session loaded under today's pre ticks) keeps them.
+  if (s.preDate !== null && date >= s.preDate) clearPre(s)
   s.sessionDate = date
   s.status = null
   s.latest.clear()
@@ -151,6 +164,45 @@ function resetForDate(s: FeedState, date: string) {
   s.spikes = []
   s.flags.clear()
   s.dayChange.clear()
+}
+
+function clearPre(s: FeedState) {
+  s.pre.clear()
+  s.preDate = null
+  s.preStatus = null
+}
+
+/**
+ * A pre-market price tick (DETECTOR_PUBLISHER_INTERFACE.md section 6): a cumVolume event with no volume and no ratio,
+ * from the "pre" session or before 09:45 ET (09:30-09:44 ticks say "rth" but still carry null ratios). Never keyed on
+ * `feed`.
+ */
+export function isPreTick(a: VolumeAlert): boolean {
+  if (a.alertKind !== 'cumVolume' || a.cumRatio != null || a.cumVol != null) return false
+  return a.session === 'pre' || (a.minuteEt !== null && a.minuteEt < SCORING_START_MIN)
+}
+
+/**
+ * Pre-open data for a day: the status is from before 09:45 ET and every alert is a pre-market tick (a heartbeat with no
+ * alerts counts too). Such a batch or snapshot does not start the new day in the client: the previous session's
+ * volume stays on screen until 09:45 (CLAUDE_PROMPT_PREMARKET_TICKS.md 3.1). A spike or a regular tick starts it.
+ */
+export function isPreOpen(status: VolumeStatus | null, alerts: readonly VolumeAlert[]): boolean {
+  if (!status) return false
+  const at = Date.parse(status.asOf)
+  if (!Number.isFinite(at) || etParts(at).minute >= SCORING_START_MIN) return false
+  return alerts.every(isPreTick)
+}
+
+/** Stores a day's pre-open status and pre-market ticks (newest per ticker). */
+function notePre(s: FeedState, status: VolumeStatus | null, alerts: readonly VolumeAlert[], date: string) {
+  if (s.preDate !== date) { clearPre(s); s.preDate = date }
+  s.preStatus = newerStatus(s.preStatus, status)
+  for (const a of alerts) {
+    if (!isPreTick(a)) continue
+    const prev = s.pre.get(a.ticker)
+    if (!prev || Date.parse(a.detectedAt) >= Date.parse(prev.detectedAt)) s.pre.set(a.ticker, a)
+  }
 }
 
 /** Remembers a cumVolume event's pctChange when it is non-null and not older than the one kept. */
@@ -207,10 +259,18 @@ export function applySnapshot(s: FeedState, snap: VolumeSnapshot, receivedMs: nu
   s.loaded = true
   if (!snap.sessionDate) return s
   if (s.sessionDate && snap.sessionDate < s.sessionDate) return s
+  // Today holds only pre-open data: keep the previous session's volume, store the pre-market ticks.
+  if (s.sessionDate !== snap.sessionDate && isPreOpen(snap.status, [...snap.latest, ...snap.spikes])) {
+    notePre(s, snap.status, snap.latest, snap.sessionDate)
+    return s
+  }
   if (s.sessionDate !== snap.sessionDate) resetForDate(s, snap.sessionDate)
   const before = s.status
   s.status = newerStatus(s.status, snap.status)
-  for (const a of snap.latest) { s.latest.set(a.ticker, mergeLatest(s.latest.get(a.ticker), a)); noteDayChange(s, a) }
+  for (const a of snap.latest) {
+    if (isPreTick(a)) { notePre(s, null, [a], snap.sessionDate); continue }
+    s.latest.set(a.ticker, mergeLatest(s.latest.get(a.ticker), a)); noteDayChange(s, a)
+  }
   for (const c of snap.curves) s.curves.set(c.ticker, mergeCurves(s.curves.get(c.ticker) ?? [], c.points))
   addSpikes(s, snap.spikes)
   if (s.status && s.status !== before) {
@@ -224,11 +284,18 @@ export function applySnapshot(s: FeedState, snap: VolumeSnapshot, receivedMs: nu
 export function applyBatch(s: FeedState, b: VolumeBatch, receivedMs: number): FeedState {
   const date = b.status.sessionDate
   if (s.sessionDate && date < s.sessionDate) return s
+  // First batches of today before 09:45 (pre-market ticks, heartbeats): keep the previous session's volume.
+  if (s.sessionDate !== date && isPreOpen(b.status, b.alerts)) {
+    notePre(s, b.status, b.alerts, date)
+    return s
+  }
   if (s.sessionDate !== date) resetForDate(s, date)
   s.status = newerStatus(s.status, b.status)
   const spikes: VolumeAlert[] = []
   for (const a of b.alerts) {
     if (a.alertKind === 'spike5m') { spikes.push(a); continue }
+    // A pre-market tick never enters the volume state (no ratio; its pctChange is the pre-market change).
+    if (isPreTick(a)) { notePre(s, null, [a], date); continue }
     s.latest.set(a.ticker, mergeLatest(s.latest.get(a.ticker), a))
     noteDayChange(s, a)
     const before = s.curves.get(a.ticker) ?? []
@@ -239,6 +306,36 @@ export function applyBatch(s: FeedState, b: VolumeBatch, receivedMs: number): Fe
   s.lastUpdateMs = receivedMs
   return s
 }
+
+/** Up to `n` weekdays before `date` (YYYY-MM-DD), newest first (a Monday gives Friday first). */
+export function priorWeekdays(date: string, n = 5): string[] {
+  const out: string[] = []
+  const d = new Date(`${date}T12:00:00Z`)
+  while (out.length < n) {
+    d.setUTCDate(d.getUTCDate() - 1)
+    const wd = d.getUTCDay()
+    if (wd !== 0 && wd !== 6) out.push(d.toISOString().slice(0, 10))
+  }
+  return out
+}
+
+/**
+ * The previous session's snapshot, for a page loaded while today holds only pre-open data (CLAUDE_PROMPT_PREMARKET_TICKS
+ * 3.1): getVolumeSnapshot for the previous weekday, walking back over a holiday (a day with no status) at most `max`
+ * weekdays. A failed request counts as a day without data. null: none found.
+ */
+export async function loadPriorSession(fetchSnap: (sessionDate: string) => Promise<VolumeSnapshot>, today: string, max = 5): Promise<VolumeSnapshot | null> {
+  for (const d of priorWeekdays(today, max)) {
+    try {
+      const snap = await fetchSnap(d)
+      if (snap.status && snap.sessionDate) return snap
+    } catch { /* try the day before */ }
+  }
+  return null
+}
+
+/** Today's pre-open data is loaded but no previous session is (page load before 09:45): load the prior session. */
+export const needsPriorSession = (s: FeedState) => s.preDate !== null && s.status === null
 
 /** Drops market names outside the top MARKET_KEEP by ratio (watchlist names are always kept). */
 export function pruneMarket(s: FeedState, watch: Set<string>, keep = MARKET_KEEP): void {
@@ -287,11 +384,14 @@ export type Phase = 'loading' | 'offline' | 'premarket' | 'warmup' | 'live' | 's
 export function marketPhase(s: FeedState, nowMs: number): Phase {
   if (!s.loaded) return 'loading'
   const st = s.status
-  if (!st) return 'offline'
   const now = etParts(nowMs)
+  const weekday = now.weekday >= 1 && now.weekday <= 5
+  // Today's pre-open data is here (pre-market ticks or heartbeats): before the open until scoring starts at 09:45.
+  const preToday = s.preDate === now.date && weekday && now.minute < SCORING_START_MIN
+  if (!st) return preToday ? 'premarket' : 'offline'
   if (st.sessionDate < now.date) {
-    const weekday = now.weekday >= 1 && now.weekday <= 5
     if (weekday && now.minute < OPEN_MIN) return 'premarket'
+    if (preToday) return 'premarket'
     if (weekday && now.minute < CLOSE_MIN) return 'offline'
     return 'closed'
   }
@@ -330,6 +430,8 @@ export interface RowQuery {
   search: string
   /** Market scope: how many top names to show (100, 200 or 300). */
   marketLimit: number
+  /** "% Chg" sort: the change to sort by (before the open today's pre-market change, preMarketPrice.dayChangeNow). Absent: alert.pctChange. */
+  pctOf?: (ticker: string) => number | null
 }
 
 export interface VolRow {
@@ -395,14 +497,14 @@ export function buildRow(s: FeedState, ticker: string, watch: Set<string>, spike
 const desc = (a: number | null, b: number | null) => (b ?? -Infinity) - (a ?? -Infinity)
 
 /** Default order: thin names last, then tier, then ratio; ties by dollar volume so illiquid names do not crowd the top. */
-export function compareRows(sort: SortKey) {
+export function compareRows(sort: SortKey, pctOf?: (ticker: string) => number | null) {
   return (a: VolRow, b: VolRow): number => {
     const base = (Number(a.thin) - Number(b.thin)) || (b.tier - a.tier) || desc(a.ratio, b.ratio) ||
       desc(a.dollarVol, b.dollarVol) || a.ticker.localeCompare(b.ticker)
     switch (sort) {
       case 'crossed': return desc(a.crossedAtMs, b.crossedAtMs) || base
       case 'dollar': return desc(a.dollarVol, b.dollarVol) || base
-      case 'pct': return desc(a.alert?.pctChange ?? null, b.alert?.pctChange ?? null) || base
+      case 'pct': return (pctOf ? desc(pctOf(a.ticker), pctOf(b.ticker)) : desc(a.alert?.pctChange ?? null, b.alert?.pctChange ?? null)) || base
       case 'az': return a.ticker.localeCompare(b.ticker)
       case 'news': {
         const score = (r: VolRow) => r.tier * 2 + (r.news ? 1 : 0)
@@ -432,7 +534,7 @@ export interface RowSelection {
  */
 export function selectRows(s: FeedState, watch: Set<string>, q: RowQuery): RowSelection {
   const spikeMap = q.spikes === 'on' ? spikesByTicker(s.spikes) : new Map<string, VolumeAlert[]>()
-  const cmp = compareRows(q.sort)
+  const cmp = compareRows(q.sort, q.pctOf)
   const keep = (r: VolRow) => passesNews(r, q.news) && matchesSearch(r, q.search)
   if (q.scope === 'watchlist') {
     const all = [...watch].map(t => buildRow(s, t, watch, spikeMap)).filter(keep)

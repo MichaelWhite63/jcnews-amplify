@@ -25,7 +25,7 @@ import {
   type FiredAlert, type StoryEvent,
 } from './alerts'
 import { sparkNews } from './sparkNews'
-import { ageSentence, fmtX, recentSentence, storiesOf, tileModel, type TileModel, type ViewCtx } from './viewModel'
+import { ageSentence, changeLabel, fmtX, recentSentence, storiesOf, tileModel, type TileModel, type ViewCtx } from './viewModel'
 import { Hm3Map } from './Hm3Map'
 import type { HeadlineTip } from './headlineTip'
 import { NeedsAttention } from './NeedsAttention'
@@ -342,7 +342,13 @@ export function SideVolume({ m, state, basis, stories, displayTicker }: {
   const times = ([[1.2, info.firstCrossed.at12], [2, info.firstCrossed.at2], [5, info.firstCrossed.at5]] as const).filter(([, ms]) => ms !== null)
   const spikes = state.spikes.filter(s => s.ticker === m.key)
   const basisWord = m.prev ? basis.closeLabel : info.state === 'closed' ? 'final' : info.state === 'stale' ? 'delayed' : 'today'
-  const price = m.price.kind === 'none' ? null : `${m.price.kind === 'prevClose' ? basis.closeLabel : m.price.kind === 'stale' ? 'Price, delayed' : 'Price'} ${m.price.text}`
+  // Before the open: "Pre-market $121.24 at 7:34 AM ET" or "Dec 15 close $119.22 · no pre-market trade yet".
+  const q = m.quote
+  const price = m.price.kind === 'none' ? null
+    : m.price.kind === 'preMarket' && q ? `${q.word === 'live' ? 'Live' : 'Pre-market'} ${m.price.text} at ${q.long.replace(/^\S+ /, '')}`
+    : m.price.kind === 'prevClose' ? `${basis.closeLabel} ${m.price.text}${m.price.noTradeYet ? ' · no pre-market trade yet' : ''}`
+    : `${m.price.kind === 'stale' ? 'Price, delayed' : 'Price'} ${m.price.text}`
+  const pricePrev = m.prev && m.price.kind !== 'preMarket'
   return (
     <div className="hm3-side">
       {info.ratio === null ? <small>{info.label}</small> : (
@@ -351,9 +357,9 @@ export function SideVolume({ m, state, basis, stories, displayTicker }: {
         </span>
       )}
       {(price || m.pct !== null) && (
-        <span className={m.prev ? 'hm3-prev' : undefined}>
+        <span className={pricePrev ? 'hm3-prev' : undefined}>
           {price}{price && m.pct !== null ? ' · ' : ''}
-          {m.pct !== null && <>Day change <span className={`hm3-pct hm3-${dayChangeDir(m.pct)}`}>{`${fmtDayChange(m.pct).arrow} ${fmtDayChange(m.pct).num}`.trim()}</span>{m.prev ? ` (${basis.closeLabel})` : ''}</>}
+          {m.pct !== null && <>{changeLabel(m)} <span className={`hm3-pct hm3-${dayChangeDir(m.pct)}`}>{`${fmtDayChange(m.pct).arrow} ${fmtDayChange(m.pct).num}`.trim()}</span></>}
         </span>
       )}
       {m.lead && <span>Lead headline: {ageSentence(m)}{m.newN > 0 && <span className="hm3-new">{newLabel(m.newN)}</span>}</span>}

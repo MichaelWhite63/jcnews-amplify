@@ -394,7 +394,8 @@ export function shiftAlertDate(a, fromDate, toDate) {
   if (fromDate === toDate) return a
   const delta = etToUtcMs(toDate, 0) - etToUtcMs(fromDate, 0)
   const out = { ...a }
-  for (const k of TIMES) if (typeof out[k] === 'string') out[k] = isoUtc(Date.parse(out[k]) + delta)
+  // priceAt (pre-market ticks) moves too, so a replayed pre-market trade is a trade "today".
+  for (const k of [...TIMES, 'priceAt']) if (typeof out[k] === 'string') out[k] = isoUtc(Date.parse(out[k]) + delta)
   if (typeof out.alertId === 'string' && out.alertId.startsWith(fromDate)) out.alertId = toDate + out.alertId.slice(fromDate.length)
   return out
 }

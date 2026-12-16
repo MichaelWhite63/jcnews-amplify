@@ -14,6 +14,7 @@ import { SpikeFeed, VolumeHeatmap, VolumeSparkline } from './volumeParts'
 import { devSourceWarning } from './volumeSource'
 import { recentStories, volSinceHeadline } from './heatmap3/newsVolume'
 import { fmtSessionDay, isPrevSession } from './heatmap3/preMarket'
+import { dayChangeNow, preMarketPriceFor, preMarketRunning } from './preMarketPrice'
 import '../watchlistViz.css'
 import './volume.css'
 
@@ -67,7 +68,7 @@ function PriorBanner({ sessionDate, detail }: { sessionDate: string; detail: str
 }
 
 /** Status banner above the rows (exported for the tests). */
-export function Banner({ phase, feed }: { phase: Phase; feed: VolumeFeed }) {
+export function Banner({ phase, feed, nowMs = Date.now() }: { phase: Phase; feed: VolumeFeed; nowMs?: number }) {
   if (import.meta.env.DEV) {
     const warned = sourceWarnedBanner(phase, feed)
     if (warned) return warned
@@ -75,8 +76,11 @@ export function Banner({ phase, feed }: { phase: Phase; feed: VolumeFeed }) {
   const st = feed.state.status
   const asOf = st ? fmtClockEt(st.asOf) : ''
   if (st && showsPriorSession(phase, st)) {
+    // Today's pre-market ticks are arriving: the volume is still the prior session's, the prices are live.
+    const live = preMarketRunning(feed.state, nowMs)
     return <PriorBanner sessionDate={st.sessionDate}
-      detail={phase === 'offline' ? 'No volume data for today.' : "Market not open. Today's volume starts after 09:45 ET."} />
+      detail={live ? `Prices are live pre-market, with the change vs ${fmtSessionDay(st.sessionDate)} close. Today's volume starts after 09:45 ET.`
+        : phase === 'offline' ? 'No volume data for today.' : "Market not open. Today's volume starts after 09:45 ET."} />
   }
   switch (phase) {
     case 'loading': return null
@@ -98,7 +102,7 @@ function sourceWarnedBanner(phase: Phase, feed: VolumeFeed): ReactNode {
   inSourceWarned = true
   try {
     // Banner uses no hooks, so calling it directly is safe; the guard stops it from adding the warning twice.
-    return <><p className="vol-banner vol-banner--stale" role="status">{w}</p>{Banner({ phase, feed })}</>
+    return <><p className="vol-banner vol-banner--stale" role="status">{w}</p>{Banner({ phase, feed, nowMs: Date.now() })}</>
   } finally {
     inSourceWarned = false
   }
@@ -160,7 +164,8 @@ export default function VolumePage(p: VolumePageProps) {
   const [resortTick, setResortTick] = useState(0)
   const listRef = useRef<HTMLUListElement>(null)
 
-  const query: RowQuery = { scope, show, spikes, news, sort, search, marketLimit }
+  // "% Chg": before the open today's pre-market change (or none), never yesterday's (preMarketPrice.ts).
+  const query: RowQuery = { scope, show, spikes, news, sort, search, marketLimit, pctOf: t => dayChangeNow(feed, t, nowMs) }
   const queryKey = JSON.stringify(query)
   const sel = useMemo(() => selectRows(feed.state, feed.watch, query), [feed.version, feed.watch, queryKey])
 
@@ -283,7 +288,7 @@ export default function VolumePage(p: VolumePageProps) {
         <span>grey = below its threshold</span>
       </div>
 
-      <Banner phase={phase} feed={feed} />
+      <Banner phase={phase} feed={feed} nowMs={nowMs} />
       <p className="vol-sr" aria-live="polite">{announce}</p>
 
       <div className="vol-layout">
@@ -345,6 +350,8 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
   const row = buildRow(feed.state, ticker, feed.watch, spikesOn ? spikesByTicker(feed.state.spikes) : new Map())
   const sig = recentNews ? newsVolSignal(row, recentNews, feed, nowMs) : null
   const a = row.alert
+  // Before the open: today's pre-market price and change, or the previous close with no change (preMarketPrice.ts).
+  const q = preMarketPriceFor(feed, ticker, nowMs)
   const stories = interestFeed.filter(s => s.ticker === ticker && levelOf(s.importance) !== 'Low')
   const [fetched, setFetched] = useState<NewsArticle[] | null>(null)
   const [openId, setOpenId] = useState<number | null>(null)
@@ -364,8 +371,13 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
       <div className="viz-detail-meta">
         <h3>{displayTicker(ticker)}</h3>
         <span className={`vol-ratio vol-t${row.flagged ? row.tier : 0}`}>{row.noData ? 'no volume data' : `${fmtRatio(row.ratio)} ${TIER_MARK[row.tier]}`}</span>
-        {a?.price != null && <span>${a.price.toFixed(2)}</span>}
-        {a?.pctChange != null && <span className={a.pctChange >= 0 ? 'vol-up' : 'vol-down'}>{a.pctChange >= 0 ? '+' : ''}{a.pctChange.toFixed(1)}%</span>}
+        {q ? <>
+          {q.price !== null && <span title={q.long}>${q.price.toFixed(2)} <small>{q.short}{q.noTradeYet ? ' · no pre-market trade yet' : ''}</small></span>}
+          {q.pct !== null && <span className={q.pct >= 0 ? 'vol-up' : 'vol-down'} aria-label={`Pre-market change ${q.pct >= 0 ? '+' : ''}${q.pct.toFixed(1)}%`}>{q.pct >= 0 ? '+' : ''}{q.pct.toFixed(1)}%</span>}
+        </> : <>
+          {a?.price != null && <span>${a.price.toFixed(2)}</span>}
+          {a?.pctChange != null && <span className={a.pctChange >= 0 ? 'vol-up' : 'vol-down'}>{a.pctChange >= 0 ? '+' : ''}{a.pctChange.toFixed(1)}%</span>}
+        </>}
         <button className="viz-close" onClick={onClose}>Close</button>
       </div>
       <p className="viz-sub">

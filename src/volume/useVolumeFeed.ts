@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  applyBatch, applySnapshot, emptyFeed, FLUSH_MS, marketPhase, normTicker, pruneMarket, recomputeFlags, titleCount,
-  watchFlaggedCount, type FeedState, type Phase, type VolumeBatch,
+  applyBatch, applySnapshot, emptyFeed, FLUSH_MS, loadPriorSession, marketPhase, needsPriorSession, normTicker, pruneMarket,
+  recomputeFlags, titleCount, watchFlaggedCount, type FeedState, type Phase, type VolumeBatch,
 } from './volumeModel'
 import type { VolumeTransport } from './volumeTransport'
 import { superviseFeed } from './feedSupervisor'
@@ -86,6 +86,13 @@ export function useVolumeFeed(opts: {
         if (!alive) return
         const s = stateRef.current
         applySnapshot(s, snap, Date.now())
+        // Today holds only pre-market ticks (before 09:45): also load the previous session, whose closing volume stays
+        // on screen until today's volume starts (applySnapshot keeps today's pre ticks apart).
+        if (needsPriorSession(s)) {
+          const prior = await loadPriorSession(d => transport.snapshot({ tickers: [...watchRef.current], sessionDate: d }), s.preDate!)
+          if (!alive) return
+          if (prior) applySnapshot(s, prior, Date.now())
+        }
         const asOf = snap.status ? Date.parse(snap.status.asOf) : -Infinity
         queue = queue.filter(q => Date.parse(q.b.status.asOf) >= asOf)
         snapshotReady = true

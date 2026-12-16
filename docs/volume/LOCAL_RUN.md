@@ -523,3 +523,37 @@ Saturday steps (dev server and UI started as in steps 1-3 above; before 9:45 AM 
 | Replay of real detector output files | Checking with real guest credentials that guest IAM can neither read nor publish (`guest-auth-check.mjs`) |
 
 Heatmap II itself does not change when the transport moves from the dev server to AppSync.
+
+## Pre-market price ticks (NPT-16) locally
+
+Today's pre-market prices before the open (CLAUDE_PROMPT_PREMARKET_TICKS.md): the prior session's closing volume on
+screen, prices and % change live pre-market. Fixture: `tests/fixtures/premarket/2026-12-16.jsonl` (55 lines, market
+data only: NVDA, AAPL, TSLA, AMD, MSFT every 5 minutes from 06:57 to 07:50 ET, copied from NPT's early shadow run of
+Dec 16; feed "shadow-premarket", which nothing keys on).
+
+```sh
+# 1. Dev server with a scratch store (use another port if 8790 is taken: VOLUME_DEV_PORT=8791)
+(cd amplify && VOLUME_STORE=memory npx tsx scripts/volume/dev-server.ts)
+
+# 2. The previous session's closing volume (here Tue Dec 15), then today's pre-market ticks
+node tests/publish-volume.mjs --set "NVDA US=2.4@-3.6,AAPL US=0.8@0.4,TSLA US=1.5@2.1,AMD US=1.1@-1.2,MSFT US=0.9@0.3" \
+  --date 2026-12-15 --session closed --at 16:00 --event tick
+node tests/publish-volume.mjs --replay tests/fixtures/premarket/2026-12-16.jsonl --speed 10000   # moved onto today
+
+# 3. UI
+VITE_VOLUME_PAGE=true VITE_HEATMAP_III=true VITE_VOLUME_DEV_API=http://localhost:8790 npm run dev
+```
+
+The status time: `tests/publish-volume.mjs --replay` stamps each batch's status with the data's own time (07:00-07:50
+ET), not the clock, and moves `detectedAt` **and `priceAt`** onto today, so the batches are pre-open data whenever
+you replay. (`amplify/scripts/volume/publish-detector.ts --target dev` stamps the publisher's real clock, like
+production: replayed after 09:45 that status starts today's session, so use it for this only before 09:45.)
+
+What the browser decides with its own clock: before 09:45 ET on a weekday the phase is "premarket" (the amber PRIOR
+SESSION banner says "Prices are live pre-market ..."). Replayed later in the day the prices still show as
+"pre-mkt 7:50" (the stored session is an earlier day), but the phase reads "offline". On a weekend a replayed pre
+tick is not "today" unless you pass `--date` with that day.
+
+Checked on Dec 16 at 07:55 ET (port 8791, memory store): the snapshot without a date returns 2026-12-16 with the five
+pre rows and all six fields; with `sessionDate: 2026-12-15` the closing ratios (NVDA 2.4x). The client load path
+(applySnapshot, then loadPriorSession) gives phase premarket, NVDA "Pre-market price $121.60 at 7:50 AM ET", +2.0%.

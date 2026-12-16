@@ -4,6 +4,7 @@
 import type { VolumeFeed } from './useVolumeFeed'
 import { badgeBottom, badgeWidth } from '../heatmapBadge'
 import { normTicker, thresholdFor, THIN_BASE, tierOf, TIER_NAME, WATCH_ON, type Phase, type Tier } from './volumeModel'
+import { preMarketRunning } from './preMarketPrice'
 
 // ── Scale (3.1) ──────────────────────────────────────────────────────────────
 //
@@ -256,7 +257,8 @@ export function feedStatusLine(feed: StripeFeed & { error?: string | null }, now
   const last = feed.state.lastUpdateMs
   switch (feed.phase) {
     case 'live': return last ? `Volume: live, updated ${fmtEt(Math.min(last, nowMs))}` : 'Volume: live'
-    case 'warmup': case 'premarket': return 'Volume: warming up (scored from 9:45 AM ET)'
+    case 'warmup': return 'Volume: warming up (scored from 9:45 AM ET)'
+    case 'premarket': return `Volume: warming up (scored from 9:45 AM ET)${preMarketRunning(feed.state, nowMs) ? ' · prices are live pre-market' : ''}`
     case 'closed': return 'Volume: market closed, final ratios'
     case 'stale': return last ? `Volume: delayed, last update ${fmtEt(last)}` : 'Volume: delayed'
     case 'loading': return 'Volume: connecting…'
