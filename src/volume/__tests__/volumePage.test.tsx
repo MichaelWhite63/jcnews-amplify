@@ -96,3 +96,19 @@ test('States: warm-up, stale and closed banners', () => {
   assert.equal(titleCount(closed.state, watch, closed.phase), 0, 'title prefix removed at the close')
   assert.match(renderToStaticMarkup(<VolumePage {...props(closed)} />), /Closed\. Final ratios as of/)
 })
+
+test('no "Unexplained vol" label: the detector never sets the cumulative news flag (Dec 15 decision)', () => {
+  const feed = simulatedFeed(11 * 60)
+  const p = props(feed)
+  const store = new Map([['volume.scope', 'market']])
+  ;(globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: () => {} }
+  let html = ''
+  try { html = renderToStaticMarkup(<VolumePage {...p} />) } finally { delete (globalThis as any).localStorage }
+  assert.match(html, /class="vol-row flagged/, 'there are flagged rows that used to carry the label')
+  assert.ok(!html.includes('Unexplained vol'))
+  const flagged = [...feed.state.flags.entries()].find(([, f]) => f.flagged)![0]
+  const detail = renderToStaticMarkup(<Detail {...p} ticker={flagged} onClose={() => {}} spikesOn />)
+  assert.ok(!detail.includes('Unexplained vol'))
+  // The spike feed's "Unexplained spike" stays: spikes do carry the detector's news flag.
+  assert.match(html, /Unexplained spike|>News</)
+})

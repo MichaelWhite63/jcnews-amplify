@@ -186,8 +186,9 @@ export default function VolumePage(p: VolumePageProps) {
           <span className="vol-crossed">{r.crossedAtMs !== null ? fmtTimeET(r.crossedAtMs) : '--'}{age && <small> · {age}</small>}</span>
           <span className="vol-newscol" title={r.alert?.newsHeadline ?? undefined}>
             {r.thin && <span className="vol-tag">thin</span>}
+            {/* No "Unexplained vol": the detector never sets the news flag on cumulative-volume events (only spikes
+                carry it), so every flagged row would read "unexplained" even with a High story. Hidden (Dec 15). */}
             {r.signal === 'newsvol' ? <span className="vol-signal solid">News + Vol</span>
-              : r.signal === 'unexplained' ? <span className="vol-signal">Unexplained vol</span>
               : r.news ? <span className="vol-news">News</span> : null}
           </span>
         </button>
@@ -316,7 +317,6 @@ export function Detail({ ticker, feed, displayTicker, interestFeed, renderStory,
       <p className="viz-sub">
         {row.isWatch ? 'On your watchlist: flagged at 1.2x.' : 'Not on your watchlist: flagged at 2.0x.'}
         {row.signal === 'newsvol' && <> <span className="vol-signal solid">News + Vol</span></>}
-        {row.signal === 'unexplained' && <> <span className="vol-signal">Unexplained vol</span></>}
         {row.thin && <> <span className="vol-tag">thin</span> small baseline, ratio is noisy.</>}
       </p>
       <h4>Cumulative volume vs normal (today)</h4>
