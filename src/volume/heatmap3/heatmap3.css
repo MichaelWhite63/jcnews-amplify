@@ -76,6 +76,10 @@
 }
 .hm3-btn[aria-pressed='true'] { background: var(--text-primary); color: var(--bg-card); }
 .hm3-banner { margin: 0 0 0.5rem; padding: 0.4rem 0.75rem; border: 1px solid var(--text-primary); border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text-primary); font-size: 0.8125rem; }
+/* Previous-session values on screen: as bold as the Volume page's prior banner, but inverted neutral, not its amber
+   (amber is Medium importance on this map). Static. text-primary / bg-primary: the page's primary text pair. */
+.hm3-banner--prior { border: 2px solid var(--text-primary); border-left-width: 8px; background: var(--text-primary); color: var(--bg-primary); font-size: 1rem; font-weight: 700; }
+.hm3-prior-icon { margin-right: 0.5rem; }
 .hm3-lists { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0 0 0.5rem; padding: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text-primary); font-size: 0.8125rem; }
 .hm3-lists ul { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0; padding: 0; list-style: none; }
 

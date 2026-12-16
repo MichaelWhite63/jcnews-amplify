@@ -22,6 +22,15 @@ export interface SessionBasis {
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 /** "2026-12-14" -> "Dec 14". */
 export const fmtSessionDate = (d: string) => `${MONTHS[Number(d.slice(5, 7)) - 1] ?? '?'} ${Number(d.slice(8, 10))}`
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+/**
+ * "2026-12-15" -> "Tue Dec 15". The session date is already an ET calendar day, so its weekday is that date's
+ * weekday (computed in UTC, which never shifts the day). Used by the Volume page's prior-session banner.
+ */
+export const fmtSessionDay = (d: string) => {
+  const day = new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)) - 1, Number(d.slice(8, 10)))).getUTCDay()
+  return `${WEEKDAYS[day] ?? '?'} ${fmtSessionDate(d)}`
+}
 
 /** The previous-session rule (same as boxPrice.priceFor). */
 export const isPrevSession = (feed: { state: Pick<FeedState, 'sessionDate'>; phase: Phase }, nowMs: number): boolean => {

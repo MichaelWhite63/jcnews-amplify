@@ -8,12 +8,12 @@ import { useSavedSetting } from './useSavedSetting'
 import {
   barFraction, BAR_CAP, buildRow, fmtClockEt, fmtRatio, marketTilt, MARKET_KEEP, MARKET_PAGE, OTHER_ON, RESORT_MS,
   selectRows, spikeLabel, spikesByTicker, stableOrder, TIER_MARK, TIER_NAME, WATCH_ON,
-  type NewsFilter, type Phase, type RowQuery, type Scope, type ShowFilter, type SortKey, type SpikeFilter, type VolRow,
+  type FeedState, type NewsFilter, type Phase, type RowQuery, type Scope, type ShowFilter, type SortKey, type SpikeFilter, type VolRow,
 } from './volumeModel'
 import { SpikeFeed, VolumeHeatmap, VolumeSparkline } from './volumeParts'
 import { devSourceWarning } from './volumeSource'
 import { recentStories, volSinceHeadline } from './heatmap3/newsVolume'
-import { isPrevSession } from './heatmap3/preMarket'
+import { fmtSessionDay, isPrevSession } from './heatmap3/preMarket'
 import '../watchlistViz.css'
 import './volume.css'
 
@@ -43,17 +43,45 @@ const ids = <T extends string>(o: [T, string][]) => o.map(([v]) => v)
 const fmtAge = (ms: number) => (ms < 60000 ? `${Math.round(ms / 1000)}s ago` : `${Math.round(ms / 60000)}m ago`)
 const fmtVol = (n: number | null) => (n === null ? '–' : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)}k` : String(Math.round(n)))
 
-function Banner({ phase, feed }: { phase: Phase; feed: VolumeFeed }) {
+/**
+ * The previous session's values are on screen: before the open (except the detector's own 'pre' session, which is
+ * today's pre-market ticks) and when there is no data for today but an earlier status is kept.
+ */
+export const showsPriorSession = (phase: Phase, st: FeedState['status']): boolean =>
+  !!st && ((phase === 'premarket' && st.session !== 'pre') || phase === 'offline')
+
+/** Solid amber banner: impossible to read yesterday's ratios as today's. Static (no animation), sticky at the top. */
+function PriorBanner({ sessionDate, detail }: { sessionDate: string; detail: string }) {
+  return (
+    <div className="vol-banner vol-banner--prior" role="status">
+      <svg className="vol-prior-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+        <path d="M12 2 1 21h22L12 2Z" fill="currentColor" />
+        <path d="M11 9h2v6h-2zM11 17h2v2h-2z" fill="#f59e0b" />
+      </svg>
+      <div>
+        <p className="vol-prior-title">PRIOR SESSION — {fmtSessionDay(sessionDate)} closing volume</p>
+        <p className="vol-prior-detail">{detail}</p>
+      </div>
+    </div>
+  )
+}
+
+/** Status banner above the rows (exported for the tests). */
+export function Banner({ phase, feed }: { phase: Phase; feed: VolumeFeed }) {
   if (import.meta.env.DEV) {
     const warned = sourceWarnedBanner(phase, feed)
     if (warned) return warned
   }
   const st = feed.state.status
   const asOf = st ? fmtClockEt(st.asOf) : ''
+  if (st && showsPriorSession(phase, st)) {
+    return <PriorBanner sessionDate={st.sessionDate}
+      detail={phase === 'offline' ? 'No volume data for today.' : "Market not open. Today's volume starts after 09:45 ET."} />
+  }
   switch (phase) {
     case 'loading': return null
-    case 'offline': return <p className="vol-banner">No volume data for today.{st ? ` Showing the last session (${st.sessionDate}), dimmed.` : ''}</p>
-    case 'premarket': return <p className="vol-banner">Market not open. Volume starts after 09:45 ET.{st && st.session !== 'pre' ? ` Showing closing ratios from ${st.sessionDate}, dimmed.` : ''}</p>
+    case 'offline': return <p className="vol-banner">No volume data for today.</p>
+    case 'premarket': return <p className="vol-banner">Market not open. Volume starts after 09:45 ET.</p>
     case 'warmup': return <p className="vol-banner">Warming up: the first 15 minutes are not scored.</p>
     case 'stale': return <p className="vol-banner vol-banner--stale" role="status">Volume feed delayed, last update {asOf} ET.</p>
     case 'closed': return <p className="vol-banner">Closed. Final ratios as of {asOf} ET, {st?.sessionDate}.</p>
@@ -227,7 +255,8 @@ export default function VolumePage(p: VolumePageProps) {
     <div className={`viz vol${dim ? ' vol--dim' : ''}`}>
       <div className="viz-toolbar">
         <p className="viz-sub">
-          {st ? <>As of <b>{fmtClockEt(st.asOf)} ET</b> ({phase === 'live' ? 'live' : phase})</> : feed.error ?? 'Waiting for volume data…'}
+          {st && showsPriorSession(phase, st) ? <span className="vol-asof--prior">As of <b>{fmtSessionDay(st.sessionDate)} {fmtClockEt(st.asOf)} ET</b> (prior session)</span>
+            : st ? <>As of <b>{fmtClockEt(st.asOf)} ET</b> ({phase === 'live' ? 'live' : phase})</> : feed.error ?? 'Waiting for volume data…'}
           {tilt.median !== null && <> · Market tilt: median <b>{fmtRatio(tilt.median)}</b>{tilt.relativeMode ? ' (busy day: "rel" = ratio ÷ median)' : ''}</>}
           {' '}· Flag: normal 1.0x | watchlist {WATCH_ON.toFixed(1)}x | others {OTHER_ON.toFixed(1)}x
         </p>

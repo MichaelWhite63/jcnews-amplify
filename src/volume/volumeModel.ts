@@ -73,6 +73,16 @@ export function contrastRatio(a: string, b: string): number {
   return (x + 0.05) / (y + 0.05)
 }
 
+/**
+ * Prior-session warning (Volume page banner and "As of" line): a solid amber fill with
+ * near-black text, the same in both themes; the "As of" accent text is amber-400 (dark) / amber-800 (light).
+ * Checked for 4.5:1 in src/volume/__tests__/priorBanner.test.tsx.
+ */
+export const PRIOR_COLORS = {
+  fill: '#f59e0b', text: '#111111', accent: '#78350f',
+  asOfDark: '#fbbf24', asOfLight: '#92400e',
+} as const
+
 // ── Formatting ───────────────────────────────────────────────────────────────
 
 export const fmtRatio = (r: number | null) => (r === null ? '–' : `${r >= 10 ? r.toFixed(0) : r.toFixed(1)}x`)

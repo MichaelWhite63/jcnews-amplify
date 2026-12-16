@@ -52,6 +52,18 @@
 .vol-banner { margin: 0; padding: 0.6rem 1rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); color: var(--text-secondary); font-size: 0.875rem; }
 .vol-banner--stale { border-color: #f59e0b; color: #fbbf24; }
 :root.light .vol-banner--stale { color: #92400e; }
+/* Prior session (premarket / offline showing an earlier day): solid amber, both themes, 8.79:1 (PRIOR_COLORS).
+   Static on purpose (no animation). Sticky: the document scrolls, so it stays in view over the 100 rows. */
+.vol-banner--prior { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 0.75rem; padding: 0.7rem 1rem; border: 2px solid #78350f; border-left-width: 8px; background: #f59e0b; color: #111111; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); }
+.vol-banner--prior p { margin: 0; }
+.vol-prior-icon { flex: none; }
+.vol-prior-title { font-size: 1.125rem; font-weight: 700; letter-spacing: 0.01em; line-height: 1.3; }
+.vol-prior-detail { font-size: 0.9375rem; font-weight: 400; }
+.vol-asof--prior, .vol-asof--prior b { color: #fbbf24; font-weight: 700; }
+:root.light .vol-asof--prior, :root.light .vol-asof--prior b { color: #92400e; }
+@media (prefers-color-scheme: light) {
+  :root:not(.dark) .vol-asof--prior, :root:not(.dark) .vol-asof--prior b { color: #92400e; }
+}
 .vol-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .vol-layout { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
@@ -72,7 +84,9 @@
 .vol-row.quiet .vol-fill { opacity: 0.45; }
 .vol-row.new { animation: vol-glow 1.6s ease-in-out infinite; }
 @keyframes vol-glow { 0%, 100% { box-shadow: inset 3px 0 0 transparent; } 50% { box-shadow: inset 3px 0 0 var(--vol-t1); } }
-.vol--dim .vol-list { opacity: 0.6; }
+/* Dimmed (premarket / offline / stale): 0.6 opacity alone left the saturated cyan-magenta bars and ratios reading
+   at near full strength on the dark background, and only the lists faded. Fade and desaturate every value. */
+.vol--dim .vol-list, .vol--dim .vol-list-head, .vol--dim .vol-detail .vol-ratio, .vol--dim .vol-spark, .vol--dim .vol-panel > :not(summary) { opacity: 0.45; filter: grayscale(0.75); }
 .vol-tk { font-weight: 700; white-space: nowrap; }
 .vol-star { margin-left: 0.25rem; color: var(--text-secondary); font-size: 0.75rem; }
 .vol-ratio { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }

@@ -240,7 +240,7 @@ export default function WatchlistHeatmapIII({ volumeFeed, Heatmap: _appHeatmap, 
 
   return (
     <div className="viz hm3">
-      {basis.banner && <p className="hm3-banner" role="status">{basis.banner}</p>}
+      {basis.banner && <p className="hm3-banner hm3-banner--prior" role="status"><span className="hm3-prior-icon" aria-hidden="true">⚠</span>{basis.banner}</p>}
       <ListsBar lists={lists} setLists={setLists} watching={watching} grouped={grouped}
         setGrouped={on => setGroupSetting(on ? 'on' : 'off')} displayTicker={displayTicker} />
       <div className="hm3-bar">

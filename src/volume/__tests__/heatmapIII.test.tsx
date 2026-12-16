@@ -97,7 +97,7 @@ test('Heatmap III strip ranks by importance x recency x volume and shows the par
 test('Heatmap III pre-market: banner, previous-session values labelled, no vol since headline', async () => {
   const pre = feedFor('2026-12-10', 959, 'premarket')
   const html = await render(pre)
-  assert.match(html, /<p class="hm3-banner" role="status">Pre-market\. Volume is scored from 9:45 AM ET; values shown are the Dec 10 close\.<\/p>/)
+  assert.match(html, /<p class="hm3-banner hm3-banner--prior" role="status"><span class="hm3-prior-icon" aria-hidden="true">⚠<\/span>Pre-market\. Volume is scored from 9:45 AM ET; values shown are the Dec 10 close\.<\/p>/)
   assert.match(html, /class="vbp vbp-prevClose"/)
   assert.match(html, /prev close/)
   const b = boxes(html)
