@@ -39,8 +39,8 @@ Kept from Heatmap II, through its own models (not forked): box size = High + Med
 
 ### Tile
 
-- Indigo sections (High / Medium), ticker badge with the day change when it fits, the price, the headline, the gauge.
-- **NEW** / "2 new" under the badge (yellow marker): stories in the window shown after the ticker was last opened.
+- Red / amber sections (High / Medium, Heatmap II's colours), ticker badge with the day change when it fits, the price, the headline, the gauge.
+- **NEW** / "2 new" under the badge (white marker with a dark outline): stories in the window shown after the ticker was last opened.
 - Bottom-left meta pill: headline age (bold while under 15 minutes) · `vol 2.4x since` · `15m 6.1x` · the day change
   when the badge has no room · `also in <list>` (grouped view). Shown on tiles at least 110 x 90 px that are not
   "small" (shorter side under 70 px, the same limit below which the price and headline are not drawn).
@@ -140,7 +140,7 @@ the Heatmap III sources). Fire for (`alerts.ts`):
   last 30 minutes.
 
 Never on the 1.2x flag alone; never before the open or on previous-session values (only phases live / stale);
-15-minute cooldown per name. Effect: a yellow + dark ring on the tile that pulses 4 times (static under reduced
+15-minute cooldown per name. Effect: a white band between two dark rings on the tile that pulses 4 times (static under reduced
 motion), an entry at the top of the strip, and "⚑2" in the tab title before the volume prefix ("⚑2 (3) JC News -
 AAPL", `titleOwner.setAlertPrefix`, a no-op unless the flag is on). Opening the tile clears its entry; **Mute alerts**
 stops new alerts and clears the count.
@@ -157,23 +157,39 @@ and the VOLUME nav count are not changed (pending the customer's decision).
 
 ## 8. Palette (decision 4)
 
-Importance: High `#4338ca` with white text, Medium `#c7d2fe` with `#1e1b4b`. Red / green only for the price move
-(arrow + value), never a fill; direction is never colour alone (▲ / ▼). On the dark badge and meta pill: up `#4ade80`,
-down `#fda4af` (`#fb7185` over the light-indigo badge is 4.21:1), flat `#f0f2f8`. On dark panels up `#4ade80`, down
-`#fb7185` (the proposed `#e11d48` is 3.66:1 on `#181b25`); on light panels up `#15803d`, down `#be123c`. Hover and
-selected never change the fill (Heatmap II's brightness hover dropped white-on-red under 4.5:1): a dark + white ring.
-All Heatmap III text uses `--text-primary` (secondary is 4.44:1 on the light page).
+**Michael, Dec 16: High and Medium use Heatmap II's colours** ("Use the same colors for High and Medium on the volume
+tile boxes as is used on Heatmap II"). This replaces the indigo scale chosen on Dec 15 (High `#4338ca`, Medium
+`#c7d2fe`).
+
+- Fills and their text, from `src/watchlistViz.css` (`.viz-sec.high` / `.viz-sec.mid`), the same in both themes:
+  High `#dc2626` with `#ffffff`, Medium `#f59e0b` with `#1c1206`. Used for the box sections, the legend swatches, the
+  High / Medium tags (Needs attention, side panel) and the "New tiles" buttons. A test checks the hex values still
+  equal watchlistViz.css.
+- Curve news flags: dark theme = Heatmap II's level colours (`.lvl-high` `#f87171`, `.lvl-mid` `#fbbf24`). Light theme
+  = `#dc2626` for High and amber-700 `#b45309` for Medium: `#f59e0b` is 2.15:1 on white, under 3:1 for a graphic, and
+  Heatmap II has no light-theme level colours.
+- Red / green values (the price move) only ever sit on the dark ticker badge or the meta pill (`#0d0f14` at 0.78, as
+  on Heatmap II), never directly on a red fill: up `#4ade80`, down `#fda4af`, flat `#f0f2f8`. Direction is never
+  colour alone (▲ / ▼). On dark panels up `#4ade80`, down `#fb7185` (the proposed `#e11d48` is 3.66:1 on `#181b25`);
+  on light panels up `#15803d`, down `#be123c`.
+- NEW: white `#ffffff` with a dark `#0d0f14` outline and text (the old yellow `#fde047` is 1.63:1 against the amber
+  fill). Alert tag: `#0d0f14` with white text and a thin white edge.
+- Hover and selected never change the fill (Heatmap II's brightness hover dropped white-on-red under 4.5:1): a dark +
+  white ring. Alert: a white band between two dark rings, pulsing (no single colour reaches 3:1 on red, amber and the
+  dark page; white carries red and the page, the dark edges carry amber).
+- All Heatmap III text uses `--text-primary` (secondary is 4.44:1 on the light page).
 
 Contrast (from `heatmap3Palette.test.ts`, `HM3_CONTRAST_TABLE=1`; text >= 4.5, graphics >= 3):
 
 | Pair | Colours | Ratio |
 |---|---|---|
-| High tile text / price / prev close / headline | #ffffff on #4338ca | 7.90 |
-| Medium tile text / price / prev close / headline | #1e1b4b on #c7d2fe | 10.72 |
-| Badge and meta pill text (over High / Medium) | #f0f2f8 on #19183c / #363a47 | 15.16 / 10.12 |
-| Day change up on badge (High / Medium) | #4ade80 | 9.74 / 6.50 |
-| Day change down on badge (High / Medium) | #fda4af | 8.98 / 5.99 |
-| NEW marker, Alert tag | #1e1b4b on #fde047 | 12.13 |
+| High tile text / price / prev close / headline, High tag, New tiles button | #ffffff on #dc2626 | 4.83 |
+| Medium tile text / price / prev close / headline, Medium tag | #1c1206 on #f59e0b | 8.59 |
+| Badge and meta pill text (over High / Medium) | #f0f2f8 on #3b1418 / #402e12 | 14.44 / 11.60 |
+| Day change up on badge (High / Medium) | #4ade80 | 9.28 / 7.45 |
+| Day change down on badge (High / Medium) | #fda4af | 8.55 / 6.87 |
+| NEW marker | #0d0f14 on #ffffff | 19.17 |
+| Alert tag | #ffffff on #0d0f14 | 19.17 |
 | Dark theme text on card / page / #0d1320 | #f0f2f8 | 15.35 / 17.13 / 16.59 |
 | Dark up on card / page / #0d1320 | #4ade80 | 9.86 / 11.00 / 10.65 |
 | Dark down on card / page / #0d1320 | #fb7185 | 6.38 / 7.12 / 6.90 |
@@ -181,11 +197,12 @@ Contrast (from `heatmap3Palette.test.ts`, `HM3_CONTRAST_TABLE=1`; text >= 4.5, g
 | Light up on card / page | #15803d | 5.02 / 4.60 |
 | Light down on card / page | #be123c | 6.29 / 5.77 |
 | New tiles strip, Apply button | #f0f2f8 on #0d0f14 | 17.13 |
-| Hover / selected ring (High / Medium) | #0d0f14 + #ffffff | 7.90 / 12.85 |
-| Alert ring (High / Medium) | #fde047 + #0d0f14 | 5.99 / 12.85 |
-| Gauge on the fills (High / Medium) | #e2e8f0 / #151923 | 6.41 / 11.78 |
-| Curve flags dark (High / Medium, on card) | #a5b4fc / #e0e7ff | 8.62 / 13.94 |
-| Curve flags light (High / Medium, on card / page) | #4338ca / #6366f1 | 7.90, 7.25 / 4.47, 4.10 |
+| Hover / selected ring (High / Medium) | #0d0f14 + #ffffff | 4.83 / 8.93 |
+| Alert ring (High / Medium / dark page) | #ffffff + #0d0f14 | 4.83 / 8.93 / 19.17 |
+| NEW marker edge on the fills (High / Medium) | #ffffff + #0d0f14 | 4.83 / 8.93 |
+| Gauge on the fills (High / Medium) | #e2e8f0 / #151923 | 3.92 / 8.18 |
+| Curve flags dark (High / Medium, on card / #0d1320) | #f87171 / #fbbf24 | 6.21, 6.71 / 10.29, 11.12 |
+| Curve flags light (High / Medium, on card / page) | #dc2626 / #b45309 | 4.83, 4.43 / 5.02, 4.61 |
 
 ## 9. Volume page
 

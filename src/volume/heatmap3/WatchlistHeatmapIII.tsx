@@ -107,7 +107,7 @@ function useLists(watching: string[]): [ListsState, (f: (s: ListsState) => Lists
 /**
  * Watchlist Heatmap III (docs/volume/HEATMAP_III_DESIGN.md): Heatmap II's news map and volume gauge, plus the
  * news-to-volume sequence, a held layout, NEW markers, a "Needs attention" strip, lists, visual-only alerts and
- * previous-session handling before the open, in an indigo importance palette. Reads the App-level volume feed only.
+ * previous-session handling before the open, in Heatmap II's red / amber importance colours. Reads the App-level volume feed only.
  */
 export default function WatchlistHeatmapIII({ volumeFeed, Heatmap: _appHeatmap, headlineTip, ...viz }: WatchlistHeatmapIIIProps) {
   const { feed, nowMs, watching, displayTicker, renderStory } = viz

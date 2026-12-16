@@ -1,5 +1,6 @@
-// Watchlist Heatmap III palette (HEATMAP_III_DESIGN.md, item 5): every text / background pair meets WCAG 4.5:1, every
-// graphic 3:1, in both themes and in the hover / selected / alert states; heatmap3.css agrees with palette.ts.
+// Watchlist Heatmap III palette (HEATMAP_III_DESIGN.md, section 8): Heatmap II's red / amber (Michael, Dec 16). Every
+// text / background pair meets WCAG 4.5:1, every graphic 3:1, in both themes and in the hover / selected / alert
+// states; heatmap3.css agrees with palette.ts, and the fills / level colours equal Heatmap II's watchlistViz.css.
 // HM3_CONTRAST_TABLE=1 prints the table (for the design doc).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -7,7 +8,7 @@ import { readFileSync } from 'node:fs'
 import { contrast, HM3, over } from '../heatmap3/palette'
 
 const css = readFileSync(new URL('../heatmap3/heatmap3.css', import.meta.url), 'utf8').toLowerCase()
-const { high, mid, badge, newMark, ring, dark, light } = HM3
+const { high, mid, badge, newMark, alertTag, ring, dark, light } = HM3
 const onBadge = (fill: string) => over(badge.bg, badge.alpha, fill)
 
 /** [what, text, background] */
@@ -23,7 +24,7 @@ const TEXT: [string, string, string][] = [
   ['NEW marker', newMark.text, newMark.bg],
   ['High tag (strip, side panel)', high.text, high.fill],
   ['Medium tag (strip, side panel)', mid.text, mid.fill],
-  ['Alert tag', newMark.text, newMark.bg],
+  ['Alert tag', alertTag.text, alertTag.bg],
   ...([dark.card, dark.page, dark.panel] as string[]).flatMap((bg): [string, string, string][] => [
     [`dark text on ${bg}`, dark.text, bg], [`dark up on ${bg}`, dark.up, bg], [`dark down on ${bg}`, dark.down, bg],
   ]),
@@ -39,8 +40,11 @@ const GRAPHIC: [string, string[], string][] = [
   ...[high.fill, mid.fill].flatMap((f): [string, string[], string][] => [
     [`hover / selected ring on ${f}`, [ring.dark, ring.light], f],
     [`alert ring on ${f}`, [ring.alert, ring.dark], f],
+    [`NEW marker (white + dark outline) on ${f}`, [newMark.bg, newMark.outline], f],
     [`gauge (track or outline) on ${f}`, ['#151923', '#e2e8f0'], f],
   ]),
+  [`alert ring on the dark page`, [ring.alert, ring.dark], dark.page],
+  [`alert tag edge on the dark card`, ['#ffffff', alertTag.bg], dark.card],
   ...([dark.card, dark.panel] as string[]).flatMap((bg): [string, string[], string][] => [
     [`dark curve High flag on ${bg}`, [dark.flagHigh], bg], [`dark curve Medium flag on ${bg}`, [dark.flagMid], bg],
   ]),
@@ -64,14 +68,33 @@ test('every Heatmap III text pair meets 4.5:1', () => {
   if (process.env.HM3_CONTRAST_TABLE === '1') console.log(rows.join('\n'))
 })
 
-test('the proposed #e11d48 is below 4.5:1 on the dark panel (why lighter shades are used there)', () => {
+test('why: #e11d48 fails on the dark panel; yellow vanishes on amber; amber fails as a light-theme flag', () => {
   assert.ok(contrast('#e11d48', dark.panel) < 4.5)
-  assert.ok(contrast('#fb7185', onBadge(mid.fill)) < 4.5, 'and why the badge uses #fda4af')
+  assert.ok(contrast('#fde047', mid.fill) < 3, 'the old yellow NEW / alert ring on the amber Medium fill')
+  assert.ok(contrast(mid.fill, light.card) < 3, 'so the light-theme Medium flag is amber-700')
+})
+
+test('fills and level colours are Heatmap II\'s (watchlistViz.css), so the two stay in step', () => {
+  const viz = readFileSync(new URL('../../watchlistViz.css', import.meta.url), 'utf8').toLowerCase()
+  assert.ok(viz.includes(`.viz-swatch.high, .viz-sec.high { background: ${high.fill}; color: #fff; }`))
+  assert.equal(high.text, '#ffffff')
+  assert.ok(viz.includes(`.viz-swatch.mid, .viz-sec.mid { background: ${mid.fill}; color: ${mid.text}; }`))
+  assert.ok(viz.includes(`.lvl-high { color: ${dark.flagHigh}; }`) && viz.includes(`.lvl-mid { color: ${dark.flagMid}; }`))
+  assert.equal(light.flagHigh, high.fill)
+  assert.ok(viz.includes(`background: rgba(13, 15, 20, ${badge.alpha})`), 'same badge')
+})
+
+test('every red / green value sits on the dark badge or meta pill', () => {
+  for (const sel of ['.hm3 .viz-badge-pct.hm3-up', '.hm3-meta .hm3-up', '.hm3 .viz-badge-pct.hm3-down', '.hm3-meta .hm3-down']) {
+    assert.ok(css.includes(sel), sel)
+  }
+  assert.match(css, /\.hm3-meta \{[^}]*background: rgba\(13, 15, 20, 0\.78\)/)
+  assert.ok(!/\.viz-sec[^{]*hm3-(up|down)/.test(css), 'no day-change colour directly on a section')
 })
 
 test('heatmap3.css holds the palette.ts colours', () => {
   for (const c of [high.fill, high.text, mid.fill, mid.text, badge.up, badge.down, badge.flat, newMark.bg, newMark.text,
-    ring.dark, ring.light, ring.alert, dark.up, dark.down, light.up, light.down, dark.flagHigh, dark.flagMid, light.flagHigh, light.flagMid]) {
+    alertTag.bg, alertTag.text, ring.dark, ring.light, ring.alert, dark.up, dark.down, light.up, light.down, dark.flagHigh, dark.flagMid, light.flagHigh, light.flagMid]) {
     assert.ok(css.includes(c.toLowerCase()), c)
   }
   assert.ok(css.includes('rgba(13, 15, 20, 0.78)'), 'meta pill = badge background')
@@ -81,7 +104,9 @@ test('hover and selected never change the fill (no brightness filter); reduced m
   assert.match(css, /\.hm3 \.viz-box:hover \.viz-secs \{ filter: none;/)
   assert.ok(!/:hover[^{]*\{[^}]*background/.test(css.replace(/\.hm3-newtiles button[^}]*\}/, '')), 'no hover background change on tiles')
   assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[^]*animation: none !important/)
-  assert.ok(!/#dc2626|#f59e0b/.test(css), 'no red / amber importance colours')
+  assert.ok(!/#4338ca|#c7d2fe|#fde047/.test(css), 'no indigo palette and no yellow (too close to amber)')
+  assert.match(css, /\.hm3-new \{[^}]*border: 1px solid #0d0f14;[^}]*background: #ffffff; color: #0d0f14;/)
+  assert.match(css, /\.hm3 \.viz-box\.hm3-flash \.viz-secs \{ box-shadow: inset 0 0 0 2px #0d0f14, inset 0 0 0 6px #ffffff, inset 0 0 0 8px #0d0f14;/)
 })
 
 test('legend, quiet line and hints use the primary text colour (secondary is 4.44:1 on the light page)', () => {

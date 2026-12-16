@@ -57,7 +57,7 @@ async function render(volumeFeed: VolumeFeed, size = { w: 900, h: 520 }, storage
   } finally { seedSize(null) }
 }
 
-test('Heatmap III live: indigo tiles, gauge, price, headline age, vol since headline, strip, legend, live region', async () => {
+test('Heatmap III live: red / amber tiles, gauge, price, headline age, vol since headline, strip, legend, live region', async () => {
   const html = await render(feedFor('2026-12-11', 640))
   const b = boxes(html)
   assert.equal(b.length, 5, 'same five news boxes as Heatmap I / II')

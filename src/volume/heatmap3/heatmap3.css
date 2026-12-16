@@ -1,19 +1,21 @@
 /* Watchlist Heatmap III (docs/volume/HEATMAP_III_DESIGN.md). Imported only from the lazy Heatmap III chunk, and every
    rule is scoped under .hm3 (or uses hm3-* classes only Heatmap III sets), so Heatmap I / II never match it and the
    flag-off main CSS does not change. Colours match HM3 in palette.ts (a test checks the two agree and checks WCAG
-   contrast). Importance = indigo fill; red / green = the price move only (arrow + value), never a fill. */
+   contrast). Importance = Heatmap II's red / amber fills (Michael, Dec 16); red / green values (the price move) sit
+   only on the dark badge / meta pill, never directly on a fill. */
 
 .hm3 {
-  --hm3-up: #4ade80; --hm3-down: #fb7185; --hm3-flag-high: #a5b4fc; --hm3-flag-mid: #e0e7ff;
+  --hm3-up: #4ade80; --hm3-down: #fb7185; --hm3-flag-high: #f87171; --hm3-flag-mid: #fbbf24;
 }
-:root.light .hm3 { --hm3-up: #15803d; --hm3-down: #be123c; --hm3-flag-high: #4338ca; --hm3-flag-mid: #6366f1; }
+:root.light .hm3 { --hm3-up: #15803d; --hm3-down: #be123c; --hm3-flag-high: #dc2626; --hm3-flag-mid: #b45309; }
 @media (prefers-color-scheme: light) {
-  :root:not(.dark) .hm3 { --hm3-up: #15803d; --hm3-down: #be123c; --hm3-flag-high: #4338ca; --hm3-flag-mid: #6366f1; }
+  :root:not(.dark) .hm3 { --hm3-up: #15803d; --hm3-down: #be123c; --hm3-flag-high: #dc2626; --hm3-flag-mid: #b45309; }
 }
 
 /* ── Tiles ─────────────────────────────────────────────────────────────────── */
-.hm3 .viz-swatch.hm3-high, .hm3 .viz-sec.hm3-high { background: #4338ca; color: #ffffff; }
-.hm3 .viz-swatch.hm3-mid, .hm3 .viz-sec.hm3-mid { background: #c7d2fe; color: #1e1b4b; }
+/* Heatmap II's fills and text (watchlistViz.css .viz-sec.high / .viz-sec.mid). */
+.hm3 .viz-swatch.hm3-high, .hm3 .viz-sec.hm3-high { background: #dc2626; color: #ffffff; }
+.hm3 .viz-swatch.hm3-mid, .hm3 .viz-sec.hm3-mid { background: #f59e0b; color: #1c1206; }
 /* Hover and selected never change the fill (Heatmap II's brightness hover dropped white-on-red under 4.5:1): a dark and
    a white ring together, one of which shows on either fill. */
 .hm3 .viz-box:hover .viz-secs { filter: none; box-shadow: inset 0 0 0 2px #0d0f14, inset 0 0 0 3px #ffffff; }
@@ -25,9 +27,10 @@
 .hm3 .viz-badge-pct.hm3-down, .hm3-meta .hm3-down { color: #fda4af; opacity: 1; }
 .hm3 .viz-badge-pct.hm3-flat, .hm3-meta .hm3-flat { color: #f0f2f8; opacity: 1; }
 
-/* NEW marker: its own background wherever it sits (badge, strip chip, side panel). */
+/* NEW marker: white with a dark outline wherever it sits (on a fill, strip chip, side panel); not yellow, which was
+   too close to the amber Medium fill. */
 .hm3-new {
-  display: inline-block; margin-left: 0.4em; padding: 0 4px; border-radius: 3px; background: #fde047; color: #1e1b4b;
+  display: inline-block; margin-left: 0.4em; padding: 0 3px; border: 1px solid #0d0f14; border-radius: 3px; background: #ffffff; color: #0d0f14;
   font-size: 10px; font-weight: 700; line-height: 14px; letter-spacing: 0.02em; vertical-align: 0.2em; white-space: nowrap;
 }
 .hm3-newbox { position: absolute; left: 8px; z-index: 1; pointer-events: none; margin: 0; }
@@ -43,9 +46,10 @@
 /* Previous-session values: regular weight, never a lighter colour (that would break 4.5:1), plus "prev close". */
 .hm3-prev { font-weight: 400; }
 
-/* Visual-only alert: a yellow and a dark ring that pulse a few times; a static ring under reduced motion. */
-.hm3 .viz-box.hm3-flash .viz-secs { box-shadow: inset 0 0 0 4px #fde047, inset 0 0 0 6px #0d0f14; animation: hm3-pulse 1s ease-in-out 4; }
-@keyframes hm3-pulse { 50% { box-shadow: inset 0 0 0 2px #fde047, inset 0 0 0 3px #0d0f14; } }
+/* Visual-only alert: a white band between two dark rings, pulsing a few times; static under reduced motion. White
+   shows on red and the dark page, the dark edges on amber (yellow vanished on the amber Medium fill). */
+.hm3 .viz-box.hm3-flash .viz-secs { box-shadow: inset 0 0 0 2px #0d0f14, inset 0 0 0 6px #ffffff, inset 0 0 0 8px #0d0f14; animation: hm3-pulse 1s ease-in-out 4; }
+@keyframes hm3-pulse { 50% { box-shadow: inset 0 0 0 1px #0d0f14, inset 0 0 0 3px #ffffff, inset 0 0 0 4px #0d0f14; } }
 
 /* Held layout: Apply button and the "New tiles" strip at the map's edges. */
 .hm3-apply {
@@ -57,7 +61,7 @@
   align-items: center; padding: 0.35rem 0.5rem; background: #0d0f14; color: #f0f2f8; font-size: 0.75rem;
 }
 .hm3-newtiles button {
-  padding: 0.1rem 0.5rem; border: 1px solid #f0f2f8; border-radius: var(--radius-sm); background: #4338ca; color: #ffffff;
+  padding: 0.1rem 0.5rem; border: 1px solid #f0f2f8; border-radius: var(--radius-sm); background: #dc2626; color: #ffffff;
   font: inherit; font-weight: 700; cursor: pointer;
 }
 
@@ -77,7 +81,7 @@
 .hm3-btn[aria-pressed='true'] { background: var(--text-primary); color: var(--bg-card); }
 .hm3-banner { margin: 0 0 0.5rem; padding: 0.4rem 0.75rem; border: 1px solid var(--text-primary); border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text-primary); font-size: 0.8125rem; }
 /* Previous-session values on screen: as bold as the Volume page's prior banner, but inverted neutral, not its amber
-   (amber is Medium importance on this map). Static. text-primary / bg-primary: the page's primary text pair. */
+   (amber is the Medium fill on this map). Static. text-primary / bg-primary: the page's primary text pair. */
 .hm3-banner--prior { border: 2px solid var(--text-primary); border-left-width: 8px; background: var(--text-primary); color: var(--bg-primary); font-size: 1rem; font-weight: 700; }
 .hm3-prior-icon { margin-right: 0.5rem; }
 .hm3-lists { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0 0 0.5rem; padding: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text-primary); font-size: 0.8125rem; }
@@ -97,9 +101,9 @@
 .hm3-chip b { font-size: 0.875rem; }
 .hm3-chip.hm3-alerted { border-width: 2px; }
 .hm3-tag { display: inline-block; padding: 0 4px; border-radius: 3px; font-size: 10px; font-weight: 700; line-height: 14px; }
-.hm3-tag.hm3-high { background: #4338ca; color: #ffffff; }
-.hm3-tag.hm3-mid { background: #c7d2fe; color: #1e1b4b; }
-.hm3-tag.hm3-alert { background: #fde047; color: #1e1b4b; }
+.hm3-tag.hm3-high { background: #dc2626; color: #ffffff; }
+.hm3-tag.hm3-mid { background: #f59e0b; color: #1c1206; }
+.hm3-tag.hm3-alert { background: #0d0f14; color: #ffffff; box-shadow: 0 0 0 1px #ffffff; }
 .hm3-pct.hm3-up { color: var(--hm3-up); }
 .hm3-pct.hm3-down { color: var(--hm3-down); }
 .hm3-pct.hm3-flat { color: var(--text-primary); }
@@ -120,5 +124,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .hm3 *, .hm3 *::before, .hm3 *::after { animation: none !important; transition: none !important; }
-  .hm3 .viz-box.hm3-flash .viz-secs { box-shadow: inset 0 0 0 4px #fde047, inset 0 0 0 6px #0d0f14; }
+  .hm3 .viz-box.hm3-flash .viz-secs { box-shadow: inset 0 0 0 2px #0d0f14, inset 0 0 0 6px #ffffff, inset 0 0 0 8px #0d0f14; }
 }
