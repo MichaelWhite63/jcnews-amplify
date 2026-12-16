@@ -12,17 +12,33 @@ import {
 const W = 320
 const H = 120
 
-/** Cumulative volume today vs the normal (20-day) curve on a fixed 09:30-16:00 axis, with spike diamonds. */
-export function VolumeSparkline({ points, spikes, sessionDate, ticker }: {
-  points: CurvePoint[]; spikes: VolumeAlert[]; sessionDate: string | null; ticker: string
+/**
+ * A story flag on the sparkline (Watchlist Heatmap III): minute ET, level, the title (one "High 10:12 AM: headline" line
+ * per story) and a short label for the curve's aria-label ("High 10:12 AM").
+ */
+export interface SparkFlag { m: number; level: 'High' | 'Medium'; title: string; label: string }
+/** Optional news layer: flags, and a shaded band from the lead headline's minute to the curve's last point. */
+export interface SparkNews { flags: SparkFlag[]; bandFrom: number | null }
+
+/**
+ * Cumulative volume today vs the normal (20-day) curve on a fixed 09:30-16:00 axis, with spike diamonds. `news`
+ * (Watchlist Heatmap III only) adds story flags and a band; absent, the markup is exactly as before.
+ */
+export function VolumeSparkline({ points, spikes, sessionDate, ticker, news }: {
+  points: CurvePoint[]; spikes: VolumeAlert[]; sessionDate: string | null; ticker: string; news?: SparkNews
 }) {
   if (points.length < 2) return <p className="viz-sub">Not enough data yet for a volume curve.</p>
   const g = sparkGeometry(points, spikes, W, H)
   const ticks = sessionDate ? timeTicks(etToUtcMs(sessionDate, OPEN_MIN), etToUtcMs(sessionDate, CLOSE_MIN), 5) : []
+  const newsText = news && news.flags.length ? ` News: ${news.flags.map(f => f.label).join('; ')}.` : ''
   return (
     <figure className="vol-spark">
       <svg viewBox={`0 0 ${W} ${H}`} role="img"
-        aria-label={`${ticker}: cumulative volume today against normal. ${spikes.length} spike${spikes.length === 1 ? '' : 's'} today.`}>
+        aria-label={`${ticker}: cumulative volume today against normal. ${spikes.length} spike${spikes.length === 1 ? '' : 's'} today.${newsText}`}>
+        {news && news.bandFrom !== null && (
+          <rect className="vol-spark-band" x={g.xOf(news.bandFrom).toFixed(1)} y={0}
+            width={Math.max(0, g.xOf(points[points.length - 1].m) - g.xOf(news.bandFrom)).toFixed(1)} height={H} />
+        )}
         {g.above.map((pts, i) => <polygon key={i} className="vol-spark-above" points={pts} />)}
         <polyline className="vol-spark-base" points={g.base} />
         <polyline className="vol-spark-today" points={g.today} />
@@ -32,6 +48,16 @@ export function VolumeSparkline({ points, spikes, sessionDate, ticker }: {
             <title>{spikeLabel(m.spike)}</title>
           </g>
         ))}
+        {news?.flags.map(f => {
+          const x = g.xOf(f.m).toFixed(1)
+          return (
+            <g key={`${f.m}-${f.level}`} className={`vol-spark-flag ${f.level}`}>
+              <title>{f.title}</title>
+              <line x1={x} x2={x} y1={H} y2={2} />
+              <path d={`M${x} 2 l7 3 l-7 3 z`} />
+            </g>
+          )
+        })}
       </svg>
       <div className="vol-spark-axis" aria-hidden="true">
         {ticks.map(t => <span key={t} style={{ left: `${(g.xOf(etParts(t).minute) / W) * 100}%` }}>{fmtTimeET(t)}</span>)}
@@ -41,6 +67,7 @@ export function VolumeSparkline({ points, spikes, sessionDate, ticker }: {
         <span><i className="vol-key base" />normal (20d)</span>
         <span><i className="vol-key above" />above normal</span>
         <span><i className="vol-diamond" />5-min spike</span>
+        {news && <span><i className="vol-key flag" />news (flag = headline time)</span>}
       </figcaption>
     </figure>
   )
