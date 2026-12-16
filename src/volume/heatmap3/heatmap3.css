@@ -1,0 +1,117 @@
+/* Watchlist Heatmap III (docs/volume/HEATMAP_III_DESIGN.md). Imported only from the lazy Heatmap III chunk, and every
+   rule is scoped under .hm3 (or uses hm3-* classes only Heatmap III sets), so Heatmap I / II never match it and the
+   flag-off main CSS does not change. Colours match HM3 in palette.ts (a test checks the two agree and checks WCAG
+   contrast). Importance = indigo fill; red / green = the price move only (arrow + value), never a fill. */
+
+.hm3 {
+  --hm3-up: #4ade80; --hm3-down: #fb7185; --hm3-flag-high: #a5b4fc; --hm3-flag-mid: #e0e7ff;
+}
+:root.light .hm3 { --hm3-up: #15803d; --hm3-down: #be123c; --hm3-flag-high: #4338ca; --hm3-flag-mid: #6366f1; }
+@media (prefers-color-scheme: light) {
+  :root:not(.dark) .hm3 { --hm3-up: #15803d; --hm3-down: #be123c; --hm3-flag-high: #4338ca; --hm3-flag-mid: #6366f1; }
+}
+
+/* ── Tiles ─────────────────────────────────────────────────────────────────── */
+.hm3 .viz-swatch.hm3-high, .hm3 .viz-sec.hm3-high { background: #4338ca; color: #ffffff; }
+.hm3 .viz-swatch.hm3-mid, .hm3 .viz-sec.hm3-mid { background: #c7d2fe; color: #1e1b4b; }
+/* Hover and selected never change the fill (Heatmap II's brightness hover dropped white-on-red under 4.5:1): a dark and
+   a white ring together, one of which shows on either fill. */
+.hm3 .viz-box:hover .viz-secs { filter: none; box-shadow: inset 0 0 0 2px #0d0f14, inset 0 0 0 3px #ffffff; }
+.hm3 .viz-box.sel .viz-secs { box-shadow: inset 0 0 0 3px #0d0f14, inset 0 0 0 5px #ffffff; }
+.hm3 .viz-box:focus-visible { outline: 2px solid var(--text-primary); outline-offset: -2px; }
+
+/* Day change on the dark badge / meta pill (rgba(13, 15, 20, 0.78) over the fill). */
+.hm3 .viz-badge-pct.hm3-up, .hm3-meta .hm3-up { color: #4ade80; opacity: 1; }
+.hm3 .viz-badge-pct.hm3-down, .hm3-meta .hm3-down { color: #fda4af; opacity: 1; }
+.hm3 .viz-badge-pct.hm3-flat, .hm3-meta .hm3-flat { color: #f0f2f8; opacity: 1; }
+
+/* NEW marker: its own background wherever it sits (badge, strip chip, side panel). */
+.hm3-new {
+  display: inline-block; margin-left: 0.4em; padding: 0 4px; border-radius: 3px; background: #fde047; color: #1e1b4b;
+  font-size: 10px; font-weight: 700; line-height: 14px; letter-spacing: 0.02em; vertical-align: 0.2em; white-space: nowrap;
+}
+.hm3-newbox { position: absolute; left: 8px; z-index: 1; pointer-events: none; margin: 0; }
+
+/* Headline age, vol since headline, last 15 min: a dark pill in the box's bottom-left corner. */
+.hm3-meta {
+  position: absolute; left: 8px; bottom: 8px; z-index: 1; padding: 0 6px; border-radius: var(--radius-sm);
+  background: rgba(13, 15, 20, 0.78); color: #f0f2f8; font-size: 11px; line-height: 18px; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; pointer-events: none; font-variant-numeric: tabular-nums;
+}
+.hm3-age { font-weight: 400; }
+.hm3-age.fresh { font-weight: 700; }
+/* Previous-session values: regular weight, never a lighter colour (that would break 4.5:1), plus "prev close". */
+.hm3-prev { font-weight: 400; }
+
+/* Visual-only alert: a yellow and a dark ring that pulse a few times; a static ring under reduced motion. */
+.hm3 .viz-box.hm3-flash .viz-secs { box-shadow: inset 0 0 0 4px #fde047, inset 0 0 0 6px #0d0f14; animation: hm3-pulse 1s ease-in-out 4; }
+@keyframes hm3-pulse { 50% { box-shadow: inset 0 0 0 2px #fde047, inset 0 0 0 3px #0d0f14; } }
+
+/* Held layout: Apply button and the "New tiles" strip at the map's edges. */
+.hm3-apply {
+  position: absolute; top: 6px; right: 6px; z-index: 3; padding: 0.2rem 0.6rem; border: 1px solid #f0f2f8;
+  border-radius: var(--radius-sm); background: #0d0f14; color: #f0f2f8; font: inherit; font-size: 0.75rem; cursor: pointer;
+}
+.hm3-newtiles {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; gap: 0.35rem;
+  align-items: center; padding: 0.35rem 0.5rem; background: #0d0f14; color: #f0f2f8; font-size: 0.75rem;
+}
+.hm3-newtiles button {
+  padding: 0.1rem 0.5rem; border: 1px solid #f0f2f8; border-radius: var(--radius-sm); background: #4338ca; color: #ffffff;
+  font: inherit; font-weight: 700; cursor: pointer;
+}
+
+/* ── Toolbar, banner, strip ────────────────────────────────────────────────── */
+.hm3-bar { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin: 0 0 0.5rem; color: var(--text-primary); font-size: 0.8125rem; }
+.hm3-bar select, .hm3-bar input, .hm3-lists input, .hm3-lists select {
+  padding: 0.2rem 0.4rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-card);
+  color: var(--text-primary); font: inherit;
+}
+.hm3-btn {
+  padding: 0.2rem 0.6rem; border: 1px solid var(--text-primary); border-radius: var(--radius-sm); background: transparent;
+  color: var(--text-primary); font: inherit; font-size: 0.8125rem; cursor: pointer;
+}
+.hm3-btn[aria-pressed='true'] { background: var(--text-primary); color: var(--bg-card); }
+.hm3-banner { margin: 0 0 0.5rem; padding: 0.4rem 0.75rem; border: 1px solid var(--text-primary); border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text-primary); font-size: 0.8125rem; }
+.hm3-lists { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0 0 0.5rem; padding: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text-primary); font-size: 0.8125rem; }
+.hm3-lists ul { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0; padding: 0; list-style: none; }
+
+.hm3-strip { margin: 0 0 0.75rem; padding: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); color: var(--text-primary); }
+.hm3-strip-head { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; font-size: 0.8125rem; }
+.hm3-strip-head h3 { margin: 0; font-size: 0.9375rem; }
+.hm3-strip details { font-size: 0.75rem; }
+.hm3-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0 0; padding: 0; list-style: none; }
+.hm3-chip {
+  display: flex; flex-direction: column; gap: 2px; min-width: 9rem; padding: 0.35rem 0.6rem; border: 1px solid var(--text-primary);
+  border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text-primary); font: inherit; font-size: 0.75rem;
+  text-align: left; cursor: pointer;
+}
+.hm3-chip[aria-pressed='true'] { outline: 2px solid var(--text-primary); outline-offset: 1px; }
+.hm3-chip b { font-size: 0.875rem; }
+.hm3-chip.hm3-alerted { border-width: 2px; }
+.hm3-tag { display: inline-block; padding: 0 4px; border-radius: 3px; font-size: 10px; font-weight: 700; line-height: 14px; }
+.hm3-tag.hm3-high { background: #4338ca; color: #ffffff; }
+.hm3-tag.hm3-mid { background: #c7d2fe; color: #1e1b4b; }
+.hm3-tag.hm3-alert { background: #fde047; color: #1e1b4b; }
+.hm3-pct.hm3-up { color: var(--hm3-up); }
+.hm3-pct.hm3-down { color: var(--hm3-down); }
+.hm3-pct.hm3-flat { color: var(--text-primary); }
+
+/* ── Side panel and the curve's news flags ─────────────────────────────────── */
+.hm3-side { display: flex; flex-direction: column; gap: 0.25rem; margin: 0 0 0.5rem; font-size: 0.8125rem; color: var(--text-primary); }
+.hm3-side small { font-size: 0.75rem; color: var(--text-primary); }
+.hm3-inlists { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; margin: 0.25rem 0; font-size: 0.75rem; }
+.hm3 .vol-spark-band { fill: var(--hm3-flag-high); opacity: 0.14; }
+.hm3 .vol-spark-flag line { stroke-width: 1.5; }
+.hm3 .vol-spark-flag.High line, .hm3 .vol-spark-flag.High path { stroke: var(--hm3-flag-high); fill: var(--hm3-flag-high); }
+.hm3 .vol-spark-flag.Medium line, .hm3 .vol-spark-flag.Medium path { stroke: var(--hm3-flag-mid); fill: var(--hm3-flag-mid); }
+.hm3 .vol-key.flag { background: var(--hm3-flag-high); }
+
+.hm3-group { margin: 0 0 0.75rem; }
+.hm3-group h4 { margin: 0 0 0.25rem; font-size: 0.875rem; color: var(--text-primary); }
+.hm3-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hm3 *, .hm3 *::before, .hm3 *::after { animation: none !important; transition: none !important; }
+  .hm3 .viz-box.hm3-flash .viz-secs { box-shadow: inset 0 0 0 4px #fde047, inset 0 0 0 6px #0d0f14; }
+}
