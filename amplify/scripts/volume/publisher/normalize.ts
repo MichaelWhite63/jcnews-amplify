@@ -4,10 +4,12 @@
  *   dayChangePct -> pctChange, spike5m eventType "spike" -> "cross", empty cumVolume eventType -> "tick",
  *   "Y"/"N" -> booleans, minuteEt from alertTimeEt (or detectedAt), bare ticker -> "XXX US", fractional or
  *   +00:00 times -> "...Z". Extra detector fields (threshold, feed, source, alertTimeEt, inStudyWindow) are dropped.
+ * The six pre-market fields (prevClose, session, priceSource, priceAt, preMarketVol, preMarketChangePct; NPT-16) are
+ * kept and validated loosely (preMarketFields): an invalid value becomes null, never dropping the line.
  * Then validateBatch's per-alert rules decide; a line that fails is dropped on its own (counted, never logged).
  */
 import type { VolumeAlert, VolumeStatus } from '../../../functions/volume-ingest/types'
-import { etParts, validateBatch } from '../../../functions/volume-ingest/volumeCore'
+import { etParts, preMarketFields, validateBatch } from '../../../functions/volume-ingest/volumeCore'
 import { ALERT_FIELDS } from './graphqlDoc'
 
 const TIMES = ['detectedAt', 'firstCrossedAt12', 'firstCrossedAt2', 'firstCrossedAt5', 'newsAt'] as const
@@ -40,6 +42,7 @@ export function normalizeDetectorAlert(raw: Record<string, unknown>): Record<str
     a.ticker = t.includes(' ') ? t : `${t} US`
   }
   for (const k of TIMES) if (typeof a[k] === 'string') a[k] = (a[k] as string).replace(/\.\d+Z$/, 'Z').replace(/\+00:00$/, 'Z')
+  Object.assign(a, preMarketFields(a))
   return a
 }
 

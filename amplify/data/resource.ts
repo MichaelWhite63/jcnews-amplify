@@ -272,6 +272,13 @@ export const schema = a.schema({
     optFlag:          a.boolean(),
     optDtdRatio:      a.float(),
     optContractsDtd:  a.float(),
+    // pre-market price ticks (NPT-16, DETECTOR_PUBLISHER_INTERFACE.md section 6); null on older rows
+    prevClose:          a.float(),
+    session:            a.string(),        // 'pre' | 'rth' (per alert; not VolumeStatus.session)
+    priceSource:        a.string(),        // 'lastTrade' | 'min'
+    priceAt:            a.datetime(),
+    preMarketVol:       a.float(),
+    preMarketChangePct: a.float(),
   }),
 
   VolumeStatus: a.customType({

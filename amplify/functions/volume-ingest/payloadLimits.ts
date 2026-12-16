@@ -70,7 +70,8 @@ export const SNAPSHOT_FIT_SPIKES = 200
 /**
  * Keeps a snapshot under `budget` bytes (getVolumeSnapshot goes through AppSync's ~1 MB response limit; a busy
  * day's full snapshot is ~1.6-2 MB, mostly curves). States are never dropped. Spikes: the requested tickers'
- * spikes plus the newest others, at most SNAPSHOT_FIT_SPIKES, newest first. Curves: added in priority order
+ * spikes plus the newest others, at most SNAPSHOT_FIT_SPIKES, newest first, and fewer (oldest others first) when the
+ * states leave no room for them. Curves: added in priority order
  * (requested tickers first, then the market names, each by the order of `latest`, i.e. by ratio) while they fit.
  * A name without a snapshot curve builds one from live batches after the reload.
  */
@@ -80,7 +81,20 @@ export function fitSnapshot(snap: VolumeSnapshot, requested: readonly string[], 
   const newestFirst = (x: VolumeAlert, y: VolumeAlert) => t(y) - t(x)
   const mine = snap.spikes.filter(s => wanted.has(s.ticker)).sort(newestFirst).slice(0, SNAPSHOT_FIT_SPIKES)
   const others = snap.spikes.filter(s => !wanted.has(s.ticker)).sort(newestFirst).slice(0, SNAPSHOT_FIT_SPIKES - mine.length)
-  const spikes = [...mine, ...others].sort(newestFirst)
+  // Very large watchlists (800 states, ~670 KB since the pre-market fields) leave no room for 200 spikes: then the
+  // oldest spikes go first, other names' before the requested tickers' (states are never dropped).
+  const keep = [...mine, ...others]
+  const base = snapshotOutputBytes({ ...snap, spikes: [], curves: [] })
+  const room = budget - base
+  const dropOrder = [...others.slice().reverse(), ...mine.slice().reverse()]
+  let used = keep.reduce((n, a) => n + jsonBytes(a) + 1, 0)
+  const dropped = new Set<VolumeAlert>()
+  for (const a of dropOrder) {
+    if (used <= room) break
+    dropped.add(a)
+    used -= jsonBytes(a) + 1
+  }
+  const spikes = keep.filter(a => !dropped.has(a)).sort(newestFirst)
 
   const byTicker = new Map(snap.curves.map(c => [c.ticker, c]))
   const order = [

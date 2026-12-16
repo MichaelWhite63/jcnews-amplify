@@ -13,6 +13,8 @@ export const ALERT_FIELDS = [
   'cumVol', 'baseCumVol', 'cumRatio', 'price', 'pctChange', 'firstCrossedAt12', 'firstCrossedAt2', 'firstCrossedAt5',
   'newsPrior120m', 'newsHeadline', 'newsAt',
   'volMult', 'moveMult', 'ret5ExcessPct', 'ret5RawPct', 'vol5', 'baseVol5', 'strict10', 'optFlag', 'optDtdRatio', 'optContractsDtd',
+  // Pre-market price ticks (NPT-16). The schema must define these before a publisher with them is started.
+  'prevClose', 'session', 'priceSource', 'priceAt', 'preMarketVol', 'preMarketChangePct',
 ] as const satisfies readonly (keyof VolumeAlert)[]
 
 export const STATUS_FIELDS = [

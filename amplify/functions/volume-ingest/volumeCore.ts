@@ -4,7 +4,7 @@
  * in the AppSync Lambda, the local dev server and the UI (src/volume imports it).
  */
 import {
-  ALERT_KINDS, EVENT_TYPES, SESSION_PHASES,
+  ALERT_KINDS, ALERT_SESSIONS, EVENT_TYPES, SESSION_PHASES,
   type CurvePoint, type TickerCurve, type VolumeAlert, type VolumeBatch, type VolumeSnapshot, type VolumeStatus,
 } from './types'
 
@@ -160,6 +160,36 @@ function validateStatus(v: unknown, e: Errors): VolumeStatus | null {
   return status
 }
 
+/** The pre-market fields, as they are read and validated (loosely). */
+export const PRE_MARKET_FIELDS = ['prevClose', 'session', 'priceSource', 'priceAt', 'preMarketVol', 'preMarketChangePct'] as const
+export type PreMarketFields = Required<Pick<VolumeAlert, typeof PRE_MARKET_FIELDS[number]>>
+
+const finiteOrNull = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+
+/**
+ * The six pre-market fields (NPT-16), validated loosely: a missing or invalid value becomes null and never rejects the
+ * alert (a price tick must not be lost because of one bad extra field). prevClose must be > 0, preMarketVol >= 0;
+ * session "pre" / "rth"; priceSource a short string; priceAt a UTC ISO time (fractional seconds and +00:00 are
+ * normalised to "...Z", as the publisher does for the other times).
+ */
+export function preMarketFields(v: Record<string, unknown>): PreMarketFields {
+  const prevClose = finiteOrNull(v.prevClose)
+  const vol = finiteOrNull(v.preMarketVol)
+  let priceAt: string | null = null
+  if (typeof v.priceAt === 'string') {
+    const t = v.priceAt.trim().replace(/\.\d+Z$/, 'Z').replace(/(\.\d+)?\+00:00$/, 'Z')
+    if (ISO_UTC.test(t) && Number.isFinite(Date.parse(t))) priceAt = t
+  }
+  return {
+    prevClose: prevClose !== null && prevClose > 0 ? prevClose : null,
+    session: typeof v.session === 'string' && (ALERT_SESSIONS as readonly string[]).includes(v.session) ? v.session as PreMarketFields['session'] : null,
+    priceSource: typeof v.priceSource === 'string' && v.priceSource.length > 0 && v.priceSource.length <= 40 ? v.priceSource : null,
+    priceAt,
+    preMarketVol: vol !== null && vol >= 0 ? vol : null,
+    preMarketChangePct: finiteOrNull(v.preMarketChangePct),
+  }
+}
+
 function validateAlert(v: unknown, i: number, e: Errors): VolumeAlert | null {
   const p = `alerts[${i}]`
   if (!isObj(v)) { e.add(`${p}: expected an object`); return null }
@@ -202,6 +232,7 @@ function validateAlert(v: unknown, i: number, e: Errors): VolumeAlert | null {
     optFlag: bool(v.optFlag, `${p}.optFlag`, e),
     optDtdRatio: num(v.optDtdRatio, `${p}.optDtdRatio`, e),
     optContractsDtd: num(v.optContractsDtd, `${p}.optContractsDtd`, e),
+    ...preMarketFields(v),
   }
   for (const k of ['cumVol', 'baseCumVol', 'cumRatio', 'vol5', 'baseVol5'] as const) {
     const n = a[k]

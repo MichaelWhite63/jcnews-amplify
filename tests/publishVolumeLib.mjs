@@ -335,8 +335,29 @@ export function summaryLine(batch, maxNames = 8) {
 const FIELDS = ['alertId', 'alertKind', 'eventType', 'ticker', 'onWatchlist', 'detectedAt', 'minuteEt', 'cumVol', 'baseCumVol',
   'cumRatio', 'price', 'pctChange', 'firstCrossedAt12', 'firstCrossedAt2', 'firstCrossedAt5', 'newsPrior120m', 'newsHeadline',
   'newsAt', 'volMult', 'moveMult', 'ret5ExcessPct', 'ret5RawPct', 'vol5', 'baseVol5', 'strict10', 'optFlag', 'optDtdRatio',
-  'optContractsDtd']
+  'optContractsDtd', 'prevClose', 'session', 'priceSource', 'priceAt', 'preMarketVol', 'preMarketChangePct']
 const TIMES = ['detectedAt', 'firstCrossedAt12', 'firstCrossedAt2', 'firstCrossedAt5', 'newsAt']
+const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/
+const finiteOrNull = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+
+/** The six pre-market fields (NPT-16), validated loosely as preMarketFields in volumeCore.ts (parity test). */
+function preMarketFields(v) {
+  const prevClose = finiteOrNull(v.prevClose)
+  const vol = finiteOrNull(v.preMarketVol)
+  let priceAt = null
+  if (typeof v.priceAt === 'string') {
+    const t = v.priceAt.trim().replace(/\.\d+Z$/, 'Z').replace(/(\.\d+)?\+00:00$/, 'Z')
+    if (ISO_UTC.test(t) && Number.isFinite(Date.parse(t))) priceAt = t
+  }
+  return {
+    prevClose: prevClose !== null && prevClose > 0 ? prevClose : null,
+    session: v.session === 'pre' || v.session === 'rth' ? v.session : null,
+    priceSource: typeof v.priceSource === 'string' && v.priceSource.length > 0 && v.priceSource.length <= 40 ? v.priceSource : null,
+    priceAt,
+    preMarketVol: vol !== null && vol >= 0 ? vol : null,
+    preMarketChangePct: finiteOrNull(v.preMarketChangePct),
+  }
+}
 
 const toBool = (v) => (v === true || v === 'Y' || v === 'y' || v === 'true' ? true
   : v === false || v === 'N' || v === 'n' || v === 'false' ? false : null)
@@ -364,6 +385,7 @@ export function normalizeDetectorAlert(raw) {
     a.ticker = t.includes(' ') ? t : `${t} US`
   }
   for (const k of TIMES) if (typeof a[k] === 'string') a[k] = a[k].replace(/\.\d+Z$/, 'Z').replace(/\+00:00$/, 'Z')
+  Object.assign(a, preMarketFields(a))
   return a
 }
 

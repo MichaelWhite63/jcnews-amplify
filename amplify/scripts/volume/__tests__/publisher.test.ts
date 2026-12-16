@@ -84,6 +84,63 @@ test('normaliser: TypeScript port matches tests/publishVolumeLib.mjs on real and
   assert.equal(b.newsHeadline, null)
 })
 
+// ── Pre-market ticks (NPT-16, DETECTOR_PUBLISHER_INTERFACE.md section 6) ─────
+
+/** A pre-market line as lv_premarket.py writes it (shadow run shape; feed is never used). */
+const PRE_LINE = {
+  alertId: '2026-12-16:NVDA:cumVolume:tick:12:34:05', alertKind: 'cumVolume', eventType: 'tick', ticker: 'NVDA US',
+  detectedAt: '2026-12-16T12:34:05.412Z', alertTimeEt: '07:34', cumVol: null, baseCumVol: null, cumRatio: null,
+  dayChangePct: 1.694, threshold: 1.2, onWatchlist: true, firstCrossedAt12: null, firstCrossedAt2: null, firstCrossedAt5: null,
+  price: 121.2399, feed: 'shadow-premarket', newsPrior120m: false, newsHeadline: null,
+  prevClose: 119.22, session: 'pre', priceSource: 'lastTrade', priceAt: '2026-12-16T12:34:01.250+00:00', preMarketVol: 812345,
+  preMarketChangePct: 1.694,
+}
+
+test('normaliser: a pre-market tick keeps all six fields; pctChange is the pre-market change; same as the lib', async () => {
+  const lib: { normalizeDetectorAlert(raw: unknown): unknown } = await import('../../../../tests/publishVolumeLib.mjs' as string)
+  const r = parseDetectorLine(JSON.stringify(PRE_LINE))
+  assert.ok(r.ok)
+  const a = r.alert
+  assert.equal(a.prevClose, 119.22)
+  assert.equal(a.session, 'pre')
+  assert.equal(a.priceSource, 'lastTrade')
+  assert.equal(a.priceAt, '2026-12-16T12:34:01Z', 'fractional seconds and +00:00 normalised')
+  assert.equal(a.preMarketVol, 812345)
+  assert.equal(a.preMarketChangePct, 1.694)
+  assert.equal(a.pctChange, 1.694)
+  assert.equal(a.cumRatio, null)
+  assert.equal(a.minuteEt, 454)
+  assert.ok(!('feed' in a))
+  assert.deepEqual(normalizeDetectorAlert(PRE_LINE), lib.normalizeDetectorAlert(PRE_LINE))
+  // 09:30-09:44: session "rth", ratios still null; still kept.
+  const rth = parseDetectorLine(JSON.stringify({ ...PRE_LINE, session: 'rth', alertTimeEt: '09:31' }))
+  assert.ok(rth.ok && rth.alert.session === 'rth' && rth.alert.cumRatio === null)
+  const v = publishVariables({ status: status('2026-12-16T12:34:10Z', { sessionDate: '2026-12-16', session: 'pre' }), alerts: [a] })
+  assert.equal(v.alerts[0].priceAt, '2026-12-16T12:34:01Z')
+  assert.equal(v.alerts[0].session, 'pre')
+})
+
+test('normaliser: an old line without the new fields gives nulls', () => {
+  const r = parseDetectorLine(SYNTHETIC[1])
+  assert.ok(r.ok)
+  for (const k of ['prevClose', 'session', 'priceSource', 'priceAt', 'preMarketVol', 'preMarketChangePct'] as const) {
+    assert.equal(r.alert[k], null, k)
+  }
+})
+
+test('normaliser: an invalid new-field value becomes null; the line is kept (and the lib agrees)', async () => {
+  const lib: { normalizeDetectorAlert(raw: unknown): unknown } = await import('../../../../tests/publishVolumeLib.mjs' as string)
+  const bad = { ...PRE_LINE, prevClose: 'x', session: 'PRE', priceSource: 7, priceAt: '07:34', preMarketVol: -5, preMarketChangePct: 'NaN' }
+  const r = parseDetectorLine(JSON.stringify(bad))
+  assert.ok(r.ok, 'a bad extra field never drops the tick')
+  for (const k of ['prevClose', 'session', 'priceSource', 'priceAt', 'preMarketVol', 'preMarketChangePct'] as const) {
+    assert.equal(r.alert[k], null, k)
+  }
+  assert.equal(r.alert.price, 121.2399)
+  assert.deepEqual(normalizeDetectorAlert(bad), lib.normalizeDetectorAlert(bad))
+  assert.equal(parseDetectorLine(JSON.stringify({ ...PRE_LINE, prevClose: 0 })).ok && (parseDetectorLine(JSON.stringify({ ...PRE_LINE, prevClose: 0 })) as any).alert.prevClose, null)
+})
+
 test('normaliser: every real sample line passes validation (skipped without the sample)', { skip: !existsSync(SAMPLE) }, () => {
   const lines = readFileSync(SAMPLE, 'utf8').split('\n').filter(Boolean)
   assert.ok(lines.length > 0)
@@ -215,6 +272,25 @@ test('publisher: --from start sends existing lines, tails new ones, dedupes, tol
   assert.deepEqual(target.alerts.map(a => a.ticker), ['AAA US', 'BBB US', 'ZZZ US', 'CCC US'])
   assert.equal(target.alerts[1].pctChange, 0.5, 'dayChangePct mapped')
   assert.deepEqual(target.sent.at(-1)!.status.countAtOrAbove, { '1.2': 3, '1.5': 3, '2.0': 3 })
+})
+
+test('publisher: pre-market ticks from 07:00 ET are sent (outside the 09:00-16:30 heartbeat window), session "pre"', async () => {
+  const { fs, target, pub, setNow } = setup()
+  setNow(etToUtcMs(DATE, 7 * 60 + 34)) // Fri 07:34 ET: no heartbeat window
+  const p = pub({ from: 'start' })
+  let r = await p.cycle()
+  assert.equal(target.sent.length, 0, 'no heartbeat before 09:00')
+  const pre = { ...PRE_LINE, alertId: `${DATE}:NVDA:cumVolume:tick:12:34:05`, detectedAt: `${DATE}T12:34:05Z`, priceAt: `${DATE}T12:34:01Z` }
+  fs.append(`${DIR}/${DATE}.jsonl`, line(pre))
+  r = await p.cycle()
+  assert.equal(r.sentAlerts, 1)
+  const sent = target.sent.at(-1)!
+  assert.equal(sent.status.session, 'pre')
+  assert.equal(sent.status.sessionDate, DATE)
+  assert.equal(sent.alerts[0].session, 'pre')
+  assert.equal(sent.alerts[0].prevClose, 119.22)
+  assert.equal(sent.alerts[0].cumRatio, null)
+  assert.deepEqual(sent.status.countAtOrAbove, { '1.2': 0, '1.5': 0, '2.0': 0 }, 'null ratios count nowhere')
 })
 
 test('publisher: cursor resumes after a restart without resending; --from end skips what is there', async () => {

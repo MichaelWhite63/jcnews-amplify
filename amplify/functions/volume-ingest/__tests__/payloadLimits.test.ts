@@ -45,12 +45,15 @@ test('snapshot size: realistic worst case stays under the budget; states are nev
     const size = snapshotOutputBytes(snap)
     assert.ok(size <= SNAPSHOT_BUDGET_BYTES, `watchlist ${watch}: ${size} bytes`)
     assert.equal(snap.latest.length, Math.min(300 + watch, 300 + 500), 'top 300 market names plus every watchlist name')
-    assert.equal(snap.spikes.length, SNAPSHOT_FIT_SPIKES)
+    // Every size keeps 200 spikes except 500 watchlist names (800 states): the oldest spikes make room (pre-market fields).
+    if (watch < 500) assert.equal(snap.spikes.length, SNAPSHOT_FIT_SPIKES)
+    else assert.ok(snap.spikes.length > 0 && snap.spikes.length < SNAPSHOT_FIT_SPIKES, `${snap.spikes.length} spikes`)
     // watchlist curves first
     const wanted = new Set(tickers)
     const firstMarket = snap.curves.findIndex(c => !wanted.has(c.ticker))
     if (firstMarket > 0) assert.ok(snap.curves.slice(firstMarket).every(c => !wanted.has(c.ticker)))
-    if (watch === 0) assert.ok(snap.curves.length >= 90, `top names keep curves (${snap.curves.length})`)
+    // 84 since the six pre-market fields (NPT-16, ~100 bytes of nulls per state and spike); was >= 90 before.
+    if (watch === 0) assert.ok(snap.curves.length >= 80, `top names keep curves (${snap.curves.length})`)
   }
 })
 

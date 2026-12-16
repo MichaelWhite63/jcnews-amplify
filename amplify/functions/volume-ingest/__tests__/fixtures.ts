@@ -11,8 +11,23 @@ export function cum(ticker: string, detectedAt: string, extra: Partial<VolumeAle
     newsPrior120m: false, newsHeadline: null, newsAt: null,
     volMult: null, moveMult: null, ret5ExcessPct: null, ret5RawPct: null, vol5: null, baseVol5: null,
     strict10: null, optFlag: null, optDtdRatio: null, optContractsDtd: null,
+    prevClose: null, session: null, priceSource: null, priceAt: null, preMarketVol: null, preMarketChangePct: null,
     ...extra,
   }
+}
+
+/**
+ * A pre-market price tick as NPT's lv_premarket.py writes it (section 6), after validation: null volumes and ratio,
+ * pctChange = preMarketChangePct, session "pre" before 09:30 ET.
+ */
+export function preTick(ticker: string, detectedAt: string, extra: Partial<VolumeAlert> = {}): VolumeAlert {
+  return cum(ticker, detectedAt, {
+    alertId: `${DATE}:${ticker.replace(/ US$/, '')}:cumVolume:tick:${detectedAt.slice(11, 19)}`,
+    eventType: 'tick', onWatchlist: true, minuteEt: 454,
+    cumVol: null, baseCumVol: null, cumRatio: null, price: 121.2399, pctChange: 1.694,
+    prevClose: 119.22, session: 'pre', priceSource: 'lastTrade', priceAt: detectedAt, preMarketVol: 812_000, preMarketChangePct: 1.694,
+    ...extra,
+  })
 }
 
 export function spike(ticker: string, detectedAt: string, extra: Partial<VolumeAlert> = {}): VolumeAlert {

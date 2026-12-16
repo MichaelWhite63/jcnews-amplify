@@ -13,6 +13,12 @@ export type SessionPhase = 'pre' | 'open' | 'closed'
 export const ALERT_KINDS: readonly AlertKind[] = ['spike5m', 'cumVolume']
 export const EVENT_TYPES: readonly EventType[] = ['cross', 'update', 'clear', 'tick']
 export const SESSION_PHASES: readonly SessionPhase[] = ['pre', 'open', 'closed']
+/**
+ * Per-alert session (NPT-16, DETECTOR_PUBLISHER_INTERFACE.md section 6): "pre" before 09:30 ET, "rth" from 09:30.
+ * Not the same as VolumeStatus.session (the publisher's clock: pre / open / closed). Wire name: "session".
+ */
+export type AlertSession = 'pre' | 'rth'
+export const ALERT_SESSIONS: readonly AlertSession[] = ['pre', 'rth']
 
 /** One event from the detector. Missing values are null, never "". */
 export interface VolumeAlert {
@@ -54,6 +60,21 @@ export interface VolumeAlert {
   optFlag: boolean | null
   optDtdRatio: number | null
   optContractsDtd: number | null
+
+  // Pre-market price ticks (NPT-16, section 6). Optional: lines and stored rows from before the change have none of
+  // them, and validateAlert reads a missing or invalid value as null (never rejecting the alert for it).
+  /** Previous official close. */
+  prevClose?: number | null
+  /** "pre" (before 09:30 ET) / "rth" (from 09:30). */
+  session?: AlertSession | null
+  /** "lastTrade" / "min" (where `price` came from). */
+  priceSource?: string | null
+  /** UTC ISO time of that trade / minute-bar close (pre-market ticks only). */
+  priceAt?: string | null
+  /** Shares traded since 04:00 ET (pre-market ticks only). */
+  preMarketVol?: number | null
+  /** (price / prevClose - 1) x 100. */
+  preMarketChangePct?: number | null
 }
 
 export interface VolumeStatus {
