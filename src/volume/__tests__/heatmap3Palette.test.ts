@@ -84,6 +84,11 @@ test('hover and selected never change the fill (no brightness filter); reduced m
   assert.ok(!/#dc2626|#f59e0b/.test(css), 'no red / amber importance colours')
 })
 
+test('legend, quiet line and hints use the primary text colour (secondary is 4.44:1 on the light page)', () => {
+  assert.ok(contrast('#6b7280', light.page) < 4.5)
+  assert.match(css, /\.hm3 \.viz-legend, \.hm3 \.viz-quiet, \.hm3 \.viz-sub, \.hm3 \.viz-empty, \.hm3 \.vstripe-legend, \.hm3 \.viz-story small \{ color: var\(--text-primary\); \}/)
+})
+
 test('every Heatmap III rule is scoped (Heatmap I / II never match it)', () => {
   const selectors = css.replace(/\/\*[^]*?\*\//g, '').replace(/@keyframes[^{]*\{([^{}]*\{[^}]*\})*[^}]*\}/g, '')
     .match(/[^{}]+(?=\{)/g)!.map(s => s.trim()).filter(s => s && !s.startsWith('@'))

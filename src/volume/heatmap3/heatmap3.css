@@ -62,6 +62,9 @@
 }
 
 /* ── Toolbar, banner, strip ────────────────────────────────────────────────── */
+/* The shared legend / quiet line / hint text is --text-secondary or --text-muted (e.g. #6b7280 on the light page
+   #f4f5f9 = 4.44:1): in Heatmap III all text is --text-primary. */
+.hm3 .viz-legend, .hm3 .viz-quiet, .hm3 .viz-sub, .hm3 .viz-empty, .hm3 .vstripe-legend, .hm3 .viz-story small { color: var(--text-primary); }
 .hm3-bar { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin: 0 0 0.5rem; color: var(--text-primary); font-size: 0.8125rem; }
 .hm3-bar select, .hm3-bar input, .hm3-lists input, .hm3-lists select {
   padding: 0.2rem 0.4rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-card);
