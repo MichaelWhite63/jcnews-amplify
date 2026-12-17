@@ -141,14 +141,14 @@ export default function WatchlistHeatmapIII({ volumeFeed, Heatmap: _appHeatmap, 
     return () => clearInterval(id)
   }, [displayTicker])
 
-  // ── Quiet names and the "Volume, no news" row (none on previous-session values) ──
+  // ── The "Volume, no news" row (none on previous-session values). No quiet-names line: it took too much of the
+  //    screen with a large watchlist (Michael, Dec 17). ──
   const counted = new Set(counts.map(c => c.ticker))
   const allQuiet = [...new Set([...watching, ...feed.map(r => r.ticker)])].filter(t => !counted.has(t))
   const showing = useRef(new Map<Win, Set<string>>())
   const voTiles = basis.prev ? [] : selectVolumeOnly({ state, watch, phase }, allQuiet, watching, showing.current.get(win) ?? new Set(), nowMs)
   showing.current.set(win, new Set(voTiles.map(t => t.key)))
   const tiled = new Set(voTiles.map(t => t.ticker))
-  const quiet = allQuiet.filter(t => !tiled.has(t))
 
   if (feed.length === 0 && voTiles.length === 0) return <EmptyFeed watching={watching} displayTicker={displayTicker} />
 
@@ -216,9 +216,6 @@ export default function WatchlistHeatmapIII({ volumeFeed, Heatmap: _appHeatmap, 
           <span className="vstripe-status">{status}{basis.prev ? ` · values shown are the ${basis.closeLabel}` : ''}{volumeFeed.error ? ` (${volumeFeed.error})` : ''}</span>
         </div>
         {voTiles.length > 0 && <VolumeOnlyTiles tiles={voTiles} span={span} selected={sel} onSelect={select} displayTicker={displayTicker} />}
-        {quiet.length > 0 && (
-          <p className="viz-quiet">No High or Medium news {span}: <b>{quiet.map(displayTicker).join(', ')}</b></p>
-        )}
         <NewsTicker items={news} nowMs={nowMs} tiles={tiles} sel={sel} onSelect={select} displayTicker={displayTicker} span={span} resetKey={win} />
       </div>
     </div>

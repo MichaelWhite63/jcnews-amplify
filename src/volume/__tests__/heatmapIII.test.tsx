@@ -92,12 +92,13 @@ test('compact layout: no List row, no ALERTS row, no Needs attention (Michael, D
   assert.match(html, /Click a box or a news ticker item to list its High and Medium stories here\. Opening a box marks its stories seen\./)
 })
 
-test('news ticker: last on the page, after the map and the quiet line, inside the block the map keeps free', async () => {
+test('news ticker: last on the page, after the map and the status line; no quiet-names line (Michael, Dec 17)', async () => {
   const html = await render(feedFor('2026-12-11', 640))
   const map = html.indexOf('aria-label="Watchlist news heatmap III"')
-  const quiet = html.indexOf('class="viz-quiet"')
+  const status = html.indexOf('class="vstripe-status"')
   const ticker = html.indexOf('class="hm3-ticker"')
-  assert.ok(map >= 0 && quiet > map && ticker > quiet, `${map} ${quiet} ${ticker}`)
+  assert.ok(map >= 0 && status > map && ticker > status, `${map} ${status} ${ticker}`)
+  assert.ok(!html.includes('viz-quiet') && !html.includes('No High or Medium news in the last 30 min:'), 'quiet-names line removed')
   assert.ok(!html.slice(ticker).includes('class="viz-'), 'nothing visible after the ticker')
   assert.match(html, /<span class="hm3-ticker-label">Latest news<\/span><div class="hm3-ticker-view">/)
 })

@@ -34,9 +34,10 @@ Apollo. The 'ALERTS' row is not necessary as all alerts are muted. The 'Needs at
 List row, the ALERTS row and the Needs attention strip are gone; the freed height goes to the map and the side panel.
 
 From top to bottom: pre-open banner (only before the open), legend, the map with the side column (Window 30 min /
-1 hour / Session, side panel), gauge legend and status line, "Volume, no news" row, quiet line, and last the one-line
+1 hour / Session, side panel), gauge legend and status line, "Volume, no news" row, and last the one-line
 **news ticker** (item 3). A visually hidden polite live region is kept. The map is always the whole Apollo watchlist,
-ungrouped, as one map.
+ungrouped, as one map. The quiet-names line ("No High or Medium news in the last 30 min: PANW, MS, ...") is removed
+too (Michael, Dec 17: it took too much screen space with a full watchlist; Heatmap I / II keep theirs).
 
 Kept from Heatmap II, through its own models (not forked): box size = High + Medium story count, the volume gauge
 (`stripeModel`, `VolumeStripe`), the price in the count's slot (`boxPrice.planBox`), the day change in the badge
