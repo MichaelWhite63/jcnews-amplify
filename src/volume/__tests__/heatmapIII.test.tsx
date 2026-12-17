@@ -102,13 +102,13 @@ test('news ticker: last on the page, after the map and the quiet line, inside th
   assert.match(html, /<span class="hm3-ticker-label">Latest news<\/span><div class="hm3-ticker-view">/)
 })
 
-test('news ticker items: newest High / Medium stories first, one line each, badge, bold ticker, clipped headline, age', async () => {
+test('news ticker items: High / Medium stories in the window, newest first, badge, bold ticker, clipped headline, age', async () => {
   const html = await render(feedFor('2026-12-11', 640))
   const bar = html.match(/<section class="hm3-ticker".*?<\/section>/s)![0]
   const labels = [...bar.matchAll(/<button class="hm3-ticker-item" aria-pressed="(true|false)" title="([^"]*)" aria-label="([^"]*)"/g)].map(m => m[3])
-  assert.equal(labels.length, 6, 'the 6 most recent')
-  assert.deepEqual(labels.map(l => l.split(', ').slice(0, 2).join(' ')), ['High NVDA', 'High MEI', 'High AAPL', 'High NVDA', 'Medium TSLA', 'Medium NVDA'],
+  assert.deepEqual(labels.map(l => l.split(', ').slice(0, 2).join(' ')).slice(0, 6), ['High NVDA', 'High MEI', 'High AAPL', 'High NVDA', 'Medium TSLA', 'Medium NVDA'],
     'stories, not tickers: NVDA appears three times')
+  assert.ok(labels.length > 6, 'no fixed count: every story in the window')
   assert.equal(labels[0], 'High, NVDA, Nvidia wins new data-centre order, 1m ago, 3 new since you last opened it')
   assert.match(bar, /title="Nvidia wins new data-centre order"/, 'full headline in the tooltip')
   assert.match(bar, /<span class="hm3-tag hm3-high">High<\/span><b>NVDA<\/b><span class="hm3-ticker-hl">Nvidia wins new data-centre ord…<\/span><span class="hm3-age fresh">1m<\/span><span class="hm3-new">3 new<\/span>/)
@@ -116,7 +116,8 @@ test('news ticker items: newest High / Medium stories first, one line each, badg
   assert.ok(!/Microsoft low-importance/.test(bar), 'Low never appears')
   assert.ok(!/Coty story outside/.test(bar), 'the 30 min window is respected')
   assert.ok(!/hm3-pct|vbp|\$\d|▲|▼/.test(bar), 'no price, change or volume on ticker items')
-  assert.ok(!bar.includes('aria-hidden="true"><li'), 'static when it fits (server render): no duplicate copy')
+  assert.equal((bar.match(/class="hm3-ticker-list"/g) ?? []).length, 1, 'one list, no duplicate copy for a loop')
+  assert.equal(new Set(labels).size, labels.length, 'nothing shown twice')
   const mins = labels.map(l => Number(l.match(/, (\d+)m ago/)?.[1] ?? 0))
   assert.deepEqual(mins, [...mins].sort((x, y) => x - y), 'newest first')
 })
@@ -191,18 +192,14 @@ test('news ticker: clicking an item selects that ticker like its tile (side pane
   } finally { delete (globalThis as any).localStorage }
 })
 
-test('news ticker CSS: scrolls only when running, pauses on hover / focus, no animation under reduced motion', () => {
+test('news ticker: stands still; moves one slot only for a new story (no loop, nothing rerun)', () => {
   const css = readFileSync(new URL('../heatmap3/heatmap3.css', import.meta.url), 'utf8')
-  assert.match(css, /\.hm3-ticker-run \{ animation: hm3-ticker var\(--hm3-ticker-dur, 30s\) linear infinite;/)
-  assert.match(css, /@keyframes hm3-ticker \{ from \{ transform: translateX\(0\); \} to \{ transform: translateX\(-50%\); \} \}/)
-  assert.match(css, /\.hm3-ticker:hover \.hm3-ticker-run, \.hm3-ticker:focus-within \.hm3-ticker-run \{ animation-play-state: paused; \}/)
-  const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'))
-  assert.match(reduced, /\.hm3 \.hm3-ticker-run \{ animation: none !important;/)
-  assert.match(reduced, /\.hm3 \.hm3-ticker-view \{ overflow-x: auto; \}/)
-  assert.match(reduced, /\.hm3 \.hm3-ticker-copy\[aria-hidden='true'\] \{ display: none; \}/)
+  assert.ok(!/hm3-ticker-run|@keyframes hm3-ticker|animation: hm3-ticker|translateX\(-50%\)/.test(css), 'no looping animation')
+  assert.match(css, /\.hm3-ticker-view \{[^}]*overflow-x: auto;/, 'older stories reachable by sideways scroll / Tab')
   const src = readFileSync(new URL('../heatmap3/NewsTicker.tsx', import.meta.url), 'utf8')
-  assert.match(src, /aria-hidden=\{dup \? true : undefined\}/, 'the loop copy is hidden from screen readers')
-  assert.match(src, /tabIndex=\{dup \? -1 : undefined\}/, '...and from the tab order')
+  assert.ok(!/aria-hidden=\{dup|infinite|iterations/.test(src), 'no duplicate copy and no repeating animation')
+  assert.match(src, /const n = arrivals\(prev, keys\)/, 'moves by the number of new stories at the front')
+  assert.match(src, /if \(reducedMotion\(\) \|\| typeof list\.animate !== 'function'\) return/, 'no movement under reduced motion')
   assert.ok(!/aria-live/.test(src), 'ticker changes are not announced')
 })
 

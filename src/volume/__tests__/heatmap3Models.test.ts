@@ -11,7 +11,7 @@ import {
   curveAt, fmtAge, leadStory, MIN_NORMAL_SHARES, NEWS_MIN_ELAPSED_MIN, volSinceHeadline, type LeadStory,
 } from '../heatmap3/newsVolume'
 import { recentRatio, recentTag, RECENT_FROM_MIN } from '../heatmap3/recentRatio'
-import { clipHeadline, latestNews, TICKER_HEADLINE_MAX, TICKER_SIZE, type TickerItem } from '../heatmap3/tickerNews'
+import { arrivals, clipHeadline, latestNews, TICKER_HEADLINE_MAX, TICKER_MAX, type TickerItem } from '../heatmap3/tickerNews'
 import { fmtSessionDate, isPrevSession, sessionBasis } from '../heatmap3/preMarket'
 import { holdLayout, LAYOUT_MIN_MS, type Rect } from '../heatmap3/layoutHold'
 import { loadSeen, LAST_SEEN_KEY, markSeen, newCount, newLabel, parseSeen, pruneSeen, saveSeen } from '../heatmap3/lastSeen'
@@ -139,17 +139,18 @@ const NOW = et(11, 0)
 const item = (ticker: string, level: 'High' | 'Medium' | 'Low', minAgo: number, key = `${ticker}:${minAgo}`): TickerItem =>
   ({ key, ticker, level, ms: NOW - minAgo * 60000, headline: `${ticker} headline` })
 
-test('news ticker: the 6 newest High / Medium stories, newest first, Low excluded, window respected', () => {
+test('news ticker: High / Medium stories in the window, newest first, Low excluded, no fixed count', () => {
   const items = [
     item('AAA US', 'Medium', 9), item('BBB US', 'High', 1), item('CCC US', 'Low', 0), item('DDD US', 'High', 5),
     item('EEE US', 'Medium', 3), item('FFF US', 'High', 7), item('GGG US', 'Medium', 2), item('HHH US', 'High', 40),
     item('BBB US', 'Medium', 4, 'second BBB story'),
   ]
   const top = latestNews(items, NOW - 60 * 60000)
-  assert.equal(TICKER_SIZE, 6)
   assert.deepEqual(top.map(i => [i.ticker, i.level]), [
     ['BBB US', 'High'], ['GGG US', 'Medium'], ['EEE US', 'Medium'], ['BBB US', 'Medium'], ['DDD US', 'High'], ['FFF US', 'High'],
-  ], 'stories, not tickers: BBB appears twice; Low never')
+    ['AAA US', 'Medium'], ['HHH US', 'High'],
+  ], 'every story in the window (stories, not tickers: BBB appears twice; Low never)')
+  assert.equal(latestNews(Array.from({ length: 50 }, (_, i) => item(`T${i} US`, 'High', i)), -Infinity).length, TICKER_MAX, 'only a render cap')
   assert.deepEqual(latestNews(items, NOW - 30 * 60000, 20).map(i => i.ticker).includes('HHH US'), false, 'outside the 30 min window')
   assert.deepEqual(latestNews(items, -Infinity, 20).map(i => i.ticker).includes('HHH US'), true, 'session')
   assert.deepEqual(latestNews([item('A US', 'Low', 1)], -Infinity), [])
@@ -159,6 +160,19 @@ test('news ticker: the 6 newest High / Medium stories, newest first, Low exclude
 test('news ticker: ties High before Medium, then ticker A-Z', () => {
   const tied = [item('ZZ US', 'Medium', 2), item('MM US', 'High', 2), item('AA US', 'Medium', 2), item('BB US', 'High', 2)]
   assert.deepEqual(latestNews(tied, -Infinity).map(i => i.ticker), ['BB US', 'MM US', 'AA US', 'ZZ US'])
+})
+
+test('news ticker: the line moves only for new stories at the front, never on first showing', () => {
+  const k = (...xs: string[]) => xs
+  assert.equal(arrivals(null, k('a', 'b')), 0, 'page load / new window: no movement')
+  assert.equal(arrivals(new Set(['a', 'b']), k('a', 'b')), 0, 'nothing new: stands still')
+  assert.equal(arrivals(new Set(['a', 'b']), k('n', 'a', 'b')), 1, 'one new story: one slot')
+  assert.equal(arrivals(new Set(['a', 'b']), k('n2', 'n1', 'a', 'b')), 2, 'two at once: two slots')
+  assert.equal(arrivals(new Set(['a', 'b', 'c']), k('a', 'b')), 0, 'a story leaving the window: no movement')
+  assert.equal(arrivals(new Set(['a', 'b']), k('a', 'late', 'b')), 0, 'a late story behind one already shown: no movement')
+  assert.equal(arrivals(new Set(['a', 'b', 'x']), k('a', 'b')), 0, 'a story shown before is never run through again')
+  assert.equal(arrivals(new Set(), k('first')), 1, 'the first story on an empty line comes in')
+  assert.equal(arrivals(new Set(['a', 'b']), k('y', 'z')), 0, 'the whole line replaced: a new list, no movement')
 })
 
 test('news ticker: headline clipped with an ellipsis at a fixed width', () => {

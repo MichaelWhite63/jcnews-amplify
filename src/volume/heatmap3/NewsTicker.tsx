@@ -1,18 +1,22 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { newLabel } from './lastSeen'
 import { fmtAge, FRESH_MS } from './newsVolume'
-import { clipHeadline, type TickerItem } from './tickerNews'
+import { arrivals, clipHeadline, type TickerItem } from './tickerNews'
 import type { TileModel } from './viewModel'
 
-/** Scroll speed when the items overflow, px per second. */
-export const TICKER_PX_PER_S = 40
+/** How long the line takes to move over for a new story, ms. */
+export const ARRIVAL_MS = 700
+
+const reducedMotion = () =>
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
 /**
  * The bottom news ticker (HEATMAP_III_DESIGN.md, item 3; Michael, Dec 17): one line, "Latest news" fixed at the left,
- * then the newest High / Medium stories. Static when they fit; otherwise they scroll right to left as a seamless loop
- * (the list twice, translateX 0 to -50%), paused on hover or keyboard focus, never under reduced motion (heatmap3.css).
+ * then the High / Medium stories, newest first, as many as fit. The line stands still. When a new story arrives it
+ * moves over one slot (one per new story) so the new story comes in at the front; nothing loops and nothing is shown
+ * twice. No movement on page load, on a window change, or under reduced motion.
  */
-export function NewsTicker({ items, nowMs, tiles, sel, onSelect, displayTicker, span }: {
+export function NewsTicker({ items, nowMs, tiles, sel, onSelect, displayTicker, span, resetKey }: {
   items: TickerItem[]
   nowMs: number
   tiles: ReadonlyMap<string, TileModel>
@@ -21,65 +25,59 @@ export function NewsTicker({ items, nowMs, tiles, sel, onSelect, displayTicker, 
   displayTicker: (t: string) => string
   /** "in the last 30 min" / "in the last hour" / "this session". */
   span: string
+  /** The window: a new value is a new list, shown without moving. */
+  resetKey: string
 }) {
   const viewRef = useRef<HTMLDivElement>(null)
-  const copyRef = useRef<HTMLUListElement>(null)
-  const [run, setRun] = useState<{ on: boolean; width: number }>({ on: false, width: 0 })
-  const itemsKey = items.map(i => i.key).join('|')
+  const listRef = useRef<HTMLUListElement>(null)
+  const knownRef = useRef<{ reset: string; keys: Set<string> } | null>(null)
+  const keys = items.map(i => i.key)
+  const itemsKey = keys.join('|')
 
-  // Overflow is measured after render, on resize and when the items change.
+  // After render: count the new stories at the front and slide the line in from that many slots back.
   useLayoutEffect(() => {
-    const view = viewRef.current, copy = copyRef.current
-    if (!view || !copy) { setRun(r => (r.on ? { on: false, width: 0 } : r)); return }
-    const measure = () => {
-      const width = copy.scrollWidth
-      const on = width > view.clientWidth + 1
-      setRun(r => (r.on === on && r.width === width ? r : { on, width }))
-    }
-    measure()
-    if (typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(measure)
-    ro.observe(view)
-    ro.observe(copy)
-    return () => ro.disconnect()
-  }, [itemsKey])
+    const prev = knownRef.current && knownRef.current.reset === resetKey ? knownRef.current.keys : null
+    const n = arrivals(prev, keys)
+    knownRef.current = { reset: resetKey, keys: new Set([...(prev ?? []), ...keys]) }
+    const list = listRef.current, view = viewRef.current
+    if (n === 0 || !list || !view) return
+    view.scrollLeft = 0
+    if (reducedMotion() || typeof list.animate !== 'function') return
+    const first = list.children[0] as HTMLElement | undefined
+    const after = list.children[n] as HTMLElement | undefined
+    const shift = first ? (after ? after.offsetLeft - first.offsetLeft : list.scrollWidth) : 0
+    if (shift > 0) list.animate([{ transform: `translateX(${-shift}px)` }, { transform: 'translateX(0)' }], { duration: ARRIVAL_MS, easing: 'ease-out' })
+  }, [itemsKey, resetKey])
 
-  const list = (dup: boolean) => (
-    <ul className="hm3-ticker-copy" ref={dup ? undefined : copyRef} aria-hidden={dup ? true : undefined}>
-      {items.map((it, i) => {
-        const tk = displayTicker(it.ticker)
-        const age = fmtAge(nowMs - it.ms)
-        const fresh = nowMs - it.ms < FRESH_MS
-        const newN = tiles.get(it.ticker)?.newN ?? 0
-        const nl = newLabel(newN)
-        const ago = age === '<1m' ? 'under 1m ago' : `${age} ago`
-        return (
-          <li key={it.key}>
-            <button className="hm3-ticker-item" aria-pressed={sel === it.ticker} tabIndex={dup ? -1 : undefined} title={it.headline}
-              aria-label={dup ? undefined : `${it.level}, ${tk}, ${it.headline}, ${ago}${newN > 0 ? `, ${newN} new since you last opened it` : ''}`} onClick={() => onSelect(it.ticker)}>
-              <span className={`hm3-tag ${it.level === 'High' ? 'hm3-high' : 'hm3-mid'}`}>{it.level}</span>
-              <b>{tk}</b>
-              <span className="hm3-ticker-hl">{clipHeadline(it.headline)}</span>
-              <span className={`hm3-age${fresh ? ' fresh' : ''}`}>{age}</span>
-              {nl && <span className="hm3-new">{nl}</span>}
-            </button>
-            {(run.on || i < items.length - 1) && <span className="hm3-ticker-sep" aria-hidden="true">•</span>}
-          </li>
-        )
-      })}
-    </ul>
-  )
-
-  const style = { '--hm3-ticker-dur': `${Math.max(4, run.width / TICKER_PX_PER_S).toFixed(1)}s` } as CSSProperties
   return (
     <section className="hm3-ticker" role="region" aria-label="Latest High and Medium news">
       <span className="hm3-ticker-label">Latest news</span>
       <div className="hm3-ticker-view" ref={viewRef}>
         {items.length === 0 ? <p className="hm3-ticker-empty">No High or Medium news {span}.</p> : (
-          <div className={`hm3-ticker-track${run.on ? ' hm3-ticker-run' : ''}`} style={run.on ? style : undefined}>
-            {list(false)}
-            {run.on && list(true)}
-          </div>
+          <ul className="hm3-ticker-list" ref={listRef}>
+            {items.map((it, i) => {
+              const tk = displayTicker(it.ticker)
+              const age = fmtAge(nowMs - it.ms)
+              const fresh = nowMs - it.ms < FRESH_MS
+              const newN = tiles.get(it.ticker)?.newN ?? 0
+              const nl = newLabel(newN)
+              const ago = age === '<1m' ? 'under 1m ago' : `${age} ago`
+              return (
+                <li key={it.key}>
+                  <button className="hm3-ticker-item" aria-pressed={sel === it.ticker} title={it.headline}
+                    aria-label={`${it.level}, ${tk}, ${it.headline}, ${ago}${newN > 0 ? `, ${newN} new since you last opened it` : ''}`}
+                    onClick={() => onSelect(it.ticker)}>
+                    <span className={`hm3-tag ${it.level === 'High' ? 'hm3-high' : 'hm3-mid'}`}>{it.level}</span>
+                    <b>{tk}</b>
+                    <span className="hm3-ticker-hl">{clipHeadline(it.headline)}</span>
+                    <span className={`hm3-age${fresh ? ' fresh' : ''}`}>{age}</span>
+                    {nl && <span className="hm3-new">{nl}</span>}
+                  </button>
+                  {i < items.length - 1 && <span className="hm3-ticker-sep" aria-hidden="true">•</span>}
+                </li>
+              )
+            })}
+          </ul>
         )}
       </div>
     </section>

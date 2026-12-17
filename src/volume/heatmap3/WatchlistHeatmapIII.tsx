@@ -219,7 +219,7 @@ export default function WatchlistHeatmapIII({ volumeFeed, Heatmap: _appHeatmap, 
         {quiet.length > 0 && (
           <p className="viz-quiet">No High or Medium news {span}: <b>{quiet.map(displayTicker).join(', ')}</b></p>
         )}
-        <NewsTicker items={news} nowMs={nowMs} tiles={tiles} sel={sel} onSelect={select} displayTicker={displayTicker} span={span} />
+        <NewsTicker items={news} nowMs={nowMs} tiles={tiles} sel={sel} onSelect={select} displayTicker={displayTicker} span={span} resetKey={win} />
       </div>
     </div>
   )

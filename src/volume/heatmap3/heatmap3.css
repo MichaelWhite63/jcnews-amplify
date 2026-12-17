@@ -87,7 +87,9 @@
 
 /* ── Bottom news ticker (Michael, Dec 17) ──────────────────────────────────── */
 /* One line, full width, last on the page; counted in the map's height (Hm3Map `below`). The label stays put; the
-   items scroll right to left only when they overflow (NewsTicker.tsx), paused on hover or keyboard focus. */
+   stories stand still, newest first, cut at the right edge. A new story moves the line over one slot to come in at
+   the front (NewsTicker.tsx, Web Animations; never under reduced motion). No loop, nothing shown twice. Older stories
+   past the edge can be reached by sideways scrolling or Tab (no scrollbar drawn in the 30 px line). */
 .hm3-ticker {
   display: flex; align-items: center; height: 30px; margin: 6px 0 0; border: 1px solid var(--border); border-radius: var(--radius-sm);
   background: var(--bg-card); color: var(--text-primary); font-size: 0.75rem; overflow: hidden;
@@ -96,13 +98,13 @@
   flex: none; display: flex; align-items: center; height: 100%; padding: 0 0.6rem; border-right: 1px solid var(--border);
   font-weight: 700; white-space: nowrap;
 }
-.hm3-ticker-view { flex: 1 1 auto; min-width: 0; height: 100%; display: flex; align-items: center; overflow: hidden; }
-.hm3-ticker-track { display: flex; flex: none; width: max-content; }
-.hm3-ticker-run { animation: hm3-ticker var(--hm3-ticker-dur, 30s) linear infinite; will-change: transform; }
-.hm3-ticker:hover .hm3-ticker-run, .hm3-ticker:focus-within .hm3-ticker-run { animation-play-state: paused; }
-@keyframes hm3-ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
-.hm3-ticker-copy { display: flex; flex: none; align-items: center; margin: 0; padding: 0 0 0 0.25rem; list-style: none; }
-.hm3-ticker-copy li { display: flex; align-items: center; white-space: nowrap; }
+.hm3-ticker-view {
+  flex: 1 1 auto; min-width: 0; height: 100%; display: flex; align-items: center; overflow-x: auto; overflow-y: hidden;
+  scrollbar-width: none;
+}
+.hm3-ticker-view::-webkit-scrollbar { display: none; }
+.hm3-ticker-list { display: flex; flex: none; align-items: center; margin: 0; padding: 0 0 0 0.25rem; list-style: none; }
+.hm3-ticker-list li { display: flex; align-items: center; white-space: nowrap; }
 .hm3-ticker-item {
   display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.1rem 0.4rem; border: 1px solid transparent;
   border-radius: var(--radius-sm); background: transparent; color: var(--text-primary); font: inherit; white-space: nowrap; cursor: pointer;
@@ -118,8 +120,4 @@
 
 @media (prefers-reduced-motion: reduce) {
   .hm3 *, .hm3 *::before, .hm3 *::after { animation: none !important; transition: none !important; }
-  /* The ticker stands still: one copy, scrolled by hand (every item reachable). */
-  .hm3 .hm3-ticker-run { animation: none !important; transform: none; }
-  .hm3 .hm3-ticker-view { overflow-x: auto; }
-  .hm3 .hm3-ticker-copy[aria-hidden='true'] { display: none; }
 }

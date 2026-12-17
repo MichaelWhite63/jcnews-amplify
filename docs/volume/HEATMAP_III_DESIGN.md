@@ -99,20 +99,24 @@ distinct points, and a normal increment of at least 10,000 shares. After the clo
 **News ticker** (`tickerNews.ts`, `NewsTicker.tsx`; Michael, Dec 17), replacing the Needs attention strip and its
 urgency score (half-life, "Apply order", "How is this ranked?", all removed with `urgency.ts`):
 
-- The **6 most recent High/Medium stories** on the watchlist **in the selected window**, newest first by story time
+- The **High/Medium stories** on the watchlist **in the selected window**, newest first by story time
   (`shownMs` of the latest update, as the tiles). Ties: High before Medium, then ticker A-Z. An item is a story, not a
   ticker: a name with two recent stories can appear twice. Low never appears. Before the open the feed holds the
-  earlier session's stories and they show the same way, as on the map.
+  earlier session's stories and they show the same way, as on the map. No fixed count (Michael, Dec 17, second
+  pass: "It is not necessary to display a specific number of article headlines. Just to display what is new."): as
+  many as the line shows, cut at its right edge (at most 30 rendered).
 - One line, full width, at the bottom of the page: "Latest news" fixed at the left, then per item
   `[High|Medium] TICKER headline… 12m` (the `hm3-tag` badge, bold ticker, headline clipped at 32 characters with the
   full headline as the tooltip, age bold under 15 min) and NEW when the name has unseen stories, items separated by
   "•". No price, change or volume. The ticker is inside the block under the map that the map's height leaves free,
   so it stays on screen without scrolling the page.
-- Static when the items fit. When they overflow: the list is rendered twice and moves right to left at 40 px/s
-  (translateX 0 to -50%, a seamless loop), paused while the pointer is over it or an item has keyboard focus. Overflow
-  is measured after render, on resize (ResizeObserver) and when the items change. The second copy is
-  `aria-hidden` and out of the tab order. Under `prefers-reduced-motion: reduce` there is no animation: one copy in a
-  horizontally scrollable line.
+- **Movement (Michael, Dec 17, second pass)**: "Scroll one slot to show the new article. ... Do not rerun articles
+  through the ticker." The first version looped whenever the items overflowed, so it moved with no new news. Now the
+  line stands still. When a new story arrives at the front it moves over one slot (one per new story, 0.7 s) so the
+  new story comes in at the left; then it stops. Nothing loops and no story is shown twice. No movement on page load,
+  on a window change, for a story leaving the window, for a late story landing behind one already shown, or under
+  `prefers-reduced-motion: reduce` (`tickerNews.arrivals`). Older stories past the right edge are reached by sideways
+  scrolling or Tab (no scrollbar is drawn in the 30 px line).
 - Each item is a button that selects its ticker exactly like a tile (side panel, curve, NEW cleared; `aria-pressed`
   on the selected name). Accessible name "High, PLD, <headline>, 12m ago". Region label "Latest High and Medium
   news". Ticker changes are not announced. Empty: "No High or Medium news in the last 30 min." (or the hour / this
@@ -133,8 +137,8 @@ urgency score (half-life, "Apply order", "How is this ranked?", all removed with
 - **Live region** (`aria-live="polite"`, visually hidden; `events.ts`, kept when the alerts went on Dec 17): new High
   stories and new 2.0x crossings on the watchlist, at most one announcement every 10 s, batched ("3 new High stories: AAPL, BA, PFE. 1 name newly at 2.0x
   volume: MSFT."). The first evaluation after loading only records what is there.
-- **Reduced motion**: under `prefers-reduced-motion: reduce` nothing in `.hm3` animates; the news ticker stands still
-  and scrolls by hand.
+- **Reduced motion**: under `prefers-reduced-motion: reduce` nothing in `.hm3` animates; the news ticker does not
+  move for a new story (the story just appears at the front).
   (Heatmap I/II's infinite glow in `watchlistViz.css` still has no such rule; not changed here.)
 
 ## 5. Lists (removed, Michael, Dec 17)
