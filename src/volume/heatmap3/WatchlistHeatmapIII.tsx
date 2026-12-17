@@ -5,8 +5,6 @@ import { EmptyFeed, fmtTimeET, Segmented, useSavedWindow, WINDOWS, windowStartMs
 import { heatmapCounts, levelOf, shownMs, type TickerCount } from '../../watchlistViz'
 import { fmtDayChange } from '../../heatmapBadge'
 import type { VolumeFeed } from '../useVolumeFeed'
-import { useSavedSetting } from '../useSavedSetting'
-import { titleOwner } from '../titleOwner'
 import { normTicker, TIER_NAME, type FeedState } from '../volumeModel'
 import { VolumeSparkline } from '../volumeParts'
 import { VolumeStripe } from '../VolumeStripe'
@@ -17,19 +15,14 @@ import { dayChangeDir } from '../boxDayChange'
 import { devSourceWarning } from '../volumeSource'
 import { sessionBasis, type SessionBasis } from './preMarket'
 import { fmtClock, type NewsLevel } from './newsVolume'
-import { DEFAULT_HALF_LIFE, HALF_LIVES, rankUrgency, STRIP_SIZE, type HalfLife, type UrgencyInput } from './urgency'
 import { loadSeen, LAST_SEEN_KEY, markSeen, newLabel, pruneSeen, saveSeen, type SeenMap, type StorageLike } from './lastSeen'
-import { ALL_ID, groupSections, inList, listName, LISTS_KEY, parseLists, pruneToWatchlist, serializeLists, type ListsState } from './lists'
-import {
-  ALERT_SPIKE_WINDOW_MS, detectEvents, emptyMemo, emptyQueue, fireAlerts, FLASH_MS, flashing, takeAnnouncement,
-  type FiredAlert, type StoryEvent,
-} from './alerts'
+import { detectEvents, emptyMemo, emptyQueue, takeAnnouncement, type StoryEvent } from './events'
 import { sparkNews } from './sparkNews'
 import { ageSentence, changeLabel, fmtX, recentSentence, storiesOf, tileModel, type TileModel, type ViewCtx } from './viewModel'
 import { Hm3Map } from './Hm3Map'
 import type { HeadlineTip } from './headlineTip'
-import { NeedsAttention } from './NeedsAttention'
-import { ListMembership, ListsBar } from './ListsBar'
+import { latestNews, tickerItemsOf } from './tickerNews'
+import { NewsTicker } from './NewsTicker'
 import '../dayChange.css'
 import '../boxPrice.css'
 import './heatmap3.css'
@@ -45,7 +38,6 @@ export interface WatchlistHeatmapIIIProps extends WatchlistVizProps {
   headlineTip: HeadlineTip
 }
 
-const OFF_ON = ['off', 'on'] as const
 const SAMPLE: StripeInfo = {
   state: 'ok', fill: stripeFill(1.5), tier: 1, capped: false, ratio: 1.5, thin: false, asOfMs: null, threshold: 1.2,
   isWatch: true, firstCrossed: { at12: null, at2: null, at5: null }, ticks: stripeTicks(1.2), label: '', tooltip: '',
@@ -85,29 +77,11 @@ function useSeen(watching: string[]): [SeenMap, (tickers: string[]) => void] {
   return [seen, mark]
 }
 
-/** The user's lists (localStorage, followed across tabs), pruned to the watchlist. */
-function useLists(watching: string[]): [ListsState, (f: (s: ListsState) => ListsState) => void] {
-  const read = () => { try { return parseLists(storage()?.getItem(LISTS_KEY) ?? null) } catch { return parseLists(null) } }
-  const [lists, setState] = useState<ListsState>(read)
-  const update = (f: (s: ListsState) => ListsState) => setState(s => {
-    const n = f(s)
-    if (n !== s) { try { storage()?.setItem(LISTS_KEY, serializeLists(n)) } catch {} }
-    return n
-  })
-  useEffect(() => {
-    const on = (e: StorageEvent) => { if (e.key === LISTS_KEY) setState(read()) }
-    window.addEventListener('storage', on)
-    return () => window.removeEventListener('storage', on)
-  }, [])
-  const wKey = watching.map(normTicker).sort().join('|')
-  useEffect(() => { update(s => pruneToWatchlist(s, watching)) }, [wKey])
-  return [lists, update]
-}
-
 /**
  * Watchlist Heatmap III (docs/volume/HEATMAP_III_DESIGN.md): Heatmap II's news map and volume gauge, plus the
- * news-to-volume sequence, a held layout, NEW markers, a "Needs attention" strip, lists, visual-only alerts and
- * previous-session handling before the open, in Heatmap II's red / amber importance colours. Reads the App-level volume feed only.
+ * news-to-volume sequence, a held layout, NEW markers, a bottom news ticker and previous-session handling before the
+ * open, in Heatmap II's red / amber importance colours. The whole Apollo watchlist, one map (no lists, no visual
+ * alerts: Michael, Dec 17). Reads the App-level volume feed only.
  */
 export default function WatchlistHeatmapIII({ volumeFeed, Heatmap: _appHeatmap, headlineTip, ...viz }: WatchlistHeatmapIIIProps) {
   const { feed, nowMs, watching, displayTicker, renderStory } = viz
@@ -115,56 +89,36 @@ export default function WatchlistHeatmapIII({ volumeFeed, Heatmap: _appHeatmap, 
   const [win, setWin] = useSavedWindow('watchlistHeatmap3Window')
   const [sel, setSel] = useState<string | null>(null)
   const [openKey, setOpenKey] = useState<number | null>(null)
-  const [lists, setLists] = useLists(watching)
   const [seen, markSeenNow] = useSeen(watching)
-  const [halfLife, setHalfLife] = useSavedSetting<HalfLife>('heatmap3.halfLife', HALF_LIVES, DEFAULT_HALF_LIFE)
-  const [groupSetting, setGroupSetting] = useSavedSetting('heatmap3.group', OFF_ON, 'off')
-  const [alertSetting, setAlertSetting] = useSavedSetting('heatmap3.alerts', OFF_ON, 'off')
-  const [muted, setMuted] = useState(false)
   const [announce, setAnnounce] = useState('')
-  const [active, setActive] = useState<FiredAlert[]>([])
-  const [, setTick] = useState(0)
   const belowRef = useRef<HTMLDivElement>(null)
-  const grouped = groupSetting === 'on'
-  const alertsOn = alertSetting === 'on' && !muted
 
   const basis: SessionBasis = sessionBasis({ state, phase }, nowMs)
   const ctx: ViewCtx = { state, watch, phase, nowMs, basis, seen }
   const sinceMs = windowStartMs(win, nowMs)
   const span = win === 'session' ? 'this session' : win === '30' ? 'in the last 30 min' : 'in the last hour'
-  const countsAll = useMemo(() => heatmapCounts(feed, sinceMs), [feed, sinceMs])
-  const sel3 = lists.selected
-  const listFilter = (t: string) => sel3 === ALL_ID || inList(lists, sel3, t, watching)
-  const counts = countsAll.filter(c => listFilter(c.ticker))
+  const counts = useMemo(() => heatmapCounts(feed, sinceMs), [feed, sinceMs])
   const tiles = useMemo(() => new Map(counts.map(c => [c.ticker, tileModel(ctx, c.ticker, storiesOf(c, headlineTip))])),
     // version changes on every applied flush (state is a mutable object kept in a ref).
-    [version, state, watch, phase, nowMs, countsAll, sel3, lists, seen, basis.prev])
+    [version, state, watch, phase, nowMs, counts, seen, basis.prev])
 
-  // ── Needs attention ──
-  const ranked = rankUrgency(counts.flatMap((c): UrgencyInput[] => {
-    const m = tiles.get(c.ticker)
-    if (!m?.lead) return []
-    return [{ ticker: c.ticker, level: m.lead.level, storyMs: m.lead.ms, volSince: m.volSince?.ratio ?? null, prev: m.prev }]
-  }), nowMs, Number(halfLife), STRIP_SIZE)
+  // ── Bottom news ticker: the newest High / Medium stories in the window ──
+  const news = latestNews(tickerItemsOf(counts, headlineTip), sinceMs)
 
   // ── Selection, NEW markers ──
   const select = (t: string) => {
     const opening = sel !== t
     setSel(opening ? t : null)
     setOpenKey(null)
-    if (opening) {
-      markSeenNow([t])
-      setActive(a => a.filter(x => x.ticker !== normTicker(t)))
-    }
+    if (opening) markSeenNow([t])
   }
   const selTile = sel !== null ? tiles.get(sel) : undefined
   // Stories arriving while a tile is open are seen.
   useEffect(() => { if (sel !== null && selTile && selTile.newN > 0) markSeenNow([sel]) }, [sel, selTile?.newN])
 
-  // ── Events: live region and visual-only alerts ──
+  // ── Events for the polite live region (new High stories, new 2.0x crossings) ──
   const sessionCounts = useMemo(() => heatmapCounts(feed), [feed])
   const memoRef = useRef(emptyMemo())
-  const cooldownRef = useRef(new Map<string, number>())
   const queueRef = useRef(emptyQueue())
   const lastAnnRef = useRef(0)
   const livePhase = !basis.prev && (phase === 'live' || phase === 'stale')
@@ -174,26 +128,11 @@ export default function WatchlistHeatmapIII({ volumeFeed, Heatmap: _appHeatmap, 
     })))
     const ratios = new Map<string, number | null>()
     if (livePhase) for (const t of watch) ratios.set(t, usable(state.latest.get(t)?.cumRatio))
-    const now = Date.now()
-    const d = detectEvents(memoRef.current, stories, ratios, now)
+    const d = detectEvents(memoRef.current, stories, ratios, Date.now())
     memoRef.current = d.memo
     const q = queueRef.current
-    queueRef.current = {
-      high: [...q.high, ...d.newHigh.filter(s => listFilter(s.ticker)).map(s => s.ticker)],
-      crossed: [...q.crossed, ...d.crossed.filter(listFilter)],
-    }
-    if (!alertsOn) return
-    const lastStory = new Map<string, number>()
-    for (const s of stories) if (now - s.ms >= 0) lastStory.set(s.ticker, Math.max(lastStory.get(s.ticker) ?? -Infinity, s.ms))
-    const r = fireAlerts(cooldownRef.current, d, {
-      nowMs: now, live: livePhase, inList: listFilter,
-      ratioOf: t => usable(state.latest.get(t)?.cumRatio),
-      recentSpike: t => state.spikes.some(s => s.ticker === t && now - Date.parse(s.detectedAt) <= ALERT_SPIKE_WINDOW_MS),
-      lastStoryMs: t => lastStory.get(t) ?? null,
-    })
-    cooldownRef.current = r.cooldown
-    if (r.fired.length) setActive(a => [...r.fired, ...a.filter(x => !r.fired.some(f => f.ticker === x.ticker))])
-  }, [version, sessionCounts, livePhase, alertsOn, sel3, lists])
+    queueRef.current = { high: [...q.high, ...d.newHigh.map(s => s.ticker)], crossed: [...q.crossed, ...d.crossed] }
+  }, [version, sessionCounts, livePhase])
   useEffect(() => {
     const id = setInterval(() => {
       const r = takeAnnouncement(queueRef.current, lastAnnRef.current, Date.now(), displayTicker)
@@ -201,20 +140,10 @@ export default function WatchlistHeatmapIII({ volumeFeed, Heatmap: _appHeatmap, 
     }, 2000)
     return () => clearInterval(id)
   }, [displayTicker])
-  // Alerts outline their tile for FLASH_MS; the title counts the alerts not yet opened (cleared on Mute / off).
-  const flash = alertsOn ? flashing(active, Date.now()) : new Set<string>()
-  useEffect(() => {
-    if (!flash.size) return
-    const id = setTimeout(() => setTick(t => t + 1), FLASH_MS)
-    return () => clearTimeout(id)
-  }, [active])
-  useEffect(() => { if (!alertsOn) setActive([]) }, [alertsOn])
-  useEffect(() => { titleOwner.setAlertPrefix(alertsOn && active.length ? `⚑${active.length}` : '') }, [alertsOn, active.length])
-  useEffect(() => () => titleOwner.setAlertPrefix(''), [])
 
-  // ── Quiet names and the "Volume, no news" row (selected list; none on previous-session values) ──
+  // ── Quiet names and the "Volume, no news" row (none on previous-session values) ──
   const counted = new Set(counts.map(c => c.ticker))
-  const allQuiet = [...new Set([...watching, ...feed.map(r => r.ticker)])].filter(t => !counted.has(t) && listFilter(t))
+  const allQuiet = [...new Set([...watching, ...feed.map(r => r.ticker)])].filter(t => !counted.has(t))
   const showing = useRef(new Map<Win, Set<string>>())
   const voTiles = basis.prev ? [] : selectVolumeOnly({ state, watch, phase }, allQuiet, watching, showing.current.get(win) ?? new Set(), nowMs)
   showing.current.set(win, new Set(voTiles.map(t => t.key)))
@@ -225,34 +154,11 @@ export default function WatchlistHeatmapIII({ volumeFeed, Heatmap: _appHeatmap, 
 
   const sc = sel !== null ? counts.find(c => c.ticker === sel) ?? null : null
   const rowSel = !sc && sel !== null && tiled.has(sel) ? sel : null
-  const curListName = listName(lists, sel3)
   const status = (import.meta.env.DEV ? withSourceWarning(feedStatusLine) : feedStatusLine)(volumeFeed, nowMs)
-  const mapProps = { tiles, displayTicker, sel, onSelect: select, flashing: flash, selHold: sel !== null, tip: headlineTip }
-
-  // "Group by list": one titled map per list (a name in two lists is in both), then Other.
-  const sections = grouped ? groupSections(lists, watching).filter(s => sel3 === ALL_ID || s.id === sel3) : []
-  const listed = new Set(lists.lists.flatMap(l => l.tickers))
-  const sectionCounts = (id: string, tickers: string[]) => {
-    const keys = new Set(tickers)
-    return counts.filter(c => (id === 'other' ? !listed.has(normTicker(c.ticker)) : keys.has(normTicker(c.ticker))))
-  }
-  const totalStories = Math.max(1, counts.reduce((a, c) => a + c.total, 0))
 
   return (
     <div className="viz hm3">
       {basis.banner && <p className="hm3-banner hm3-banner--prior" role="status"><span className="hm3-prior-icon" aria-hidden="true">⚠</span>{basis.banner}</p>}
-      <ListsBar lists={lists} setLists={setLists} watching={watching} grouped={grouped}
-        setGrouped={on => setGroupSetting(on ? 'on' : 'off')} displayTicker={displayTicker} />
-      <div className="hm3-bar">
-        <Segmented label="Alerts" options={[['off', 'Off'], ['on', 'On']]} value={alertSetting} onChange={v => { setAlertSetting(v); setMuted(false) }} />
-        {alertSetting === 'on' && (
-          <button className="hm3-btn" aria-pressed={muted} onClick={() => setMuted(m => !m)}>{muted ? 'Unmute alerts' : 'Mute alerts'}</button>
-        )}
-        <span>Visual only: outline, Needs attention entry, tab-title count. No sound.</span>
-        <button className="hm3-btn" onClick={() => markSeenNow(counts.map(c => c.ticker))}>Mark all seen</button>
-      </div>
-      <NeedsAttention ranked={ranked} tiles={tiles} alerts={alertsOn ? active : []} halfLife={halfLife} setHalfLife={setHalfLife}
-        sel={sel} onSelect={select} displayTicker={displayTicker} listName={curListName} />
       <div className="viz-legend">
         <span><i className="viz-swatch hm3-high" />High importance stories</span>
         <span><i className="viz-swatch hm3-mid" />Medium importance stories</span>
@@ -264,24 +170,9 @@ export default function WatchlistHeatmapIII({ volumeFeed, Heatmap: _appHeatmap, 
 
       <div className="viz-heat-layout">
         <div className="hm3-maps" style={{ flex: '999 1 520px', minWidth: 0 }}>
-          {!grouped ? (
-            <Hm3Map {...mapProps} mapKey={`${win}|${sel3}`} counts={counts} below={belowRef}
-              emptyText={`No High or Medium stories ${span}${sel3 === ALL_ID ? '' : ` in ${curListName}`}.`}
-              ariaLabel={`Watchlist news heatmap III, ${curListName}`} />
-          ) : sections.length === 0 ? (
-            <p className="viz-empty">No lists yet: use Edit lists to make one.</p>
-          ) : sections.map(s => {
-            const sc2 = sectionCounts(s.id, s.tickers)
-            const total = sc2.reduce((a, c) => a + c.total, 0)
-            return (
-              <section key={s.id} className="hm3-group" aria-label={s.name}>
-                <h4>{s.name} ({s.tickers.length} {s.tickers.length === 1 ? 'name' : 'names'})</h4>
-                <Hm3Map {...mapProps} mapKey={`${win}|group|${s.id}`} counts={sc2} also={s.also}
-                  height={total ? Math.max(200, Math.round((560 * total) / totalStories)) : 80}
-                  emptyText={`No High or Medium stories ${span}.`} ariaLabel={`${s.name} news heatmap`} />
-              </section>
-            )
-          })}
+          <Hm3Map mapKey={win} counts={counts} tiles={tiles} displayTicker={displayTicker} sel={sel} onSelect={select}
+            selHold={sel !== null} tip={headlineTip} below={belowRef}
+            emptyText={`No High or Medium stories ${span}.`} ariaLabel="Watchlist news heatmap III" />
         </div>
 
         <div className="viz-side-col">
@@ -293,7 +184,6 @@ export default function WatchlistHeatmapIII({ volumeFeed, Heatmap: _appHeatmap, 
               <>
                 <h3>{displayTicker(sc.ticker)}</h3>
                 <SideVolume m={selTile} state={state} basis={basis} stories={storiesOf(sc, headlineTip)} displayTicker={displayTicker} />
-                <ListMembership lists={lists} setLists={setLists} ticker={sc.ticker} watching={watching} />
                 <div className="viz-counts">
                   <span className="hm3-tag hm3-high">{sc.high} High</span>
                   <span className="hm3-tag hm3-mid">{sc.medium} Medium</span>
@@ -304,18 +194,19 @@ export default function WatchlistHeatmapIII({ volumeFeed, Heatmap: _appHeatmap, 
               <>
                 <h3>{displayTicker(rowSel)}</h3>
                 <SideVolume m={tileModel(ctx, rowSel, [])} state={state} basis={basis} stories={[]} displayTicker={displayTicker} />
-                <ListMembership lists={lists} setLists={setLists} ticker={rowSel} watching={watching} />
                 <p className="viz-sub">No High or Medium news {span}.</p>
               </>
             ) : (
               <>
                 <h3>Stories</h3>
-                <p className="viz-sub">Click a box or a Needs attention name to list its High and Medium stories here. Opening a box marks its stories seen.</p>
+                <p className="viz-sub">Click a box or a news ticker item to list its High and Medium stories here. Opening a box marks its stories seen.</p>
               </>
             )}
           </aside>
         </div>
       </div>
+      <p className="hm3-sr" aria-live="polite">{announce}</p>
+      {/* Everything under the map, the ticker included, is kept free when the map fills the window (Hm3Map `below`). */}
       <div ref={belowRef}>
         <div className="vstripe-legend vstripe-legend-below">
           <span>
@@ -325,11 +216,11 @@ export default function WatchlistHeatmapIII({ volumeFeed, Heatmap: _appHeatmap, 
           <span className="vstripe-status">{status}{basis.prev ? ` · values shown are the ${basis.closeLabel}` : ''}{volumeFeed.error ? ` (${volumeFeed.error})` : ''}</span>
         </div>
         {voTiles.length > 0 && <VolumeOnlyTiles tiles={voTiles} span={span} selected={sel} onSelect={select} displayTicker={displayTicker} />}
+        {quiet.length > 0 && (
+          <p className="viz-quiet">No High or Medium news {span}: <b>{quiet.map(displayTicker).join(', ')}</b></p>
+        )}
+        <NewsTicker items={news} nowMs={nowMs} tiles={tiles} sel={sel} onSelect={select} displayTicker={displayTicker} span={span} />
       </div>
-      {quiet.length > 0 && (
-        <p className="viz-quiet">No High or Medium news {span}: <b>{quiet.map(displayTicker).join(', ')}</b></p>
-      )}
-      <p className="hm3-sr" aria-live="polite">{announce}</p>
     </div>
   )
 }

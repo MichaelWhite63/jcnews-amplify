@@ -1,16 +1,17 @@
 // Watchlist Heatmap III render tests (HEATMAP_III_DESIGN.md): markup with the flag on, live and pre-market, NEW
-// markers, lists and grouping, the curve's news flags; plus "no sound" over the Heatmap III sources.
+// markers, the compact layout (no List / ALERTS rows, no Needs attention) with the bottom news ticker (Michael,
+// Dec 17), the curve's news flags; plus "no sound" over the Heatmap III sources.
 ;(globalThis as any).__VITE_ENV__ = { DEV: false, VITE_VOLUME_PAGE: 'true', VITE_HEATMAP_III: 'true' }
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { FEED, NOW_MS, WATCHING, displayTicker, loadHeatmap, seedSize } from './heatmapHarness'
 import { buildUniverse, DetectorSim, generateSpikes } from '../../../amplify/scripts/volume/fakeModel'
 import { etToUtcMs } from '../../../amplify/functions/volume-ingest/volumeCore'
 import type { VolumeFeed } from '../useVolumeFeed'
 import { applyBatch, emptyFeed, marketPhase, recomputeFlags, titleCount, watchFlaggedCount, type Phase } from '../volumeModel'
 import { LAST_SEEN_KEY } from '../heatmap3/lastSeen'
-import { LISTS_KEY } from '../heatmap3/lists'
 import { headlineOf, sectionTip } from '../../heatmapHeadlineTip'
 
 const watch = new Set(WATCHING)
@@ -48,9 +49,9 @@ function withStorage<T>(items: Record<string, string>, f: () => T): T {
 const boxes = (html: string) => [...html.matchAll(/<button class="viz-box([^"]*)" style="([^"]*)" aria-label="([^"]*)"/g)]
   .map(m => ({ cls: m[1], style: m[2], label: m[3] }))
 
-async function render(volumeFeed: VolumeFeed, size = { w: 900, h: 520 }, storage: Record<string, string> = {}) {
+async function render(volumeFeed: VolumeFeed, size = { w: 900, h: 520 }, storage: Record<string, string> = {}, feed = FEED) {
   const { WatchlistHeatmap, WatchlistHeatmapIII, renderToStaticMarkup, createElement } = await load()
-  const viz = { feed: FEED, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null }
+  const viz = { feed, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null }
   seedSize(size)
   try {
     return withStorage(storage, () => renderToStaticMarkup(createElement(WatchlistHeatmapIII, { ...viz, volumeFeed, Heatmap: WatchlistHeatmap, headlineTip: { headlineOf, sectionTip } })))
@@ -74,24 +75,135 @@ test('Heatmap III live: red / amber tiles, gauge, price, headline age, vol since
   assert.match(nvda.label, /Last 15 min (\d+\.\dx|n\/a)/)
   const aapl = b.find(x => x.label.startsWith('AAPL'))!
   assert.match(aapl.label, /High headline 4m ago/)
-  assert.match(html, /<section class="hm3-strip" aria-label="Needs attention">/)
-  assert.match(html, /How is this ranked\?/)
-  assert.match(html, /score = importance \(High 3, Medium 1\)/)
+  assert.match(html, /<section class="hm3-ticker" role="region" aria-label="Latest High and Medium news">/)
   assert.match(html, /<p class="hm3-sr" aria-live="polite"><\/p>/)
-  assert.match(html, /List:/)
-  assert.match(html, /Alerts/)
-  assert.match(html, /Mark all seen/)
   assert.ok(!html.includes('hm3-banner'), 'no pre-open banner while live')
   assert.ok(!/caused|because of|driven by/i.test(html), 'volume after a headline is timing only')
 })
 
-test('Heatmap III strip ranks by importance x recency x volume and shows the parts', async () => {
+test('compact layout: no List row, no ALERTS row, no Needs attention (Michael, Dec 17)', async () => {
   const html = await render(feedFor('2026-12-11', 640))
-  const strip = html.match(/<section class="hm3-strip".*?<\/section>/s)![0]
-  const chips = [...strip.matchAll(/<button class="hm3-chip" aria-pressed="false" aria-label="([^"]*)"/g)].map(m => m[1])
-  assert.ok(chips.length >= 5 && chips.length <= 6, String(chips.length))
-  assert.match(chips[0], /^NVDA, 3 new: High 1m · vol n\/a · ×0\.99 recency, score/)
-  assert.ok(!strip.includes('TSLA, ') || chips.findIndex(c => c.startsWith('TSLA')) > chips.findIndex(c => c.startsWith('AAPL')), 'Medium after High')
+  for (const gone of ['List:', 'Group by list', 'Edit lists', 'Lists:', 'Alerts', 'Mute alerts', 'Visual only', 'Mark all seen',
+    'Needs attention', 'Half-life', 'HALF-LIFE', 'Apply order', 'How is this ranked', 'hm3-strip', 'hm3-chip', 'hm3-bar', 'hm3-lists',
+    'hm3-flash', 'hm3-group', 'score =']) {
+    assert.ok(!html.includes(gone), gone)
+  }
+  assert.match(html, /role="group" aria-label="Watchlist news heatmap III"/, 'no list name in the label')
+  assert.match(html, /Click a box or a news ticker item to list its High and Medium stories here\. Opening a box marks its stories seen\./)
+})
+
+test('news ticker: last on the page, after the map and the quiet line, inside the block the map keeps free', async () => {
+  const html = await render(feedFor('2026-12-11', 640))
+  const map = html.indexOf('aria-label="Watchlist news heatmap III"')
+  const quiet = html.indexOf('class="viz-quiet"')
+  const ticker = html.indexOf('class="hm3-ticker"')
+  assert.ok(map >= 0 && quiet > map && ticker > quiet, `${map} ${quiet} ${ticker}`)
+  assert.ok(!html.slice(ticker).includes('class="viz-'), 'nothing visible after the ticker')
+  assert.match(html, /<span class="hm3-ticker-label">Latest news<\/span><div class="hm3-ticker-view">/)
+})
+
+test('news ticker items: newest High / Medium stories first, one line each, badge, bold ticker, clipped headline, age', async () => {
+  const html = await render(feedFor('2026-12-11', 640))
+  const bar = html.match(/<section class="hm3-ticker".*?<\/section>/s)![0]
+  const labels = [...bar.matchAll(/<button class="hm3-ticker-item" aria-pressed="(true|false)" title="([^"]*)" aria-label="([^"]*)"/g)].map(m => m[3])
+  assert.equal(labels.length, 6, 'the 6 most recent')
+  assert.deepEqual(labels.map(l => l.split(', ').slice(0, 2).join(' ')), ['High NVDA', 'High MEI', 'High AAPL', 'High NVDA', 'Medium TSLA', 'Medium NVDA'],
+    'stories, not tickers: NVDA appears three times')
+  assert.equal(labels[0], 'High, NVDA, Nvidia wins new data-centre order, 1m ago, 3 new since you last opened it')
+  assert.match(bar, /title="Nvidia wins new data-centre order"/, 'full headline in the tooltip')
+  assert.match(bar, /<span class="hm3-tag hm3-high">High<\/span><b>NVDA<\/b><span class="hm3-ticker-hl">Nvidia wins new data-centre ord…<\/span><span class="hm3-age fresh">1m<\/span><span class="hm3-new">3 new<\/span>/)
+  assert.match(bar, /<span class="hm3-tag hm3-mid">Medium<\/span><b>TSLA<\/b>/)
+  assert.ok(!/Microsoft low-importance/.test(bar), 'Low never appears')
+  assert.ok(!/Coty story outside/.test(bar), 'the 30 min window is respected')
+  assert.ok(!/hm3-pct|vbp|\$\d|▲|▼/.test(bar), 'no price, change or volume on ticker items')
+  assert.ok(!bar.includes('aria-hidden="true"><li'), 'static when it fits (server render): no duplicate copy')
+  const mins = labels.map(l => Number(l.match(/, (\d+)m ago/)?.[1] ?? 0))
+  assert.deepEqual(mins, [...mins].sort((x, y) => x - y), 'newest first')
+})
+
+test('news ticker: empty state keeps the one-line bar with its label', async () => {
+  const lowOnly = FEED.filter(r => r.ticker === 'MSFT US')
+  const html = await render(feedFor('2026-12-11', 640), { w: 900, h: 520 }, {}, lowOnly)
+  assert.match(html, /<section class="hm3-ticker" role="region" aria-label="Latest High and Medium news"><span class="hm3-ticker-label">Latest news<\/span><div class="hm3-ticker-view"><p class="hm3-ticker-empty">No High or Medium news in the last 30 min\.<\/p><\/div><\/section>/)
+  const session = await render(feedFor('2026-12-11', 640), { w: 900, h: 520 }, { watchlistHeatmap3Window: 'session' }, lowOnly)
+  assert.match(session, /No High or Medium news this session\./)
+})
+
+// A minimal hooks stub (no DOM library in this repo): calls a component directly, keeps its state between calls, and
+// skips effects, so a test can call the onClick / onSelect props it returned and render again.
+function hooked<P>(C: (p: P) => any, props: P) {
+  const React = createRequire(import.meta.url)('react')
+  const internals = React.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED
+  const slots: any[] = []
+  return () => {
+    let i = 0
+    const prev = internals.ReactCurrentDispatcher.current
+    internals.ReactCurrentDispatcher.current = {
+      useState: (init: any) => {
+        const k = i++
+        if (!(k in slots)) slots[k] = typeof init === 'function' ? init() : init
+        return [slots[k], (v: any) => { slots[k] = typeof v === 'function' ? v(slots[k]) : v }]
+      },
+      useRef: (init: any) => { const k = i++; if (!(k in slots)) slots[k] = { current: init }; return slots[k] },
+      useMemo: (f: () => any) => { i++; return f() },
+      useCallback: (f: any) => { i++; return f },
+      useEffect: () => { i++ },
+      useLayoutEffect: () => { i++ },
+    }
+    try { return C(props) } finally { internals.ReactCurrentDispatcher.current = prev }
+  }
+}
+function findAll(node: any, pred: (el: any) => boolean, out: any[] = []): any[] {
+  if (Array.isArray(node)) { for (const n of node) findAll(n, pred, out); return out }
+  if (!node || typeof node !== 'object' || !node.props) return out
+  if (pred(node)) out.push(node)
+  findAll(node.props.children, pred, out)
+  return out
+}
+
+test('news ticker: clicking an item selects that ticker like its tile (side panel opens, NEW clears)', async () => {
+  const { WatchlistHeatmap, WatchlistHeatmapIII, renderToStaticMarkup } = await load()
+  const { NewsTicker } = await import('../heatmap3/NewsTicker')
+  const vf = feedFor('2026-12-11', 640)
+  const viz = { feed: FEED, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null }
+  const store = new Map<string, string>()
+  ;(globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v) } }
+  try {
+    const page = hooked(WatchlistHeatmapIII as any, { ...viz, volumeFeed: vf, Heatmap: WatchlistHeatmap, headlineTip: { headlineOf, sectionTip } })
+    const tickerEl = () => findAll(page(), el => el.type === NewsTicker)[0]
+    const t1 = tickerEl()
+    assert.equal(t1.props.sel, null)
+    // The ticker's own buttons call onSelect with the item's ticker.
+    let picked: string | null = null
+    const bar = hooked(NewsTicker as any, { ...t1.props, onSelect: (t: string) => { picked = t } })()
+    const buttons = findAll(bar, el => el.type === 'button' && el.props.className === 'hm3-ticker-item')
+    assert.ok(buttons.length > 0)
+    buttons[0].props.onClick()
+    assert.equal(picked, 'NVDA US')
+    // ...which is the page's tile selection: the side panel lists NVDA, the item is pressed, the name is marked seen.
+    t1.props.onSelect('NVDA US')
+    const tree = page()
+    assert.equal(findAll(tree, el => el.type === NewsTicker)[0].props.sel, 'NVDA US')
+    const html = renderToStaticMarkup(tree)
+    assert.match(html, /<aside class="viz-side"><h3>NVDA<\/h3>/)
+    assert.match(html, /<button class="hm3-ticker-item" aria-pressed="true"[^>]*aria-label="High, NVDA, /)
+    assert.ok(JSON.parse(store.get(LAST_SEEN_KEY)!)['NVDA US'] > 0, 'opening it marks it seen (its NEW clears)')
+  } finally { delete (globalThis as any).localStorage }
+})
+
+test('news ticker CSS: scrolls only when running, pauses on hover / focus, no animation under reduced motion', () => {
+  const css = readFileSync(new URL('../heatmap3/heatmap3.css', import.meta.url), 'utf8')
+  assert.match(css, /\.hm3-ticker-run \{ animation: hm3-ticker var\(--hm3-ticker-dur, 30s\) linear infinite;/)
+  assert.match(css, /@keyframes hm3-ticker \{ from \{ transform: translateX\(0\); \} to \{ transform: translateX\(-50%\); \} \}/)
+  assert.match(css, /\.hm3-ticker:hover \.hm3-ticker-run, \.hm3-ticker:focus-within \.hm3-ticker-run \{ animation-play-state: paused; \}/)
+  const reduced = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'))
+  assert.match(reduced, /\.hm3 \.hm3-ticker-run \{ animation: none !important;/)
+  assert.match(reduced, /\.hm3 \.hm3-ticker-view \{ overflow-x: auto; \}/)
+  assert.match(reduced, /\.hm3 \.hm3-ticker-copy\[aria-hidden='true'\] \{ display: none; \}/)
+  const src = readFileSync(new URL('../heatmap3/NewsTicker.tsx', import.meta.url), 'utf8')
+  assert.match(src, /aria-hidden=\{dup \? true : undefined\}/, 'the loop copy is hidden from screen readers')
+  assert.match(src, /tabIndex=\{dup \? -1 : undefined\}/, '...and from the tab order')
+  assert.ok(!/aria-live/.test(src), 'ticker changes are not announced')
 })
 
 test('Heatmap III pre-market: banner, previous-session values labelled, no vol since headline', async () => {
@@ -117,19 +229,11 @@ test('NEW markers: none for a name opened after its stories (fake localStorage)'
   assert.match(html, /class="hm3-new hm3-newbox"[^>]*>2 new</)
 })
 
-test('Lists: the selected list narrows the map; Group by list shows sections with "also in" and Other', async () => {
-  const lists = { lists: [{ id: 'a', name: 'Chips', tickers: ['NVDA US', 'AMD US'] }, { id: 'b', name: 'Mega', tickers: ['NVDA US', 'AAPL US'] }], selected: 'a' }
-  const one = await render(feedFor('2026-12-11', 640), { w: 900, h: 520 }, { [LISTS_KEY]: JSON.stringify(lists) })
-  assert.deepEqual(boxes(one).map(x => x.label.split(':')[0]).sort(), ['AMD', 'NVDA'])
-  assert.match(one, /<option value="a" selected="">Chips<\/option>/)
-  const grouped = await render(feedFor('2026-12-11', 640), { w: 900, h: 520 },
-    { [LISTS_KEY]: JSON.stringify({ ...lists, selected: 'all' }), 'heatmap3.group': 'on' })
-  const titles = [...grouped.matchAll(/<section class="hm3-group" aria-label="([^"]*)">/g)].map(m => m[1])
-  assert.deepEqual(titles, ['Chips', 'Mega', 'Other'])
-  const nv = boxes(grouped).filter(x => x.label.startsWith('NVDA'))
-  assert.equal(nv.length, 2, 'a name in two lists is in both')
-  assert.match(nv[0].label, /Also in Mega\./)
-  assert.match(nv[1].label, /Also in Chips\./)
+test('lists gone: a list picked earlier (old localStorage) no longer filters; the whole watchlist shows', async () => {
+  const lists = { lists: [{ id: 'a', name: 'Chips', tickers: ['NVDA US', 'AMD US'] }], selected: 'a' }
+  const html = await render(feedFor('2026-12-11', 640), { w: 900, h: 520 }, { 'heatmap3.lists': JSON.stringify(lists), 'heatmap3.group': 'on' })
+  assert.equal(boxes(html).length, 5)
+  assert.ok(!html.includes('Chips'))
 })
 
 test('side panel: curve with news flags, a band from the lead headline, labelled time bases', async () => {

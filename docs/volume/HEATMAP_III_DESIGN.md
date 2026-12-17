@@ -28,10 +28,15 @@ shared `WatchlistHeatmap.tsx`.
 
 ## 2. What the screen shows
 
-From top to bottom: pre-open banner (only before the open), list bar (List selector, Group by list, Edit lists),
-alert bar (Alerts Off / On, Mute alerts, Mark all seen), **Needs attention** strip, legend, the map with the side
-column (Window 30 min / 1 hour / Session, side panel), gauge legend and status line, "Volume, no news" row, quiet line,
-and a visually hidden polite live region.
+**Compact layout (Michael, Dec 17)**: "The 'List' is not necessary as everyone watches their own watchlist that comes
+Apollo. The 'ALERTS' row is not necessary as all alerts are muted. The 'Needs attention' box should be a scrolling
+'ticker' at the bottom of the page that always displays the most recent five or six High/Medium news items." The
+List row, the ALERTS row and the Needs attention strip are gone; the freed height goes to the map and the side panel.
+
+From top to bottom: pre-open banner (only before the open), legend, the map with the side column (Window 30 min /
+1 hour / Session, side panel), gauge legend and status line, "Volume, no news" row, quiet line, and last the one-line
+**news ticker** (item 3). A visually hidden polite live region is kept. The map is always the whole Apollo watchlist,
+ungrouped, as one map.
 
 Kept from Heatmap II, through its own models (not forked): box size = High + Medium story count, the volume gauge
 (`stripeModel`, `VolumeStripe`), the price in the count's slot (`boxPrice.planBox`), the day change in the badge
@@ -42,11 +47,11 @@ Kept from Heatmap II, through its own models (not forked): box size = High + Med
 - Red / amber sections (High / Medium, Heatmap II's colours), ticker badge with the day change when it fits, the price, the headline, the gauge.
 - **NEW** / "2 new" under the badge (white marker with a dark outline): stories in the window shown after the ticker was last opened.
 - Bottom-left meta pill: headline age (bold while under 15 minutes) · `vol 2.4x since` · `15m 6.1x` · the day change
-  when the badge has no room · `also in <list>` (grouped view). Shown on tiles at least 110 x 90 px that are not
+  when the badge has no room. Shown on tiles at least 110 x 90 px that are not
   "small" (shorter side under 70 px, the same limit below which the price and headline are not drawn).
 - Tooltip (each section's title): the section's headline / time / source as in Heatmap II, plus one line "High headline
   12m ago (10:12 AM) · Vol 2.4x since 10:12 AM headline · Last 15 min 6.1x · Day change +1.2%".
-- aria-label: counts, NEW count, lists, headline age with clock time, vol since headline, last 15 min, the volume
+- aria-label: counts, NEW count, headline age with clock time, vol since headline, last 15 min, the volume
   sentence, the price sentence, the day change (each with its time basis).
 - No 2-minute glow in Heatmap III (the NEW marker replaces it).
 
@@ -54,7 +59,8 @@ Kept from Heatmap II, through its own models (not forked): box size = High + Med
 
 Volume `2.4x` normal · tier · flag level · **today / final / delayed / Dec 14 close**; price and day change (with
 "Dec 14 close" before the open); "Lead headline: High headline 12m ago (10:12 AM)"; vol since headline; last 15 min;
-first crossing times; list checkboxes; the story list. The curve (`VolumeSparkline` with its optional `news` prop)
+first crossing times; the story list. Hint with nothing selected: "Click a box or a news ticker item to list its High
+and Medium stories here. Opening a box marks its stories seen. The curve (`VolumeSparkline` with its optional `news` prop)
 shows a flag per story and a band from the lead headline to the last point.
 
 ## 3. Formulas, minimums, labels
@@ -90,14 +96,27 @@ using the nearest points at or before each time. "n/a" unless: at least 4 points
 distinct points, and a normal increment of at least 10,000 shares. After the close "now" is 16:00. Tile tag
 `15m 6.1x` only when ratio15 >= 3 and above the cumulative ratio.
 
-**Needs attention** (`urgency.ts`), top 6 names in the selected list with a High/Medium story in the window:
+**News ticker** (`tickerNews.ts`, `NewsTicker.tsx`; Michael, Dec 17), replacing the Needs attention strip and its
+urgency score (half-life, "Apply order", "How is this ranked?", all removed with `urgency.ts`):
 
-    score = weight (High 3, Medium 1) × 0.5 ^ (age minutes / half-life) × clamp(vol since headline / 1.2, 1, 3)
-
-Volume factor 1 with no ratio or before the open. Half-life 30 / 60 / 90 / 120 min, default 90 (saved,
-`heatmap3.halfLife`). Ties: High first, then the newer story, then A-Z. Each chip shows ticker, NEW, the day change,
-"High 12m · vol 2.4x since · ×0.91 recency", the score and the day's volume ratio (today / prev close). "How is this
-ranked?" prints the formula. Tile size stays the story count.
+- The **6 most recent High/Medium stories** on the watchlist **in the selected window**, newest first by story time
+  (`shownMs` of the latest update, as the tiles). Ties: High before Medium, then ticker A-Z. An item is a story, not a
+  ticker: a name with two recent stories can appear twice. Low never appears. Before the open the feed holds the
+  earlier session's stories and they show the same way, as on the map.
+- One line, full width, at the bottom of the page: "Latest news" fixed at the left, then per item
+  `[High|Medium] TICKER headline… 12m` (the `hm3-tag` badge, bold ticker, headline clipped at 32 characters with the
+  full headline as the tooltip, age bold under 15 min) and NEW when the name has unseen stories, items separated by
+  "•". No price, change or volume. The ticker is inside the block under the map that the map's height leaves free,
+  so it stays on screen without scrolling the page.
+- Static when the items fit. When they overflow: the list is rendered twice and moves right to left at 40 px/s
+  (translateX 0 to -50%, a seamless loop), paused while the pointer is over it or an item has keyboard focus. Overflow
+  is measured after render, on resize (ResizeObserver) and when the items change. The second copy is
+  `aria-hidden` and out of the tab order. Under `prefers-reduced-motion: reduce` there is no animation: one copy in a
+  horizontally scrollable line.
+- Each item is a button that selects its ticker exactly like a tile (side panel, curve, NEW cleared; `aria-pressed`
+  on the selected name). Accessible name "High, PLD, <headline>, 12m ago". Region label "Latest High and Medium
+  news". Ticker changes are not announced. Empty: "No High or Medium news in the last 30 min." (or the hour / this
+  session) in the same one-line bar.
 
 ## 4. Stable layout, NEW, live region, reduced motion
 
@@ -105,52 +124,39 @@ ranked?" prints the formula. Tile size stays the story count.
   selected; new data still updates every tile in place. An out-of-date layout is applied by **Apply layout (n)**
   (n = tiles that would move, resize, appear or disappear), or when the hold ends, at most every 10 s
   (`LAYOUT_MIN_MS`). A name new to the map while held goes to the **New tiles** strip at the map's bottom edge. A new
-  window, list, grouping or map size is laid out at once. The strip's order uses the same rule ("Apply order").
+  window or map size is laid out at once.
 - **NEW** (`lastSeen.ts`): per ticker, the time it was last opened (selected), in localStorage `heatmap3.lastSeen`
   (one key, pruned to today's watchlist names). A name never opened counts every story in the window as new. Opening a
-  tile (or keeping it open while stories arrive) clears it; **Mark all seen** clears the selected list. Other tabs
+  tile (or keeping it open while stories arrive, or clicking its news ticker item) clears it. There is no "Mark all
+  seen" since Dec 17 (it lived on the removed ALERTS row). Other tabs
   follow through the `storage` event (the app's only BroadcastChannel is the single-tab handoff's).
-- **Live region** (`aria-live="polite"`, visually hidden): new High stories and new 2.0x crossings in the selected
-  list, at most one announcement every 10 s, batched ("3 new High stories: AAPL, BA, PFE. 1 name newly at 2.0x
+- **Live region** (`aria-live="polite"`, visually hidden; `events.ts`, kept when the alerts went on Dec 17): new High
+  stories and new 2.0x crossings on the watchlist, at most one announcement every 10 s, batched ("3 new High stories: AAPL, BA, PFE. 1 name newly at 2.0x
   volume: MSFT."). The first evaluation after loading only records what is there.
-- **Reduced motion**: under `prefers-reduced-motion: reduce` nothing in `.hm3` animates; the alert ring is static.
+- **Reduced motion**: under `prefers-reduced-motion: reduce` nothing in `.hm3` animates; the news ticker stands still
+  and scrolls by hand.
   (Heatmap I/II's infinite glow in `watchlistViz.css` still has no such rule; not changed here.)
 
-## 5. Lists (client-only)
+## 5. Lists (removed, Michael, Dec 17)
 
-No list exists anywhere today: one flat watchlist (`interestTickers`), and the Apollo / AppSync messages carry symbols
-only. Lists are kept in this browser (localStorage `heatmap3.lists`): create, rename, delete, add / remove tickers
-(editor, or the side panel's checkboxes). "All watchlist" is built in. A ticker that leaves the watchlist drops out of
-every list; a list never adds a ticker to the watchlist; nothing here writes `interestTickers` or sends tickers
-anywhere. The selected list drives the map, the "Volume, no news" row, the quiet line, the strip, the live region and
-the alerts. **Group by list**: one titled map per list (a name in two lists is in both, marked "also in ..."), then
-"Other" for names in no list.
+The client-only lists (List selector, Group by list, Edit lists, the side panel's "Lists:" checkboxes, `lists.ts`,
+`ListsBar.tsx`) are removed: everyone watches their own Apollo watchlist. Old `heatmap3.lists` / `heatmap3.group` values
+left in a browser's localStorage are ignored (not deleted); a user who had picked a list sees the whole watchlist.
 
-A server-side list source would need: list ids and names per user (e.g. from TraFix), membership per list, a way to
-deliver them to the browser (an AppSync query or a field on the watchlist message), and a rule for edits (read-only
-from the source, or merged with local lists). The client model (`lists.ts`) already takes `{ id, name, tickers }`.
+## 6. Visual-only alerts (removed, Michael, Dec 17)
 
-## 6. Visual-only alerts
-
-Off by default (saved, `heatmap3.alerts`); selected list only; no sound, Notification API or vibration (tested over
-the Heatmap III sources). Fire for (`alerts.ts`):
-
-- a new High story on a name at 2.0x or more, or with a 5-minute spike in the last 30 minutes;
-- a name newly at 2.0x (the Volume page's `nextFlag` rule with the 2.0x / 1.8x levels) with a High/Medium story in the
-  last 30 minutes.
-
-Never on the 1.2x flag alone; never before the open or on previous-session values (only phases live / stale);
-15-minute cooldown per name. Effect: a white band between two dark rings on the tile that pulses 4 times (static under reduced
-motion), an entry at the top of the strip, and "⚑2" in the tab title before the volume prefix ("⚑2 (3) JC News -
-AAPL", `titleOwner.setAlertPrefix`, a no-op unless the flag is on). Opening the tile clears its entry; **Mute alerts**
-stops new alerts and clears the count.
+All alerts are muted at the desk, so the ALERTS row (Off / On, Mute alerts, the "Visual only" note, Mark all seen)
+and the alert behaviour are removed: no alert firing, no pulsing ring on tiles (`hm3-flash`), no alert entries, no
+`heatmap3.alerts` setting, no "⚑n" in the tab title (`titleOwner.setAlertPrefix` removed; the "(n)" volume prefix and
+the handoff flash are unchanged). Kept: the screen-reader live region and its event detection (`events.ts`, formerly
+`alerts.ts`), and the NEW markers. Still no sound anywhere (tested over the Heatmap III sources).
 
 ## 7. Before the open
 
 `preMarket.ts` uses Heatmap II's price rule: previous-session values when the stored session is an earlier ET day, or
 the phase is premarket (weekends and holidays too). Then the gauge, ratio, price, day change, last 15 min and the
-strip's ratios are the previous session's, shown in regular weight with "prev close" / "Dec 14 close", never as live;
-vol since headline has no ratio; the score's volume factor is 1; no alert fires; no "Volume, no news" tiles. Banner:
+side panel's ratios are the previous session's, shown in regular weight with "prev close" / "Dec 14 close", never as live;
+vol since headline has no ratio; no "Volume, no news" tiles. Banner:
 "Pre-market. Volume is scored from 9:45 AM ET; values shown are the Dec 14 close." (or "Market closed today. Volume
 values shown are the Dec 12 close." on a weekend). Stories keep driving size, age and NEW. The Watchlist page badges
 and the VOLUME nav count are not changed (pending the customer's decision).
@@ -163,7 +169,7 @@ tile boxes as is used on Heatmap II"). This replaces the indigo scale chosen on 
 
 - Fills and their text, from `src/watchlistViz.css` (`.viz-sec.high` / `.viz-sec.mid`), the same in both themes:
   High `#dc2626` with `#ffffff`, Medium `#f59e0b` with `#1c1206`. Used for the box sections, the legend swatches, the
-  High / Medium tags (Needs attention, side panel) and the "New tiles" buttons. A test checks the hex values still
+  High / Medium tags (news ticker, side panel) and the "New tiles" buttons. A test checks the hex values still
   equal watchlistViz.css.
 - Curve news flags: dark theme = Heatmap II's level colours (`.lvl-high` `#f87171`, `.lvl-mid` `#fbbf24`). Light theme
   = `#dc2626` for High and amber-700 `#b45309` for Medium: `#f59e0b` is 2.15:1 on white, under 3:1 for a graphic, and
@@ -173,10 +179,9 @@ tile boxes as is used on Heatmap II"). This replaces the indigo scale chosen on 
   colour alone (▲ / ▼). On dark panels up `#4ade80`, down `#fb7185` (the proposed `#e11d48` is 3.66:1 on `#181b25`);
   on light panels up `#15803d`, down `#be123c`.
 - NEW: white `#ffffff` with a dark `#0d0f14` outline and text (the old yellow `#fde047` is 1.63:1 against the amber
-  fill). Alert tag: `#0d0f14` with white text and a thin white edge.
+  fill).
 - Hover and selected never change the fill (Heatmap II's brightness hover dropped white-on-red under 4.5:1): a dark +
-  white ring. Alert: a white band between two dark rings, pulsing (no single colour reaches 3:1 on red, amber and the
-  dark page; white carries red and the page, the dark edges carry amber).
+  white ring. (The alert ring and alert tag were removed with the alerts, Dec 17.)
 - All Heatmap III text uses `--text-primary` (secondary is 4.44:1 on the light page).
 
 Contrast (from `heatmap3Palette.test.ts`, `HM3_CONTRAST_TABLE=1`; text >= 4.5, graphics >= 3):
@@ -189,7 +194,6 @@ Contrast (from `heatmap3Palette.test.ts`, `HM3_CONTRAST_TABLE=1`; text >= 4.5, g
 | Day change up on badge (High / Medium) | #4ade80 | 9.28 / 7.45 |
 | Day change down on badge (High / Medium) | #fda4af | 8.55 / 6.87 |
 | NEW marker | #0d0f14 on #ffffff | 19.17 |
-| Alert tag | #ffffff on #0d0f14 | 19.17 |
 | Dark theme text on card / page / #0d1320 | #f0f2f8 | 15.35 / 17.13 / 16.59 |
 | Dark up on card / page / #0d1320 | #4ade80 | 9.86 / 11.00 / 10.65 |
 | Dark down on card / page / #0d1320 | #fb7185 | 6.38 / 7.12 / 6.90 |
@@ -198,7 +202,6 @@ Contrast (from `heatmap3Palette.test.ts`, `HM3_CONTRAST_TABLE=1`; text >= 4.5, g
 | Light down on card / page | #be123c | 6.29 / 5.77 |
 | New tiles strip, Apply button | #f0f2f8 on #0d0f14 | 17.13 |
 | Hover / selected ring (High / Medium) | #0d0f14 + #ffffff | 4.83 / 8.93 |
-| Alert ring (High / Medium / dark page) | #ffffff + #0d0f14 | 4.83 / 8.93 / 19.17 |
 | NEW marker edge on the fills (High / Medium) | #ffffff + #0d0f14 | 4.83 / 8.93 |
 | Gauge on the fills (High / Medium) | #e2e8f0 / #151923 | 3.92 / 8.18 |
 | Curve flags dark (High / Medium, on card / #0d1320) | #f87171 / #fbbf24 | 6.21, 6.71 / 10.29, 11.12 |
@@ -218,5 +221,5 @@ Everything above is computed in the browser from data already delivered. Not bui
 Michael's approval): a pre-market price / gap and pre-market volume (Massive). Hooks ready for it: previous-session
 values already go through one helper (`preMarket.ts sessionBasis`) and one tile model (`viewModel.ts tileModel`), so an
 optional `premarket` field (gap %, pre-market volume ratio, as-of, source) can be added to `TileModel` and drawn in the
-meta pill, the strip chip and the side panel when present; the pre-open banner is a single string from
+meta pill and the side panel when present; the pre-open banner is a single string from
 `sessionBasis`.

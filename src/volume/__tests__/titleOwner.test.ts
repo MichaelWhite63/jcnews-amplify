@@ -37,13 +37,3 @@ test('handoff flash restores the prefixed title, and a count change during the f
   assert.equal(writes[writes.length - 1], '(3) JC News - MSFT', '...which restores the prefixed one')
   assert.equal(o.current(), '(3) JC News - MSFT')
 })
-
-test('flag off (VITE_HEATMAP_III unset): setAlertPrefix changes nothing', () => {
-  const writes: string[] = []
-  const o = createTitleOwner(t => writes.push(t))
-  o.setBaseTitle('JC News - NVDA')
-  o.setPrefix('(3)')
-  o.setAlertPrefix('⚑2')
-  assert.equal(o.current(), '(3) JC News - NVDA')
-  assert.deepEqual(writes, ['JC News - NVDA', '(3) JC News - NVDA'])
-})

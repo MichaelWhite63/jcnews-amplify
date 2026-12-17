@@ -46,11 +46,6 @@
 /* Previous-session values: regular weight, never a lighter colour (that would break 4.5:1), plus "prev close". */
 .hm3-prev { font-weight: 400; }
 
-/* Visual-only alert: a white band between two dark rings, pulsing a few times; static under reduced motion. White
-   shows on red and the dark page, the dark edges on amber (yellow vanished on the amber Medium fill). */
-.hm3 .viz-box.hm3-flash .viz-secs { box-shadow: inset 0 0 0 2px #0d0f14, inset 0 0 0 6px #ffffff, inset 0 0 0 8px #0d0f14; animation: hm3-pulse 1s ease-in-out 4; }
-@keyframes hm3-pulse { 50% { box-shadow: inset 0 0 0 1px #0d0f14, inset 0 0 0 3px #ffffff, inset 0 0 0 4px #0d0f14; } }
-
 /* Held layout: Apply button and the "New tiles" strip at the map's edges. */
 .hm3-apply {
   position: absolute; top: 6px; right: 6px; z-index: 3; padding: 0.2rem 0.6rem; border: 1px solid #f0f2f8;
@@ -65,45 +60,18 @@
   font: inherit; font-weight: 700; cursor: pointer;
 }
 
-/* ── Toolbar, banner, strip ────────────────────────────────────────────────── */
+/* ── Banner, tags ──────────────────────────────────────────────────────────── */
 /* The shared legend / quiet line / hint text is --text-secondary or --text-muted (e.g. #6b7280 on the light page
    #f4f5f9 = 4.44:1): in Heatmap III all text is --text-primary. */
 .hm3 .viz-legend, .hm3 .viz-quiet, .hm3 .viz-sub, .hm3 .viz-empty, .hm3 .vstripe-legend, .hm3 .viz-story small { color: var(--text-primary); }
-.hm3-bar { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin: 0 0 0.5rem; color: var(--text-primary); font-size: 0.8125rem; }
-.hm3-bar select, .hm3-bar input, .hm3-lists input, .hm3-lists select {
-  padding: 0.2rem 0.4rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-card);
-  color: var(--text-primary); font: inherit;
-}
-.hm3-btn {
-  padding: 0.2rem 0.6rem; border: 1px solid var(--text-primary); border-radius: var(--radius-sm); background: transparent;
-  color: var(--text-primary); font: inherit; font-size: 0.8125rem; cursor: pointer;
-}
-.hm3-btn[aria-pressed='true'] { background: var(--text-primary); color: var(--bg-card); }
 .hm3-banner { margin: 0 0 0.5rem; padding: 0.4rem 0.75rem; border: 1px solid var(--text-primary); border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text-primary); font-size: 0.8125rem; }
 /* Previous-session values on screen: as bold as the Volume page's prior banner, but inverted neutral, not its amber
    (amber is the Medium fill on this map). Static. text-primary / bg-primary: the page's primary text pair. */
 .hm3-banner--prior { border: 2px solid var(--text-primary); border-left-width: 8px; background: var(--text-primary); color: var(--bg-primary); font-size: 1rem; font-weight: 700; }
 .hm3-prior-icon { margin-right: 0.5rem; }
-.hm3-lists { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0 0 0.5rem; padding: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text-primary); font-size: 0.8125rem; }
-.hm3-lists ul { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0; padding: 0; list-style: none; }
-
-.hm3-strip { margin: 0 0 0.75rem; padding: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); color: var(--text-primary); }
-.hm3-strip-head { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; font-size: 0.8125rem; }
-.hm3-strip-head h3 { margin: 0; font-size: 0.9375rem; }
-.hm3-strip details { font-size: 0.75rem; }
-.hm3-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0 0; padding: 0; list-style: none; }
-.hm3-chip {
-  display: flex; flex-direction: column; gap: 2px; min-width: 9rem; padding: 0.35rem 0.6rem; border: 1px solid var(--text-primary);
-  border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text-primary); font: inherit; font-size: 0.75rem;
-  text-align: left; cursor: pointer;
-}
-.hm3-chip[aria-pressed='true'] { outline: 2px solid var(--text-primary); outline-offset: 1px; }
-.hm3-chip b { font-size: 0.875rem; }
-.hm3-chip.hm3-alerted { border-width: 2px; }
 .hm3-tag { display: inline-block; padding: 0 4px; border-radius: 3px; font-size: 10px; font-weight: 700; line-height: 14px; }
 .hm3-tag.hm3-high { background: #dc2626; color: #ffffff; }
 .hm3-tag.hm3-mid { background: #f59e0b; color: #1c1206; }
-.hm3-tag.hm3-alert { background: #0d0f14; color: #ffffff; box-shadow: 0 0 0 1px #ffffff; }
 .hm3-pct.hm3-up { color: var(--hm3-up); }
 .hm3-pct.hm3-down { color: var(--hm3-down); }
 .hm3-pct.hm3-flat { color: var(--text-primary); }
@@ -111,18 +79,47 @@
 /* ── Side panel and the curve's news flags ─────────────────────────────────── */
 .hm3-side { display: flex; flex-direction: column; gap: 0.25rem; margin: 0 0 0.5rem; font-size: 0.8125rem; color: var(--text-primary); }
 .hm3-side small { font-size: 0.75rem; color: var(--text-primary); }
-.hm3-inlists { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; margin: 0.25rem 0; font-size: 0.75rem; }
 .hm3 .vol-spark-band { fill: var(--hm3-flag-high); opacity: 0.14; }
 .hm3 .vol-spark-flag line { stroke-width: 1.5; }
 .hm3 .vol-spark-flag.High line, .hm3 .vol-spark-flag.High path { stroke: var(--hm3-flag-high); fill: var(--hm3-flag-high); }
 .hm3 .vol-spark-flag.Medium line, .hm3 .vol-spark-flag.Medium path { stroke: var(--hm3-flag-mid); fill: var(--hm3-flag-mid); }
 .hm3 .vol-key.flag { background: var(--hm3-flag-high); }
 
-.hm3-group { margin: 0 0 0.75rem; }
-.hm3-group h4 { margin: 0 0 0.25rem; font-size: 0.875rem; color: var(--text-primary); }
+/* ── Bottom news ticker (Michael, Dec 17) ──────────────────────────────────── */
+/* One line, full width, last on the page; counted in the map's height (Hm3Map `below`). The label stays put; the
+   items scroll right to left only when they overflow (NewsTicker.tsx), paused on hover or keyboard focus. */
+.hm3-ticker {
+  display: flex; align-items: center; height: 30px; margin: 6px 0 0; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--bg-card); color: var(--text-primary); font-size: 0.75rem; overflow: hidden;
+}
+.hm3-ticker-label {
+  flex: none; display: flex; align-items: center; height: 100%; padding: 0 0.6rem; border-right: 1px solid var(--border);
+  font-weight: 700; white-space: nowrap;
+}
+.hm3-ticker-view { flex: 1 1 auto; min-width: 0; height: 100%; display: flex; align-items: center; overflow: hidden; }
+.hm3-ticker-track { display: flex; flex: none; width: max-content; }
+.hm3-ticker-run { animation: hm3-ticker var(--hm3-ticker-dur, 30s) linear infinite; will-change: transform; }
+.hm3-ticker:hover .hm3-ticker-run, .hm3-ticker:focus-within .hm3-ticker-run { animation-play-state: paused; }
+@keyframes hm3-ticker { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+.hm3-ticker-copy { display: flex; flex: none; align-items: center; margin: 0; padding: 0 0 0 0.25rem; list-style: none; }
+.hm3-ticker-copy li { display: flex; align-items: center; white-space: nowrap; }
+.hm3-ticker-item {
+  display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.1rem 0.4rem; border: 1px solid transparent;
+  border-radius: var(--radius-sm); background: transparent; color: var(--text-primary); font: inherit; white-space: nowrap; cursor: pointer;
+}
+.hm3-ticker-item:hover .hm3-ticker-hl { text-decoration: underline; }
+.hm3-ticker-item[aria-pressed='true'] { border-color: var(--text-primary); }
+.hm3-ticker-item:focus-visible { outline: 2px solid var(--text-primary); outline-offset: -2px; }
+.hm3-ticker-item .hm3-new { margin-left: 0; }
+.hm3-ticker-sep { padding: 0 0.35rem; }
+.hm3-ticker-empty { margin: 0 0 0 0.6rem; white-space: nowrap; }
+
 .hm3-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 @media (prefers-reduced-motion: reduce) {
   .hm3 *, .hm3 *::before, .hm3 *::after { animation: none !important; transition: none !important; }
-  .hm3 .viz-box.hm3-flash .viz-secs { box-shadow: inset 0 0 0 2px #0d0f14, inset 0 0 0 6px #ffffff, inset 0 0 0 8px #0d0f14; }
+  /* The ticker stands still: one copy, scrolled by hand (every item reachable). */
+  .hm3 .hm3-ticker-run { animation: none !important; transform: none; }
+  .hm3 .hm3-ticker-view { overflow-x: auto; }
+  .hm3 .hm3-ticker-copy[aria-hidden='true'] { display: none; }
 }

@@ -1,5 +1,5 @@
-// Watchlist Heatmap III pure models (HEATMAP_III_DESIGN.md): news-to-volume, headline age, last 15 min, urgency,
-// pre-market helper, layout hold, last-seen store, lists, events / live region / alerts.
+// Watchlist Heatmap III pure models (HEATMAP_III_DESIGN.md): news-to-volume, headline age, last 15 min, the bottom
+// news ticker, pre-market helper, layout hold, last-seen store, events / live region.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -11,18 +11,11 @@ import {
   curveAt, fmtAge, leadStory, MIN_NORMAL_SHARES, NEWS_MIN_ELAPSED_MIN, volSinceHeadline, type LeadStory,
 } from '../heatmap3/newsVolume'
 import { recentRatio, recentTag, RECENT_FROM_MIN } from '../heatmap3/recentRatio'
-import { DEFAULT_HALF_LIFE, rankUrgency, urgencyOf, volFactorOf, type UrgencyInput } from '../heatmap3/urgency'
+import { clipHeadline, latestNews, TICKER_HEADLINE_MAX, TICKER_SIZE, type TickerItem } from '../heatmap3/tickerNews'
 import { fmtSessionDate, isPrevSession, sessionBasis } from '../heatmap3/preMarket'
 import { holdLayout, LAYOUT_MIN_MS, type Rect } from '../heatmap3/layoutHold'
 import { loadSeen, LAST_SEEN_KEY, markSeen, newCount, newLabel, parseSeen, pruneSeen, saveSeen } from '../heatmap3/lastSeen'
-import {
-  addTicker, ALL_ID, createList, deleteList, emptyLists, groupSections, inList, listOptions, parseLists, pruneToWatchlist,
-  removeTicker, renameList, selectList, serializeLists,
-} from '../heatmap3/lists'
-import {
-  ALERT_COOLDOWN_MS, announcementText, detectEvents, emptyMemo, emptyQueue, fireAlerts, takeAnnouncement, type AlertContext,
-  type StoryEvent,
-} from '../heatmap3/alerts'
+import { announcementText, detectEvents, emptyMemo, emptyQueue, takeAnnouncement, type StoryEvent } from '../heatmap3/events'
 
 const D = '2026-12-15'
 const et = (h: number, m: number) => etToUtcMs(D, h * 60 + m)
@@ -139,42 +132,44 @@ test('last 15 min on the real Dec 15 BA curve at 15:00', () => {
   assert.ok(r.ratio !== null && r.ratio > 0, r.label)
 })
 
-// ── 3. Urgency ───────────────────────────────────────────────────────────────
-
 const NOW = et(11, 0)
-const inp = (ticker: string, level: 'High' | 'Medium', minAgo: number, volSince: number | null = null, prev = false): UrgencyInput =>
-  ({ ticker, level, storyMs: NOW - minAgo * 60000, volSince, prev })
 
-test('urgency formula: weight x recency x volume factor', () => {
-  const u = urgencyOf(inp('BA', 'High', 90, 2.4), NOW, 90)
-  assert.equal(u.weight, 3)
-  assert.equal(u.recency, 0.5)
-  assert.equal(u.volFactor, 2)
-  assert.equal(u.score, 3)
-  assert.equal(urgencyOf(inp('X', 'Medium', 0), NOW, 90).score, 1)
-  assert.equal(DEFAULT_HALF_LIFE, '90')
+// ── 3. Bottom news ticker (Michael, Dec 17) ──────────────────────────────────
+
+const item = (ticker: string, level: 'High' | 'Medium' | 'Low', minAgo: number, key = `${ticker}:${minAgo}`): TickerItem =>
+  ({ key, ticker, level, ms: NOW - minAgo * 60000, headline: `${ticker} headline` })
+
+test('news ticker: the 6 newest High / Medium stories, newest first, Low excluded, window respected', () => {
+  const items = [
+    item('AAA US', 'Medium', 9), item('BBB US', 'High', 1), item('CCC US', 'Low', 0), item('DDD US', 'High', 5),
+    item('EEE US', 'Medium', 3), item('FFF US', 'High', 7), item('GGG US', 'Medium', 2), item('HHH US', 'High', 40),
+    item('BBB US', 'Medium', 4, 'second BBB story'),
+  ]
+  const top = latestNews(items, NOW - 60 * 60000)
+  assert.equal(TICKER_SIZE, 6)
+  assert.deepEqual(top.map(i => [i.ticker, i.level]), [
+    ['BBB US', 'High'], ['GGG US', 'Medium'], ['EEE US', 'Medium'], ['BBB US', 'Medium'], ['DDD US', 'High'], ['FFF US', 'High'],
+  ], 'stories, not tickers: BBB appears twice; Low never')
+  assert.deepEqual(latestNews(items, NOW - 30 * 60000, 20).map(i => i.ticker).includes('HHH US'), false, 'outside the 30 min window')
+  assert.deepEqual(latestNews(items, -Infinity, 20).map(i => i.ticker).includes('HHH US'), true, 'session')
+  assert.deepEqual(latestNews([item('A US', 'Low', 1)], -Infinity), [])
+  assert.equal(latestNews(items, NOW - 4 * 60000, 20).length, 4, 'fewer when fewer exist')
 })
 
-test('urgency: half-life changes the decay; volume factor clamps to [1, 3]; prev and missing ratio give 1', () => {
-  assert.equal(urgencyOf(inp('A', 'High', 30), NOW, 30).recency, 0.5)
-  assert.equal(urgencyOf(inp('A', 'High', 30), NOW, 120).recency, Math.pow(0.5, 0.25))
-  assert.equal(volFactorOf(0.5, false), 1)
-  assert.equal(volFactorOf(9, false), 3)
-  assert.equal(volFactorOf(9, true), 1)
-  assert.equal(volFactorOf(null, false), 1)
-  assert.equal(urgencyOf({ ...inp('A', 'High', -5) }, NOW, 90).recency, 1, 'a future time counts as age 0')
+test('news ticker: ties High before Medium, then ticker A-Z', () => {
+  const tied = [item('ZZ US', 'Medium', 2), item('MM US', 'High', 2), item('AA US', 'Medium', 2), item('BB US', 'High', 2)]
+  assert.deepEqual(latestNews(tied, -Infinity).map(i => i.ticker), ['BB US', 'MM US', 'AA US', 'ZZ US'])
 })
 
-test('urgency ranking: top 6, ties by importance, then newer story, then A-Z', () => {
-  // High 3 x 0.5^(90/90) = 1.5 vs Medium 1 x 1 x 1.5 (vol 1.8x) = 1.5: equal score, High first.
-  const a = rankUrgency([inp('MED', 'Medium', 0, 1.8), inp('HIGH', 'High', 90)], NOW, 90)
-  assert.deepEqual(a.map(u => u.ticker), ['HIGH', 'MED'])
-  const b = rankUrgency([inp('ZZ', 'High', 10), inp('AA', 'High', 10), inp('NEW', 'High', 5)], NOW, 90)
-  assert.deepEqual(b.map(u => u.ticker), ['NEW', 'AA', 'ZZ'])
-  const many = rankUrgency(Array.from({ length: 9 }, (_, i) => inp(`T${i}`, 'High', i)), NOW, 90)
-  assert.equal(many.length, 6)
-  assert.equal(many[0].ticker, 'T0')
+test('news ticker: headline clipped with an ellipsis at a fixed width', () => {
+  assert.equal(clipHeadline('Short headline'), 'Short headline')
+  const long = clipHeadline('Boeing wins a very large order from a Gulf carrier for widebody jets')
+  assert.ok(long.length <= TICKER_HEADLINE_MAX && long.length >= TICKER_HEADLINE_MAX - 2, long)
+  assert.equal(clipHeadline('x'.repeat(40)).length, TICKER_HEADLINE_MAX)
+  assert.ok(long.endsWith('…'))
+  assert.equal(clipHeadline('  spaced   out  '), 'spaced out')
 })
+
 
 // ── 8. Pre-market helper ─────────────────────────────────────────────────────
 
@@ -258,54 +253,7 @@ test('last-seen store: parse, prune to today\'s names, mark, NEW counts, fake lo
   saveSeen(broken, {})
 })
 
-// ── 6. Lists ─────────────────────────────────────────────────────────────────
-
-test('list model: create, rename, add / remove, delete, select, persist', () => {
-  const W = ['BA US', 'PFE US', 'AAPL US']
-  let s = createList(emptyLists(), '  Banks  ', 'l1')
-  assert.equal(s.selected, 'l1')
-  assert.deepEqual(createList(s, 'x', ALL_ID), s, 'the built-in id is reserved')
-  assert.deepEqual(createList(s, '   ', 'l2'), s, 'empty name refused')
-  s = addTicker(s, 'l1', 'ba us', W)
-  s = addTicker(s, 'l1', 'BA US', W)
-  s = addTicker(s, 'l1', 'TSLA US', W)
-  assert.deepEqual(s.lists[0].tickers, ['BA US'], 'no duplicates; never adds a ticker that is not on the watchlist')
-  s = renameList(s, 'l1', 'Aero')
-  assert.equal(s.lists[0].name, 'Aero')
-  s = createList(s, 'Pharma', 'l2')
-  s = addTicker(addTicker(s, 'l2', 'PFE US', W), 'l2', 'BA US', W)
-  assert.deepEqual(listOptions(s).map(o => o.name), ['All watchlist', 'Aero', 'Pharma'])
-  assert.equal(inList(s, 'l2', 'PFE US', W), true)
-  assert.equal(inList(s, 'l1', 'PFE US', W), false)
-  assert.equal(inList(s, ALL_ID, 'AAPL US', W), true)
-  assert.equal(inList(s, ALL_ID, 'TSLA US', W), false)
-  assert.deepEqual(parseLists(serializeLists(s)), s)
-  s = removeTicker(s, 'l2', 'BA US')
-  assert.deepEqual(s.lists[1].tickers, ['PFE US'])
-  s = deleteList(s, 'l2')
-  assert.equal(s.selected, ALL_ID)
-  assert.equal(selectList(s, 'nope').selected, ALL_ID)
-  assert.deepEqual(parseLists('{"lists":[{"id":"all","name":"x","tickers":[]},{"id":"a","name":"A","tickers":["ba us",3]}],"selected":"zz"}'),
-    { lists: [{ id: 'a', name: 'A', tickers: ['BA US'] }], selected: ALL_ID })
-  assert.deepEqual(parseLists('garbage'), emptyLists())
-})
-
-test('lists: tickers leaving the watchlist drop out; grouping with "also in" and Other', () => {
-  let s = createList(createList(emptyLists(), 'Aero', 'a'), 'Pharma', 'p')
-  const W = ['BA US', 'PFE US', 'AAPL US', 'MSFT US']
-  s = addTicker(s, 'a', 'BA US', W)
-  s = addTicker(addTicker(s, 'p', 'PFE US', W), 'p', 'BA US', W)
-  const g = groupSections(s, W)
-  assert.deepEqual(g.map(x => [x.name, x.tickers]), [['Aero', ['BA US']], ['Pharma', ['PFE US', 'BA US']], ['Other', ['AAPL US', 'MSFT US']]])
-  assert.deepEqual(g[0].also.get('BA US'), ['Pharma'])
-  assert.deepEqual(g[1].also.get('BA US'), ['Aero'])
-  const pruned = pruneToWatchlist(s, ['PFE US', 'AAPL US'])
-  assert.deepEqual(pruned.lists.map(l => l.tickers), [[], ['PFE US']])
-  assert.equal(pruneToWatchlist(s, []), s, 'an empty (not yet loaded) watchlist prunes nothing')
-  assert.deepEqual(groupSections(pruned, ['PFE US', 'AAPL US']).map(x => x.name), ['Pharma', 'Other'], 'empty lists are left out')
-})
-
-// ── 2c / 7. Events, live region, alerts ──────────────────────────────────────
+// ── 7. Events and the live region ────────────────────────────────────────────
 
 const story = (ticker: string, level: 'High' | 'Medium', ms: number, key = `${ticker}:${ms}`): StoryEvent => ({ key, ticker, level, ms })
 
@@ -336,29 +284,4 @@ test('live region text and throttle (batched, at most one every 10 s)', () => {
   assert.deepEqual(t.queue, emptyQueue())
   assert.equal(t.lastAt, 10_000)
   assert.equal(takeAnnouncement(emptyQueue(), 0, 99_999, dt).text, null)
-})
-
-const ctx = (o: Partial<AlertContext> = {}): AlertContext => ({
-  nowMs: NOW, live: true, inList: () => true, ratioOf: () => null, recentSpike: () => false, lastStoryMs: () => null, ...o,
-})
-
-test('alerts: High story at 2.0x or after a spike; 2.0x crossing within 30 min of a story', () => {
-  const hi = [story('BA US', 'High', NOW)]
-  assert.equal(fireAlerts(new Map(), { newHigh: hi, crossed: [] }, ctx({ ratioOf: () => 2.0 })).fired.length, 1)
-  assert.equal(fireAlerts(new Map(), { newHigh: hi, crossed: [] }, ctx({ recentSpike: () => true })).fired.length, 1)
-  assert.equal(fireAlerts(new Map(), { newHigh: hi, crossed: [] }, ctx({ ratioOf: () => 1.5 })).fired.length, 0, 'never on the 1.2x flag alone')
-  assert.equal(fireAlerts(new Map(), { newHigh: [], crossed: ['BA US'] }, ctx({ lastStoryMs: () => NOW - 29 * 60000 })).fired.length, 1)
-  assert.equal(fireAlerts(new Map(), { newHigh: [], crossed: ['BA US'] }, ctx({ lastStoryMs: () => NOW - 31 * 60000 })).fired.length, 0)
-  assert.equal(fireAlerts(new Map(), { newHigh: [], crossed: ['BA US'] }, ctx()).fired.length, 0, 'a crossing with no story')
-})
-
-test('alerts: 15-minute cooldown per name, selected list only, never pre-market', () => {
-  const ev = { newHigh: [story('BA US', 'High', NOW)], crossed: [] }
-  const c = ctx({ ratioOf: () => 3 })
-  const a = fireAlerts(new Map(), ev, c)
-  assert.equal(a.fired[0].reason, 'New High story at 3.0x volume')
-  assert.equal(fireAlerts(a.cooldown, ev, { ...c, nowMs: NOW + ALERT_COOLDOWN_MS - 1 }).fired.length, 0)
-  assert.equal(fireAlerts(a.cooldown, ev, { ...c, nowMs: NOW + ALERT_COOLDOWN_MS }).fired.length, 1)
-  assert.equal(fireAlerts(new Map(), ev, { ...c, inList: () => false }).fired.length, 0)
-  assert.equal(fireAlerts(new Map(), ev, { ...c, live: false }).fired.length, 0, 'before the open nothing fires')
 })

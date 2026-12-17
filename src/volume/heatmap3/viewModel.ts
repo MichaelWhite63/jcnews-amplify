@@ -140,10 +140,9 @@ function tipLine(m: TileModel): string {
 }
 
 /** The tile's aria-label. */
-export function tileLabel(m: TileModel, c: { high: number; medium: number }, displayTicker: (t: string) => string, also: readonly string[] = []): string {
+export function tileLabel(m: TileModel, c: { high: number; medium: number }, displayTicker: (t: string) => string): string {
   const parts = [`${displayTicker(m.ticker)}: ${c.high} High, ${c.medium} Medium.`]
   if (m.newN > 0) parts.push(`${m.newN} new since you last opened it.`)
-  if (also.length) parts.push(`Also in ${also.join(', ')}.`)
   const age = ageSentence(m)
   if (age) parts.push(`${age}.`)
   if (m.volSince) parts.push(`${m.volSince.label}.`)
