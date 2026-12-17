@@ -29,6 +29,9 @@ const TEXT: [string, string, string][] = [
   ...([light.card, light.page] as string[]).flatMap((bg): [string, string, string][] => [
     [`light text on ${bg}`, light.text, bg], [`light up on ${bg}`, light.up, bg], [`light down on ${bg}`, light.down, bg],
   ]),
+  // News ticker item text, red / amber with no pill (Michael, Dec 17), on --bg-card.
+  ['dark news ticker High text', dark.flagHigh, dark.card], ['dark news ticker Medium text', dark.flagMid, dark.card],
+  ['light news ticker High text', light.flagHigh, light.card], ['light news ticker Medium text', light.flagMid, light.card],
   ['New tiles strip / Apply button text', '#f0f2f8', '#0d0f14'],
   ['New tiles button text', '#ffffff', high.fill],
 ]

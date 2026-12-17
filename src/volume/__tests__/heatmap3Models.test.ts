@@ -175,11 +175,13 @@ test('news ticker: the line moves only for new stories at the front, never on fi
   assert.equal(arrivals(new Set(['a', 'b']), k('y', 'z')), 0, 'the whole line replaced: a new list, no movement')
 })
 
-test('news ticker: headline clipped with an ellipsis at a fixed width', () => {
+test('news ticker: headline clipped with an ellipsis at a fixed width (48, Michael, Dec 17)', () => {
+  assert.equal(TICKER_HEADLINE_MAX, 48)
   assert.equal(clipHeadline('Short headline'), 'Short headline')
+  assert.equal(clipHeadline('x'.repeat(48)), 'x'.repeat(48), 'exactly 48 characters is not cut')
   const long = clipHeadline('Boeing wins a very large order from a Gulf carrier for widebody jets')
   assert.ok(long.length <= TICKER_HEADLINE_MAX && long.length >= TICKER_HEADLINE_MAX - 2, long)
-  assert.equal(clipHeadline('x'.repeat(40)).length, TICKER_HEADLINE_MAX)
+  assert.equal(clipHeadline('x'.repeat(60)).length, TICKER_HEADLINE_MAX)
   assert.ok(long.endsWith('…'))
   assert.equal(clipHeadline('  spaced   out  '), 'spaced out')
 })

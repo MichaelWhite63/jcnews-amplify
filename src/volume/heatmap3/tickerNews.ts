@@ -12,7 +12,7 @@ import type { NewsLevel } from './newsVolume'
 /** At most this many items are rendered (far more than one line shows; the rest are cut at the right edge). */
 export const TICKER_MAX = 30
 /** Headlines are cut with an ellipsis at this many characters (the full headline is the tooltip). */
-export const TICKER_HEADLINE_MAX = 32
+export const TICKER_HEADLINE_MAX = 48
 
 export interface TickerItem {
   /** Story key and ticker: unique per item. */

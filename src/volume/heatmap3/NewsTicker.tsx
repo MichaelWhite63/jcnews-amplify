@@ -14,7 +14,8 @@ const reducedMotion = () =>
  * The bottom news ticker (HEATMAP_III_DESIGN.md, item 3; Michael, Dec 17): one line, "Latest news" fixed at the left,
  * then the High / Medium stories, newest first, as many as fit. The line stands still. When a new story arrives it
  * moves over one slot (one per new story) so the new story comes in at the front; nothing loops and nothing is shown
- * twice. No movement on page load, on a window change, or under reduced motion.
+ * twice. No movement on page load, on a window change, or under reduced motion. No High / Medium pill (Michael, Dec 17):
+ * the item's text is red (High) or amber (Medium) via hm3-ticker-high / hm3-ticker-mid; the level stays in aria-label.
  */
 export function NewsTicker({ items, nowMs, tiles, sel, onSelect, displayTicker, span, resetKey }: {
   items: TickerItem[]
@@ -64,10 +65,9 @@ export function NewsTicker({ items, nowMs, tiles, sel, onSelect, displayTicker, 
               const ago = age === '<1m' ? 'under 1m ago' : `${age} ago`
               return (
                 <li key={it.key}>
-                  <button className="hm3-ticker-item" aria-pressed={sel === it.ticker} title={it.headline}
+                  <button className={`hm3-ticker-item ${it.level === 'High' ? 'hm3-ticker-high' : 'hm3-ticker-mid'}`} aria-pressed={sel === it.ticker} title={it.headline}
                     aria-label={`${it.level}, ${tk}, ${it.headline}, ${ago}${newN > 0 ? `, ${newN} new since you last opened it` : ''}`}
                     onClick={() => onSelect(it.ticker)}>
-                    <span className={`hm3-tag ${it.level === 'High' ? 'hm3-high' : 'hm3-mid'}`}>{it.level}</span>
                     <b>{tk}</b>
                     <span className="hm3-ticker-hl">{clipHeadline(it.headline)}</span>
                     <span className={`hm3-age${fresh ? ' fresh' : ''}`}>{age}</span>

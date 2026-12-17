@@ -107,9 +107,14 @@ urgency score (half-life, "Apply order", "How is this ranked?", all removed with
   pass: "It is not necessary to display a specific number of article headlines. Just to display what is new."): as
   many as the line shows, cut at its right edge (at most 30 rendered).
 - One line, full width, at the bottom of the page: "Latest news" fixed at the left, then per item
-  `[High|Medium] TICKER headline… 12m` (the `hm3-tag` badge, bold ticker, headline clipped at 32 characters with the
-  full headline as the tooltip, age bold under 15 min) and NEW when the name has unseen stories, items separated by
-  "•". No price, change or volume. The ticker is inside the block under the map that the map's height leaves free,
+  `TICKER headline… 12m` (bold ticker, headline clipped at 48 characters with the full headline as the tooltip, age
+  bold under 15 min) and NEW when the name has unseen stories, items separated by a neutral `--text-muted` "•".
+- **Styling (Michael, Dec 17, third pass)**: no `High` / `Medium` pill; the item's text (ticker, headline, age) is
+  coloured by importance instead (`hm3-ticker-high` / `hm3-ticker-mid`, the curve-flag variables): dark theme High
+  `#f87171`, Medium `#fbbf24`; light theme High `#dc2626`, Medium `#b45309`, all at least 4.5:1 on `--bg-card`
+  (palette test). The level stays in the accessible name. "Latest news" stays `--text-primary`, NEW keeps its badge.
+  Text 0.9rem (was 0.75rem) in a 36 px line (was 30 px); the headline limit rose from 32 to 48 characters with the
+  space the pill freed. No price, change or volume. The ticker is inside the block under the map that the map's height leaves free,
   so it stays on screen without scrolling the page.
 - **Movement (Michael, Dec 17, second pass)**: "Scroll one slot to show the new article. ... Do not rerun articles
   through the ticker." The first version looped whenever the items overflowed, so it moved with no new news. Now the
@@ -117,7 +122,7 @@ urgency score (half-life, "Apply order", "How is this ranked?", all removed with
   new story comes in at the left; then it stops. Nothing loops and no story is shown twice. No movement on page load,
   on a window change, for a story leaving the window, for a late story landing behind one already shown, or under
   `prefers-reduced-motion: reduce` (`tickerNews.arrivals`). Older stories past the right edge are reached by sideways
-  scrolling or Tab (no scrollbar is drawn in the 30 px line).
+  scrolling or Tab (no scrollbar is drawn in the 36 px line).
 - Each item is a button that selects its ticker exactly like a tile (side panel, curve, NEW cleared; `aria-pressed`
   on the selected name). Accessible name "High, PLD, <headline>, 12m ago". Region label "Latest High and Medium
   news". Ticker changes are not announced. Empty: "No High or Medium news in the last 30 min." (or the hour / this
@@ -174,7 +179,7 @@ tile boxes as is used on Heatmap II"). This replaces the indigo scale chosen on 
 
 - Fills and their text, from `src/watchlistViz.css` (`.viz-sec.high` / `.viz-sec.mid`), the same in both themes:
   High `#dc2626` with `#ffffff`, Medium `#f59e0b` with `#1c1206`. Used for the box sections, the legend swatches, the
-  High / Medium tags (news ticker, side panel) and the "New tiles" buttons. A test checks the hex values still
+  High / Medium tags (side panel; the news ticker has none since Dec 17) and the "New tiles" buttons. A test checks the hex values still
   equal watchlistViz.css.
 - Curve news flags: dark theme = Heatmap II's level colours (`.lvl-high` `#f87171`, `.lvl-mid` `#fbbf24`). Light theme
   = `#dc2626` for High and amber-700 `#b45309` for Medium: `#f59e0b` is 2.15:1 on white, under 3:1 for a graphic, and

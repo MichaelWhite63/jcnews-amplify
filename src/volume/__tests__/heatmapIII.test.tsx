@@ -103,17 +103,24 @@ test('news ticker: last on the page, after the map and the status line; no quiet
   assert.match(html, /<span class="hm3-ticker-label">Latest news<\/span><div class="hm3-ticker-view">/)
 })
 
-test('news ticker items: High / Medium stories in the window, newest first, badge, bold ticker, clipped headline, age', async () => {
+test('news ticker items: High / Medium stories in the window, newest first, red / amber text (no pill), bold ticker, headline, age', async () => {
   const html = await render(feedFor('2026-12-11', 640))
   const bar = html.match(/<section class="hm3-ticker".*?<\/section>/s)![0]
-  const labels = [...bar.matchAll(/<button class="hm3-ticker-item" aria-pressed="(true|false)" title="([^"]*)" aria-label="([^"]*)"/g)].map(m => m[3])
+  const buttons = [...bar.matchAll(/<button class="hm3-ticker-item (hm3-ticker-high|hm3-ticker-mid)" aria-pressed="(true|false)" title="([^"]*)" aria-label="([^"]*)"/g)]
+  const labels = buttons.map(m => m[4])
   assert.deepEqual(labels.map(l => l.split(', ').slice(0, 2).join(' ')).slice(0, 6), ['High NVDA', 'High MEI', 'High AAPL', 'High NVDA', 'Medium TSLA', 'Medium NVDA'],
     'stories, not tickers: NVDA appears three times')
   assert.ok(labels.length > 6, 'no fixed count: every story in the window')
   assert.equal(labels[0], 'High, NVDA, Nvidia wins new data-centre order, 1m ago, 3 new since you last opened it')
   assert.match(bar, /title="Nvidia wins new data-centre order"/, 'full headline in the tooltip')
-  assert.match(bar, /<span class="hm3-tag hm3-high">High<\/span><b>NVDA<\/b><span class="hm3-ticker-hl">Nvidia wins new data-centre ord…<\/span><span class="hm3-age fresh">1m<\/span><span class="hm3-new">3 new<\/span>/)
-  assert.match(bar, /<span class="hm3-tag hm3-mid">Medium<\/span><b>TSLA<\/b>/)
+  // No High / Medium pill (Michael, Dec 17): the level is the item's colour class and stays in the accessible name.
+  assert.match(bar, /<button class="hm3-ticker-item hm3-ticker-high"[^>]*><b>NVDA<\/b><span class="hm3-ticker-hl">Nvidia wins new data-centre order<\/span><span class="hm3-age fresh">1m<\/span><span class="hm3-new">3 new<\/span><\/button>/)
+  assert.match(bar, /<button class="hm3-ticker-item hm3-ticker-mid"[^>]*><b>TSLA<\/b>/)
+  assert.equal(buttons.length, labels.length)
+  for (const m of buttons) assert.equal(m[1], m[4].startsWith('High, ') ? 'hm3-ticker-high' : 'hm3-ticker-mid', m[4])
+  assert.ok(buttons.some(m => m[1] === 'hm3-ticker-mid'), 'a Medium item is present')
+  assert.ok(!/hm3-tag/.test(bar), 'no High / Medium pill in the ticker')
+  assert.ok(!/<button[^>]*>[^]*?>(High|Medium)<\/span>/.test(bar), 'no High / Medium text inside an item')
   assert.ok(!/Microsoft low-importance/.test(bar), 'Low never appears')
   assert.ok(!/Coty story outside/.test(bar), 'the 30 min window is respected')
   assert.ok(!/hm3-pct|vbp|\$\d|▲|▼/.test(bar), 'no price, change or volume on ticker items')
@@ -178,7 +185,7 @@ test('news ticker: clicking an item selects that ticker like its tile (side pane
     // The ticker's own buttons call onSelect with the item's ticker.
     let picked: string | null = null
     const bar = hooked(NewsTicker as any, { ...t1.props, onSelect: (t: string) => { picked = t } })()
-    const buttons = findAll(bar, el => el.type === 'button' && el.props.className === 'hm3-ticker-item')
+    const buttons = findAll(bar, el => el.type === 'button' && String(el.props.className).startsWith('hm3-ticker-item '))
     assert.ok(buttons.length > 0)
     buttons[0].props.onClick()
     assert.equal(picked, 'NVDA US')
@@ -188,9 +195,22 @@ test('news ticker: clicking an item selects that ticker like its tile (side pane
     assert.equal(findAll(tree, el => el.type === NewsTicker)[0].props.sel, 'NVDA US')
     const html = renderToStaticMarkup(tree)
     assert.match(html, /<aside class="viz-side"><h3>NVDA<\/h3>/)
-    assert.match(html, /<button class="hm3-ticker-item" aria-pressed="true"[^>]*aria-label="High, NVDA, /)
+    assert.match(html, /<button class="hm3-ticker-item hm3-ticker-high" aria-pressed="true"[^>]*aria-label="High, NVDA, /)
     assert.ok(JSON.parse(store.get(LAST_SEEN_KEY)!)['NVDA US'] > 0, 'opening it marks it seen (its NEW clears)')
   } finally { delete (globalThis as any).localStorage }
+})
+
+test('news ticker style: 0.9rem text in a 36px line, red / amber item text by theme, neutral label and bullet (Michael, Dec 17)', () => {
+  const css = readFileSync(new URL('../heatmap3/heatmap3.css', import.meta.url), 'utf8')
+  assert.match(css, /\.hm3-ticker \{[^}]*height: 36px;[^}]*font-size: 0\.9rem;/)
+  assert.match(css, /\.hm3-ticker-item\.hm3-ticker-high \{ color: var\(--hm3-flag-high\); \}/)
+  assert.match(css, /\.hm3-ticker-item\.hm3-ticker-mid \{ color: var\(--hm3-flag-mid\); \}/)
+  // Dark: #f87171 / #fbbf24; light (class or system preference): #dc2626 / #b45309.
+  assert.match(css, /^\.hm3 \{[^}]*--hm3-flag-high: #f87171; --hm3-flag-mid: #fbbf24;/m)
+  assert.match(css, /:root\.light \.hm3 \{[^}]*--hm3-flag-high: #dc2626; --hm3-flag-mid: #b45309;/)
+  assert.match(css, /:root:not\(\.dark\) \.hm3 \{[^}]*--hm3-flag-high: #dc2626; --hm3-flag-mid: #b45309;/)
+  assert.match(css, /\.hm3-ticker \{[^}]*color: var\(--text-primary\);/, 'the "Latest news" label stays --text-primary')
+  assert.match(css, /\.hm3-ticker-sep \{[^}]*color: var\(--text-muted\);/, 'neutral bullet')
 })
 
 test('news ticker: stands still; moves one slot only for a new story (no loop, nothing rerun)', () => {
