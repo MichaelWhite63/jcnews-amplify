@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import type { BlockTrade } from '../amplify/functions/volume-ingest/blockTrades'
 import { displayTimeOf } from './djStory'
 import { isNewArticle } from './newArticle'
 import { groupStories } from './watchlistGroups'
@@ -10,12 +11,25 @@ import './watchlistViz.css'
 
 export * from './timelineParts'
 
+export interface WatchlistTimelineProps extends WatchlistVizProps {
+  /** Block trades the parent keeps loaded (null: none yet, or not available). Left out: the Timeline loads its own. */
+  blocks?: BlockTrade[] | null
+}
+
 /**
  * The Watchlist Timeline: with block trades once they have loaded, otherwise (turned off, not deployed yet, refused,
  * or still loading) the news-only view below, unchanged.
  */
-export default function WatchlistTimeline(props: WatchlistVizProps) {
-  const blocks = useBlockTrades(props.watching, props.nowMs)
+export default function WatchlistTimeline({ blocks, ...props }: WatchlistTimelineProps) {
+  return blocks === undefined ? <SelfLoadingTimeline {...props} /> : <TimelineView {...props} blocks={blocks} />
+}
+
+/** Its own component, so the hook (a second load and subscription) does not run when the parent passes the blocks. */
+function SelfLoadingTimeline(props: WatchlistVizProps) {
+  return <TimelineView {...props} blocks={useBlockTrades(props.watching, props.nowMs)} />
+}
+
+function TimelineView({ blocks, ...props }: WatchlistVizProps & { blocks: BlockTrade[] | null }) {
   return blocks ? <BlockTimeline {...props} blocks={blocks} /> : <NewsTimeline {...props} />
 }
 

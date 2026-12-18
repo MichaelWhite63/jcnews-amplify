@@ -7,7 +7,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { BlockTrade } from '../../../amplify/functions/volume-ingest/blockTrades'
 import type { NewsArticle } from '../../djStory'
-import { NewsTimeline } from '../../WatchlistTimeline'
+import WatchlistTimeline, { NewsTimeline } from '../../WatchlistTimeline'
 import BlockTimeline from '../timeline/BlockTimeline'
 import { TipEntry } from '../timeline/MarkDetails'
 import { TimelinePanel } from '../timeline/TimelinePanel'
@@ -115,6 +115,16 @@ test('without block data: the news-only Timeline, with the story under the lanes
   const html = withStorage({}, () => renderToStaticMarkup(createElement(NewsTimeline, props)))
   assert.ok(!/tlb|Layers|Min block|Block/.test(html))
   assert.match(html, /Select a dot or a headline to open the story\./)
+})
+
+test('blocks passed by the parent show in the first render, without the hook', () => {
+  // Rendered without an AccessProvider: useBlockTrades would throw here.
+  const first = (blocks: BlockTrade[] | null) => withStorage({}, () => renderToStaticMarkup(createElement(WatchlistTimeline, { ...props, blocks })))
+  assert.equal(first(BLOCKS), render())
+  assert.equal(xs(first(BLOCKS)).length, 4)
+  assert.equal(first(null), withStorage({}, () => renderToStaticMarkup(createElement(NewsTimeline, props))), 'null: news only')
+  // Left out: the Timeline loads its own blocks (the hook runs, and asks for the session).
+  assert.throws(() => withStorage({}, () => renderToStaticMarkup(createElement(WatchlistTimeline, props))), /AccessProvider/)
 })
 
 test('timing only: no wording that connects a headline and a block', () => {

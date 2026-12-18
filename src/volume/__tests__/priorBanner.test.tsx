@@ -1,5 +1,5 @@
 // Volume page "prior session" banner (CLAUDE_PROMPT_VOLUME_PRIOR_DAY_BANNER.md): solid amber, two lines, dated
-// "Tue Dec 15"; not for the detector's own 'pre' session. Also the "As of" line, the dimming CSS and the colours.
+// "Tue Dec 15"; not for the detector's own 'pre' session. Also the page without an "As of" line, the dimming CSS and the colours.
 // Run with the CSS stub: node --import tsx --import ./src/volume/__tests__/cssStub.mjs --test ...
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -71,18 +71,17 @@ test('other phases never get the prior banner', () => {
   }
 })
 
-test('"As of" line: dated and amber while prior data shows; unchanged otherwise; page is dimmed', () => {
+test('page: the banner alone says how old the data is (no "As of" line); dimmed before the open', () => {
   const props = (f: VolumeFeed) => ({
     feed: f, nowMs: Date.parse('2026-12-16T12:13:00Z'), displayTicker: (t: string) => t, interestFeed: [],
     renderStory: () => null, loadTickerNews: async () => [], onOpenNews: () => {}, focusTicker: null, onFocusHandled: () => {},
   })
   const pre = renderToStaticMarkup(<VolumePage {...props(feedOf('premarket', CLOSE_TUE))} />)
-  assert.match(pre, /<span class="vol-asof--prior">As of <b>Tue Dec 15 16:29:50 ET<\/b> \(prior session\)<\/span>/)
+  assert.match(pre, /PRIOR SESSION — Tue Dec 15 closing volume/)
   assert.match(pre, /class="viz vol vol--dim"/)
-  assert.ok(!pre.includes('(premarket)'))
   const ownPre = renderToStaticMarkup(<VolumePage {...props(feedOf('premarket', { sessionDate: '2026-12-16', asOf: '2026-12-16T12:10:00Z', session: 'pre' }))} />)
-  assert.match(ownPre, /As of <b>07:10:00 ET<\/b> \(premarket\)/)
-  assert.ok(!ownPre.includes('vol-asof--prior'))
+  assert.match(ownPre, /Market not open\. Volume starts after 09:45 ET\./)
+  for (const html of [pre, ownPre]) assert.ok(!/As of|Flag: normal/.test(html))
 })
 
 test('colours: CSS uses PRIOR_COLORS; text >= 4.5:1 in both themes', () => {
@@ -93,14 +92,10 @@ test('colours: CSS uses PRIOR_COLORS; text >= 4.5:1 in both themes', () => {
   assert.ok(css.includes(`border: 2px solid ${c.accent}; border-left-width: 8px;`), 'thick left accent')
   // Heatmap III: the same solid weight, inverted neutral (amber means Medium importance on that map).
   assert.match(hm3, /\.hm3-banner--prior \{ border: 2px solid var\(--text-primary\); border-left-width: 8px; background: var\(--text-primary\); color: var\(--bg-primary\);/)
-  assert.ok(css.includes(`.vol-asof--prior, .vol-asof--prior b { color: ${c.asOfDark};`))
-  assert.equal(css.split(`.vol-asof--prior b { color: ${c.asOfLight}; }`).length - 1, 2, '.light and prefers light')
   assert.ok(!/vol-banner--prior[^}]*animation/.test(css) && !/hm3-banner--prior[^}]*animation/.test(hm3), 'static')
   assert.match(css, /\.vol-banner--prior \{ position: sticky; top: 0;/)
   assert.ok(contrastRatio(c.text, c.fill) >= 4.5)
   assert.ok(contrastRatio('#0d0f14', '#f0f2f8') >= 4.5 && contrastRatio('#f4f5f9', '#111827') >= 4.5, 'Heatmap III inverted pair')
-  for (const bg of ['#0d0f14', '#181b25']) assert.ok(contrastRatio(c.asOfDark, bg) >= 4.5, `dark ${bg}`)
-  for (const bg of ['#f4f5f9', '#ffffff']) assert.ok(contrastRatio(c.asOfLight, bg) >= 4.5, `light ${bg}`)
 })
 
 test('dimming fades and desaturates the rows, header, detail ratio, sparkline and panels', () => {

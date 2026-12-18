@@ -21,6 +21,7 @@ import WatchlistTimeline, { Segmented } from './WatchlistTimeline'
 import { headlineOf, sectionTip } from './heatmapHeadlineTip'
 import { titleOwner } from './volume/titleOwner'
 import { VOLUME_DEV_API, VOLUME_PAGE_ON } from './volume/flag'
+import { useBlockTrades } from './volume/timeline/useBlockTrades'
 import { useVolumeFeed } from './volume/useVolumeFeed'
 import { appsyncTransport, devTransport } from './volume/volumeTransport'
 import './App.css'
@@ -65,8 +66,8 @@ const WatchlistHeatmapIII = VOLUME_PAGE_ON ? lazy(() => import('./volume/heatmap
 const VolumeChip = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip')) : null
 const VolumeNavCount = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip').then(m => ({ default: m.VolumeNavCount }))) : null
 
-/** Views without a page title above them (Watchlist, Watchlist Timeline, Watchlist Heatmap III). */
-const WATCHLIST_VIEWS = new Set(['interest_list', 'watchlist_timeline', 'watchlist_heatmap3'])
+/** Views without a header row above them: Watchlist, Timeline, Heatmap and Volume. */
+const WATCHLIST_VIEWS = new Set(['interest_list', 'watchlist_timeline', 'watchlist_heatmap3', 'volume'])
 
 const VIEW_TO_SCREEN_KEY: Record<string, string> = {
   oil_news:        'oil',
@@ -166,6 +167,8 @@ function App() {
     sessionKey: access.session,
     makeTransport: () => (VOLUME_DEV_API ? devTransport(VOLUME_DEV_API) : appsyncTransport(client, authOpts)),
   })
+  // Block trades live at App level too, so the Timeline has its X marks at once when its tab is opened again.
+  const blockTrades = useBlockTrades(interestTickers, nowMs)
   const [volumeFocus, setVolumeFocus] = useState<string | null>(null)
   const [importanceFilter, setImportanceFilter] = useState<string>('All')
   const [zxyzTypeFilter, setZxyzTypeFilter] = useState<string>('Both')
@@ -820,8 +823,8 @@ function App() {
           <button className="access-bar-signout" onClick={access.signOut}>Sign out</button>
         </div>
       ) : WATCHLIST_VIEWS.has(activeView) ? null : (
-        // The watchlist screens have no header row at all (no title; Sign out moves to the top of the right column),
-        // so the heatmap / table starts at the top of the page.
+        // The watchlist screens and Volume have no header row at all (no title; Sign out moves to the top of the right
+        // column), so their controls / table start at the top of the page.
         <div className="dj-table-header">
           <h2 className="dj-table-title">
             {viewTitle(activeView)}
@@ -866,6 +869,7 @@ function App() {
               watching={interestTickers}
               displayTicker={displayTicker}
               renderStory={renderInterestStory}
+              blocks={blockTrades}
             />
           ) : activeView === 'interest_list' ? (
             <>

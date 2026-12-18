@@ -6,8 +6,8 @@ import { fmtTimeET, Segmented } from '../WatchlistTimeline'
 import type { VolumeFeed } from './useVolumeFeed'
 import { useSavedSetting } from './useSavedSetting'
 import {
-  barFraction, BAR_CAP, buildRow, fmtClockEt, fmtRatio, marketTilt, MARKET_KEEP, MARKET_PAGE, OTHER_ON, RESORT_MS,
-  selectRows, spikeLabel, spikesByTicker, stableOrder, TIER_MARK, TIER_NAME, WATCH_ON,
+  barFraction, BAR_CAP, buildRow, fmtClockEt, fmtRatio, MARKET_KEEP, MARKET_PAGE, RESORT_MS,
+  selectRows, spikeLabel, spikesByTicker, stableOrder, TIER_MARK, TIER_NAME,
   type FeedState, type NewsFilter, type Phase, type RowQuery, type Scope, type ShowFilter, type SortKey, type SpikeFilter, type VolRow,
 } from './volumeModel'
 import { SpikeFeed, VolumeHeatmap, VolumeSparkline } from './volumeParts'
@@ -210,7 +210,6 @@ export default function VolumePage(p: VolumePageProps) {
   const phase = feed.phase
   const st = feed.state.status
   const dim = phase === 'stale' || phase === 'premarket' || phase === 'offline'
-  const tilt = marketTilt(st)
   const count20 = st?.countAtOrAbove?.['2.0'] ?? null
   const select = (t: string) => setSelected(prev => (prev === t ? null : t))
   const recentNews = useMemo(() => recentStories(p.interestFeed.map(a => ({ ticker: a.ticker, level: levelOf(a.importance), ms: shownMs(a) })), nowMs),
@@ -258,15 +257,6 @@ export default function VolumePage(p: VolumePageProps) {
 
   return (
     <div className={`viz vol${dim ? ' vol--dim' : ''}`}>
-      <div className="viz-toolbar">
-        <p className="viz-sub">
-          {st && showsPriorSession(phase, st) ? <span className="vol-asof--prior">As of <b>{fmtSessionDay(st.sessionDate)} {fmtClockEt(st.asOf)} ET</b> (prior session)</span>
-            : st ? <>As of <b>{fmtClockEt(st.asOf)} ET</b> ({phase === 'live' ? 'live' : phase})</> : feed.error ?? 'Waiting for volume data…'}
-          {tilt.median !== null && <> · Market tilt: median <b>{fmtRatio(tilt.median)}</b>{tilt.relativeMode ? ' (busy day: "rel" = ratio ÷ median)' : ''}</>}
-          {' '}· Flag: normal 1.0x | watchlist {WATCH_ON.toFixed(1)}x | others {OTHER_ON.toFixed(1)}x
-        </p>
-        {outOfOrder && <button className="viz-close" onClick={() => setResortTick(t => t + 1)}>Apply sort</button>}
-      </div>
       <div className="viz-controls">
         <Segmented label="Scope" options={SCOPES} value={scope} onChange={(v) => { setScope(v); setMarketLimit(MARKET_PAGE) }} />
         <Segmented label="Show" options={SHOWS} value={show} onChange={setShow} />
@@ -277,6 +267,7 @@ export default function VolumePage(p: VolumePageProps) {
           <span className="viz-ctl-label">Find</span>
           <input className="vol-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Ticker" aria-label="Find ticker" />
         </label>
+        {outOfOrder && <button className="viz-close" onClick={() => setResortTick(t => t + 1)}>Apply sort</button>}
       </div>
       <div className="viz-legend">
         <span><i className="vol-mark-key one" />1.0x normal</span>
