@@ -1,13 +1,14 @@
 /**
  * PHASE B ONLY (talks to a DEPLOYED AppSync API; never run in Phase A).
  * Checks that the identity pool's GUEST credentials (what any holder of amplify_outputs.json can get) can neither
- * publish volume batches nor read the volume snapshot. Prints outcomes only: never the URL, ids or credentials.
+ * publish volume batches or block trades nor read the volume snapshot or the block trades. Prints outcomes only: never the URL, ids or credentials.
  *
  *   node amplify/scripts/volume/guest-auth-check.mjs --outputs ~/jcnews-sandbox-outputs/amplify_outputs.json
  *
  * --outputs is required, so the target API is always chosen explicitly (sandbox first, production in B5).
- * The publish attempt is a status-only batch for 2000-01-01 (harmless even if it were accepted; TTL removes it).
- * Expect: both attempts REJECTED. Exit code 0 = both rejected, 1 = something got through, 2 = setup problem.
+ * The publish attempts are a status-only batch and an empty block list for 2000-01-01 (harmless even if they were
+ * accepted; TTL removes the status).
+ * Expect: all attempts REJECTED. Exit code 0 = all rejected, 1 = something got through, 2 = setup problem.
  */
 import { readFileSync } from 'node:fs';
 import { AwsClient } from 'aws4fetch';
@@ -48,5 +49,9 @@ const publish = await attempt('guest publishVolumeBatch',
   { s: { sessionDate: '2000-01-01', asOf: '2000-01-01T00:00:00Z', session: 'closed' } });
 const read = await attempt('guest getVolumeSnapshot',
   'query { getVolumeSnapshot(tickers: []) { sessionDate } }', {});
-console.log('guest onVolumeBatch: check in the AppSync console (Queries, IAM) or with the UI signed out; the handler rejects identity-pool subscribers');
-process.exit(publish && read ? 0 : 1);
+const publishBlocks = await attempt('guest publishBlockTrades',
+  'mutation($d: AWSDate!) { publishBlockTrades(sessionDate: $d, blocks: []) { sessionDate } }', { d: '2000-01-01' });
+const readBlocks = await attempt('guest getBlockTrades',
+  'query($d: AWSDate) { getBlockTrades(sessionDate: $d, tickers: []) { sessionDate } }', { d: '2000-01-01' });
+console.log('guest onVolumeBatch / onBlockTrades: check in the AppSync console (Queries, IAM) or with the UI signed out; the handler rejects identity-pool subscribers');
+process.exit(publish && read && publishBlocks && readBlocks ? 0 : 1);

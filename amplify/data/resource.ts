@@ -345,6 +345,58 @@ export const schema = a.schema({
     .returns(a.ref('VolumeSnapshot'))
     .authorization((allow) => [allow.custom()])
     .handler(a.handler.function(volumeIngest)),
+
+  // ── Block trades on the Watchlist Timeline (functions/volume-ingest/blockTrades.ts) ──
+  // Source-agnostic: `source` is for diagnostics only. `size` is shares (Float: AppSync Int is 32-bit).
+  BlockTrade: a.customType({
+    tradeId:    a.string().required(),         // "<sessionDate>:<ticker>:<exchange>:<sequence>", the dedupe key
+    ticker:     a.string().required(),         // "XXX US"
+    timestamp:  a.datetime().required(),       // SIP time of the print (UTC)
+    size:       a.float().required(),
+    price:      a.float().required(),
+    notional:   a.float(),                     // information only
+    exchange:   a.integer(),
+    isDarkPool: a.boolean(),                   // reported through a FINRA TRF
+    conditions: a.integer().array(),
+    pctAdv:     a.float(),                     // % of the 20-day average daily volume
+    source:     a.string(),
+    session:    a.string(),                    // 'pre' | 'rth' | 'post'
+    side:       a.string(),                    // 'buy' | 'sell' | 'unknown'
+    sideMethod: a.string(),                    // 'nbbo' | 'tick' | 'unknown'
+    correction: a.string(),                    // 'cancel' | 'correct'
+  }),
+
+  BlockTradeBatch: a.customType({
+    sessionDate: a.date(),
+    blocks:      a.ref('BlockTrade').array(),
+  }),
+
+  // Producer -> AppSync. IAM only, and the handler checks the caller's ARN (like publishVolumeBatch).
+  publishBlockTrades: a
+    .mutation()
+    .arguments({
+      sessionDate: a.date().required(),
+      blocks:      a.ref('BlockTrade').array(),
+    })
+    .returns(a.ref('BlockTradeBatch'))
+    .authorization((allow) => [allow.guest()])
+    .handler(a.handler.function(volumeIngest)),
+
+  onBlockTrades: a
+    .subscription()
+    .for(a.ref('publishBlockTrades'))
+    .authorization((allow) => [allow.custom()])
+    .handler(a.handler.function(volumeIngest)),
+
+  getBlockTrades: a
+    .query()
+    .arguments({
+      sessionDate: a.date(),
+      tickers:     a.string().array(),
+    })
+    .returns(a.ref('BlockTradeBatch'))
+    .authorization((allow) => [allow.custom()])
+    .handler(a.handler.function(volumeIngest)),
 });
 
 export type Schema = ClientSchema<typeof schema>;

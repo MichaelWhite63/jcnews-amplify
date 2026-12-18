@@ -5,6 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parse, type FieldDefinitionNode, type ObjectTypeDefinitionNode } from 'graphql'
+import { BLOCK_FIELDS } from '../blockTrades'
 import { appsyncGraphqlSchema, generatedSchema } from './generatedSchema'
 
 function rootField(sdl: string, type: 'Query' | 'Mutation' | 'Subscription', name: string): FieldDefinitionNode {
@@ -60,4 +61,36 @@ test('generated AppSync schema: argument shapes and input type names the publish
   assert.equal(field('VolumeStatusInput', 'countAtOrAbove'), 'AWSJSON')
   assert.equal(field('VolumeAlert', 'cumVol'), 'Float', 'volumes are Float (Int is 32-bit)')
   assert.equal(field('VolumeAlertInput', 'detectedAt'), 'AWSDateTime!')
+})
+
+test('block trades: publish is guest IAM only, reads are custom (Lambda authorizer) only', () => {
+  const { transformSdl, appsyncSdl } = generatedSchema()
+  const rule = (name: string) => /@auth\(rules: \[(.*?)\]\)/.exec(transformSdl.split('\n').find(l => l.trimStart().startsWith(`${name}(`) || l.trimStart().startsWith(`${name}:`))!)?.[1]
+  assert.equal(rule('publishBlockTrades'), '{allow: public, provider: iam}')
+  assert.equal(rule('getBlockTrades'), '{allow: custom}')
+  assert.equal(rule('onBlockTrades'), '{allow: custom}')
+  assert.deepEqual(directives(rootField(appsyncSdl, 'Mutation', 'publishBlockTrades')), ['aws_iam'], 'never reachable with a browser session')
+  // Same as the volume reads: Gen 2 adds @aws_iam, the handler rejects identity-pool (guest) callers.
+  assert.deepEqual(directives(rootField(appsyncSdl, 'Query', 'getBlockTrades')), ['aws_iam', 'aws_lambda'])
+  const on = rootField(appsyncSdl, 'Subscription', 'onBlockTrades')
+  assert.deepEqual(directives(on), ['aws_iam', 'aws_lambda', 'aws_subscribe'])
+  assert.match(JSON.stringify(on.directives!.find(d => d.name.value === 'aws_subscribe')!.arguments), /publishBlockTrades/)
+})
+
+test('block trades: argument shapes, input type name and fields', () => {
+  const s = appsyncGraphqlSchema()
+  const pub = s.getMutationType()!.getFields().publishBlockTrades
+  assert.deepEqual(pub.args.map(a => `${a.name}: ${a.type}`), ['sessionDate: AWSDate!', 'blocks: [BlockTradeInput]'])
+  const get = s.getQueryType()!.getFields().getBlockTrades
+  assert.deepEqual(get.args.map(a => `${a.name}: ${a.type}`), ['sessionDate: AWSDate', 'tickers: [String]'])
+  for (const t of [pub.type, get.type, s.getSubscriptionType()!.getFields().onBlockTrades.type]) assert.equal(String(t), 'BlockTradeBatch')
+  const types = (t: string) => Object.fromEntries(Object.entries((s.getType(t) as any).getFields()).map(([k, f]: any) => [k, String(f.type)]))
+  for (const t of ['BlockTrade', 'BlockTradeInput']) {
+    assert.deepEqual(Object.keys(types(t)), [...BLOCK_FIELDS], t)
+    assert.deepEqual(types(t), {
+      tradeId: 'String!', ticker: 'String!', timestamp: 'AWSDateTime!', size: 'Float!', price: 'Float!', notional: 'Float',
+      exchange: 'Int', isDarkPool: 'Boolean', conditions: '[Int]', pctAdv: 'Float', source: 'String', session: 'String',
+      side: 'String', sideMethod: 'String', correction: 'String',
+    })
+  }
 })

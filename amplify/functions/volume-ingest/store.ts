@@ -9,9 +9,11 @@
  * spike kept separately (sessionDate#ticker#time). Plus one status per session date and a pointer to the
  * latest session date.
  */
+import type { BlockStore } from './blockService'
+import { supersedes, type BlockTrade } from './blockTrades'
 import type { CurvePoint, TickerCurve, VolumeAlert, VolumeStatus } from './types'
 
-export interface VolumeStore {
+export interface VolumeStore extends BlockStore {
   /** Session date of the newest status written, or null if nothing was ever written. */
   latestSessionDate(): Promise<string | null>
   getStatus(sessionDate: string): Promise<VolumeStatus | null>
@@ -31,11 +33,13 @@ interface Day {
   latest: Map<string, VolumeAlert>
   curves: Map<string, CurvePoint[]>
   spikes: Map<string, VolumeAlert>
+  /** Block trades by tradeId (cancelled ones stay as markers). */
+  blocks: Map<string, BlockTrade>
 }
 
 export interface MemoryDump {
   latestSessionDate: string | null
-  days: Record<string, { status: VolumeStatus | null; latest: VolumeAlert[]; curves: TickerCurve[]; spikes: VolumeAlert[] }>
+  days: Record<string, { status: VolumeStatus | null; latest: VolumeAlert[]; curves: TickerCurve[]; spikes: VolumeAlert[]; blocks?: BlockTrade[] }>
 }
 
 /** In-memory store. Keeps the last `keepDays` session dates (like the ~3 day TTL of the table). */
@@ -48,7 +52,7 @@ export class MemoryVolumeStore implements VolumeStore {
   protected day(date: string): Day {
     let d = this.days.get(date)
     if (!d) {
-      d = { status: null, latest: new Map(), curves: new Map(), spikes: new Map() }
+      d = { status: null, latest: new Map(), curves: new Map(), spikes: new Map(), blocks: new Map() }
       this.days.set(date, d)
       const dates = [...this.days.keys()].sort()
       for (const old of dates.slice(0, Math.max(0, dates.length - this.keepDays))) this.days.delete(old)
@@ -94,6 +98,25 @@ export class MemoryVolumeStore implements VolumeStore {
   }
   async getSpikes(date: string) { return [...(this.days.get(date)?.spikes.values() ?? [])] }
 
+  async putBlocks(date: string, blocks: BlockTrade[]) {
+    const d = this.day(date)
+    const changed: BlockTrade[] = []
+    for (const b of blocks) {
+      if (!supersedes(d.blocks.get(b.tradeId), b)) continue
+      d.blocks.set(b.tradeId, b)
+      changed.push(b)
+    }
+    if (changed.length) this.changed()
+    return changed
+  }
+  async getBlocks(date: string, tickers: string[]) {
+    const want = new Set(tickers)
+    return [...(this.days.get(date)?.blocks.values() ?? [])].filter(b => want.has(b.ticker))
+  }
+  async latestBlockDate() {
+    return [...this.days].filter(([, d]) => d.blocks.size).map(([date]) => date).sort().pop() ?? null
+  }
+
   dump(): MemoryDump {
     const days: MemoryDump['days'] = {}
     for (const [date, d] of this.days) {
@@ -102,6 +125,7 @@ export class MemoryVolumeStore implements VolumeStore {
         latest: [...d.latest.values()],
         curves: [...d.curves.entries()].map(([ticker, points]) => ({ ticker, points })),
         spikes: [...d.spikes.values()],
+        blocks: [...d.blocks.values()],
       }
     }
     return { latestSessionDate: this.latestDate, days }
@@ -116,6 +140,7 @@ export class MemoryVolumeStore implements VolumeStore {
         latest: new Map((d.latest ?? []).map(a => [a.ticker, a])),
         curves: new Map((d.curves ?? []).map(c => [c.ticker, c.points])),
         spikes: new Map((d.spikes ?? []).map(s => [s.alertId, s])),
+        blocks: new Map((d.blocks ?? []).map(b => [b.tradeId, b])),
       })
     }
   }

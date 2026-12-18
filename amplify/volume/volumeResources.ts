@@ -6,7 +6,8 @@
  *     - DynamoDB table: on-demand, pk/sk strings, TTL `ttl`, no streams, no PITR, destroyed with the stack (3-day data)
  *     - IAM user for the Mac publisher, no access key (created by hand in Phase B), no inline policy
  *   policyScope (the data stack, next to the API):
- *     - the publisher's only policy: appsync:GraphQL on .../types/Mutation/fields/publishVolumeBatch of this API
+ *     - the publisher's only policy: appsync:GraphQL on the publishVolumeBatch and publishBlockTrades mutation fields of
+ *       this API (block trades use the same table, Lambda and publisher user)
  *   volumeIngest Lambda (function stack):
  *     - VOLUME_TABLE, VOLUME_PUBLISHER_ARNS (the user's ARN) and GetItem/PutItem/BatchGetItem/BatchWriteItem/Query on
  *       the table only
@@ -25,6 +26,9 @@ import type { Construct } from 'constructs'
 export const VOLUME_TABLE_ACTIONS = [
   'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:BatchGetItem', 'dynamodb:BatchWriteItem', 'dynamodb:Query',
 ] as const
+
+/** The only mutations the Mac publisher may call. */
+export const PUBLISHER_FIELDS = ['publishVolumeBatch', 'publishBlockTrades'] as const
 
 export interface VolumeResourceProps {
   /** Holds the table and the publisher user. */
@@ -55,12 +59,12 @@ export function addVolumeResources(p: VolumeResourceProps) {
     description: 'IAM user for the Mac volume publisher (create its access key by hand, Phase B2)',
   })
 
-  const fieldArn = Stack.of(p.policyScope).formatArn({
-    service: 'appsync', resource: 'apis', resourceName: `${p.apiId}/types/Mutation/fields/publishVolumeBatch`,
-  })
+  const fieldArns = PUBLISHER_FIELDS.map(field => Stack.of(p.policyScope).formatArn({
+    service: 'appsync', resource: 'apis', resourceName: `${p.apiId}/types/Mutation/fields/${field}`,
+  }))
   new Policy(p.policyScope, 'VolumePublisherAppSyncPolicy', {
     users: [publisher],
-    statements: [new PolicyStatement({ actions: ['appsync:GraphQL'], resources: [fieldArn] })],
+    statements: [new PolicyStatement({ actions: ['appsync:GraphQL'], resources: fieldArns })],
   })
 
   p.lambda.addToRolePolicy(new PolicyStatement({ actions: [...VOLUME_TABLE_ACTIONS], resources: [table.tableArn] }))

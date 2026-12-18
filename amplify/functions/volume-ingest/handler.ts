@@ -3,6 +3,10 @@
  *   publishVolumeBatch (IAM only): validate, store, return the batch (AppSync then pushes it to onVolumeBatch)
  *   onVolumeBatch      (session):  subscription event, returns null like onNewArticle
  *   getVolumeSnapshot  (session):  latest state per ticker + curves + today's spikes
+ * and the Watchlist Timeline's block trades, with the same publisher and reader checks:
+ *   publishBlockTrades (IAM only): validate, store by tradeId, return the new / corrected blocks (-> onBlockTrades)
+ *   onBlockTrades      (session):  subscription event, returns null
+ *   getBlockTrades     (session):  the session's stored blocks of the requested tickers
  *
  * The table name comes from VOLUME_TABLE; without it the handler stores nothing and the snapshot is empty. The
  * table, its IAM grant, VOLUME_TABLE and VOLUME_PUBLISHER_ARNS are wired in amplify/volume/volumeResources.ts.
@@ -12,6 +16,8 @@
  * IAM ARN against VOLUME_PUBLISHER_ARNS (authorizePublisher). Fail closed: unset or empty rejects every publish.
  * VOLUME_ALLOW_ANY_PUBLISHER=true is a LOCAL/TEST switch only; backend.ts never sets it.
  */
+import { ingestBlocks, readBlocks } from './blockService'
+import { validateBlockBatch } from './blockTrades'
 import { DynamoVolumeStore } from './dynamoStore'
 import { dynamoFromEnv } from './dynamoHttp'
 import { ingestBatch, readSnapshot } from './service'
@@ -64,7 +70,7 @@ const publisherCheck = (event: any): PublisherCheck => authorizePublisher(
 
 export const handler = async (event: any) => {
   const field: string | undefined = event?.fieldName ?? event?.info?.fieldName
-  if (event?.typeName === 'Subscription' || field === 'onVolumeBatch') {
+  if (event?.typeName === 'Subscription' || field === 'onVolumeBatch' || field === 'onBlockTrades') {
     const r = authorizeReader(event?.identity)
     if (!r.ok) { console.warn(`[volume] subscribe rejected: ${r.reason}`); throw new Error('Unauthorized') }
     return null
@@ -100,6 +106,29 @@ export const handler = async (event: any) => {
       const s = getStore()
       if (!s) return toGraphqlSnapshot(EMPTY_SNAPSHOT)
       return toGraphqlSnapshot(await readSnapshot(s, event.arguments ?? {}))
+    }
+    case 'publishBlockTrades': {
+      const auth = publisherCheck(event)
+      if (!auth.ok) {
+        console.warn(`[blocks] publish rejected: ${auth.reason}`)
+        throw new Error('Unauthorized')
+      }
+      const v = validateBlockBatch(event.arguments)
+      if (!v.ok) {
+        console.warn(`[blocks] rejected batch: ${v.errors[0]}`)
+        throw new Error(`Invalid block batch: ${v.errors.join('; ')}`)
+      }
+      if (v.droppedCount) console.warn(`[blocks] dropped ${v.droppedCount} block(s): ${JSON.stringify(v.dropped)}`)
+      const s = getStore()
+      // Unlike a volume batch, a failed write fails the publish: nothing repeats a block later, so the producer must
+      // send it again (safe, the store dedupes by tradeId).
+      return s ? ingestBlocks(s, v.sessionDate, v.blocks) : { sessionDate: v.sessionDate, blocks: v.blocks }
+    }
+    case 'getBlockTrades': {
+      const r = authorizeReader(event?.identity)
+      if (!r.ok) { console.warn(`[blocks] read rejected: ${r.reason}`); throw new Error('Unauthorized') }
+      const s = getStore()
+      return s ? readBlocks(s, event.arguments ?? {}) : { sessionDate: null, blocks: [] }
     }
     default:
       throw new Error(`Unknown operation: ${field}`)

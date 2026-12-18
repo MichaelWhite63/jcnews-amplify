@@ -3,12 +3,17 @@
  *
  *   POST /publishVolumeBatch   detector / fake publisher -> validate, store, push to UI clients
  *   POST /getVolumeSnapshot    UI page load -> { tickers, scope, sessionDate } -> VolumeSnapshot
- *   GET  /events               UI live updates as Server-Sent Events ("batch" events, one per poll)
+ *   POST /publishBlockTrades   block-trade producer -> { sessionDate, blocks } -> validate, store by tradeId, push new ones
+ *   POST /getBlockTrades       Watchlist Timeline load -> { sessionDate, tickers } -> { sessionDate, blocks }
+ *   GET  /events               UI live updates as Server-Sent Events ("batch" events, one per poll; "blocks" events with
+ *                              new, corrected or cancelled block trades)
  *   GET  /health               store kind, connected clients
  *
  * Uses the same validateBatch / ingestBatch / readSnapshot as the Lambda handler.
  */
 import { createServer, Server, type IncomingMessage, type ServerResponse } from 'node:http'
+import { ingestBlocks, readBlocks } from '../../functions/volume-ingest/blockService'
+import { validateBlockBatch } from '../../functions/volume-ingest/blockTrades'
 import { ingestBatch, readSnapshot } from '../../functions/volume-ingest/service'
 import type { VolumeStore } from '../../functions/volume-ingest/store'
 import type { VolumeBatch } from '../../functions/volume-ingest/types'
@@ -54,8 +59,8 @@ export function createVolumeDevServer(opts: DevServerOptions): Server & { client
   const json = (res: ServerResponse, status: number, body: unknown) =>
     res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
 
-  const broadcast = (b: VolumeBatch) => {
-    const frame = `event: batch\ndata: ${JSON.stringify(b)}\n\n`
+  const broadcast = (event: 'batch' | 'blocks', b: unknown) => {
+    const frame = `event: ${event}\ndata: ${JSON.stringify(b)}\n\n`
     for (const c of clients) c.write(frame)
   }
 
@@ -96,7 +101,7 @@ export function createVolumeDevServer(opts: DevServerOptions): Server & { client
           return
         }
         await ingestBatch(opts.store, v.batch)
-        broadcast(v.batch)
+        broadcast('batch', v.batch)
         log(`[volume-dev] batch ${summary(v.batch)} -> ${clients.size} client(s)`)
         json(res, 200, { ok: true, accepted: v.batch.alerts.length, clients: clients.size })
         return
@@ -114,6 +119,29 @@ export function createVolumeDevServer(opts: DevServerOptions): Server & { client
         })
         log(`[volume-dev] snapshot ${snap.sessionDate ?? '(empty)'}: ${snap.latest.length} names, ${snap.spikes.length} spikes`)
         json(res, 200, snap)
+        return
+      }
+
+      if (path === '/publishBlockTrades') {
+        const body = await readBody(req, MAX_PUBLISH_BYTES)
+        if (body === null) { json(res, 413, { ok: false, errors: ['batch too large'] }); return }
+        let input: unknown
+        try { input = JSON.parse(body) } catch { json(res, 400, { ok: false, errors: ['body is not JSON'] }); return }
+        const v = validateBlockBatch(input)
+        if (!v.ok) { json(res, 400, { ok: false, errors: v.errors }); return }
+        const out = await ingestBlocks(opts.store, v.sessionDate, v.blocks)
+        if (out.blocks.length) broadcast('blocks', out)
+        log(`[volume-dev] blocks ${v.sessionDate}: accepted ${v.blocks.length}, new ${out.blocks.length}, dropped ${v.droppedCount}`)
+        json(res, 200, { ok: true, accepted: v.blocks.length, changed: out.blocks.length, dropped: v.dropped, clients: clients.size })
+        return
+      }
+
+      if (path === '/getBlockTrades') {
+        const body = await readBody(req, MAX_QUERY_BYTES)
+        if (body === null) { json(res, 413, { error: 'request too large' }); return }
+        let args: any
+        try { args = JSON.parse(body || '{}') } catch { json(res, 400, { error: 'body is not JSON' }); return }
+        json(res, 200, await readBlocks(opts.store, args ?? {}))
         return
       }
 
