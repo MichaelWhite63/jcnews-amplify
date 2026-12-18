@@ -42,7 +42,7 @@ function TilePct({ pct }: { pct: number | null }) {
 }
 
 /**
- * Watchlist Heatmap II's "Volume, no news" row (under the map, above the quiet line): a neutral grey tile per watchlist
+ * Watchlist Heatmap III's "Volume, no news" row (under the map): a neutral grey tile per watchlist
  * name at 2.0x volume or more with no High/Medium news in the window. Grey on purpose: red and amber mean news.
  */
 export function VolumeOnlyTiles({ tiles, span, selected, onSelect, displayTicker }: {

@@ -1,16 +1,10 @@
-// Watchlist Heatmap (I and II): the newest headline under each section's count, in place of "High" / "Medium", and the
-// day's price change in the badge
-// (CLAUDE_PROMPT_HEATMAP_II_HEADLINE_LABEL.md).
+// Watchlist Heatmap III: the newest headline in each section, and the day's price change in the badge.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { FEED, NOW_MS, WATCHING, displayTicker, loadHeatmapII, seedSize } from './heatmapHarness'
-import type { NewsArticle } from '../../djStory'
-import type { HeatmapSectionGeom } from '../../WatchlistHeatmap'
+import { FEED, NOW_MS, WATCHING, renderHeatmap } from './heatmapHarness'
 import type { VolumeFeed } from '../useVolumeFeed'
-import { dayChangeFor, emptyFeed, type VolumeAlert } from '../volumeModel'
-import { gaugeGeom, stripeInfo } from '../stripeModel'
-import { badgePctWidth, badgeWidth } from '../../heatmapBadge'
-import { fitHeadline, HL_MAX_LINES, HL_MAX_TEXT_W, HL_MIN_SECTION_W, HL_MIN_TEXT_W } from '../../heatmapHeadlineFit'
+import { emptyFeed, type VolumeAlert } from '../volumeModel'
+import { fitHeadline, HL_MAX_LINES, HL_MAX_TEXT_W, HL_MIN_SECTION_W, HL_MIN_TEXT_W, type HeatmapSectionGeom } from '../../heatmapHeadlineFit'
 
 // ── fitHeadline ──
 
@@ -74,129 +68,50 @@ function handFeed(ratios: Record<string, number>): VolumeFeed {
   }
 }
 const volumeFeed = handFeed({ 'NVDA US': 1.5, 'AAPL US': 0.6, 'TSLA US': 3 })
-async function render(size: { w: number; h: number }, feed: NewsArticle[] = FEED) {
-  const { WatchlistHeatmap, WatchlistHeatmapII, renderToStaticMarkup, createElement } = await loadHeatmapII()
-  const viz = { feed, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null }
-  seedSize(size)
-  const plain = renderToStaticMarkup(createElement(WatchlistHeatmap, viz))
-  const html = renderToStaticMarkup(createElement(WatchlistHeatmapII, { ...viz, volumeFeed, Heatmap: WatchlistHeatmap }))
-  seedSize(null)
-  return { plain, html }
-}
 const boxOf = (html: string, tk: string) => html.match(new RegExp(`<button class="viz-box[^"]*" style="[^"]*" aria-label="${tk}:[^"]*".*?</button>`, 's'))![0]
-// A section: its count (Heatmap I; null in Heatmap II, which draws the price instead: boxPrice.test.ts), its price
-// text (Heatmap II's larger section, else null), and the label (headline) after them.
-const sec = (box: string, cls: 'high' | 'mid') => {
-  const m = box.match(new RegExp(`<div class="viz-sec ${cls}" style="[^"]*" title="([^"]*)">(?:<span class="viz-n" style="[^"]*">(\\d+)</span>)?(?:<span class="vbp [^"]*" style="[^"]*">([^<]*)(?:<span class="vbp-lbl">[^<]*</span>)?</span>)?(.*?)</div>`, 's'))!
-  return { title: m[1].replace(/&#x27;/g, "'"), n: m[2] === undefined ? null : Number(m[2]), price: m[3] ?? null, label: m[4] }
-}
+const secOf = (box: string, cls: 'high' | 'mid') => box.match(new RegExp(`<div class="viz-sec hm3-${cls}" style="[^"]*" title="([^"]*)">(.*?)</div>`, 's'))!
 
-test('large sections: the price (Heatmap II) or count (Heatmap I) and the newest headline, no "High" / "Medium" word; tooltip and aria-label', async () => {
-  const { plain, html } = await render({ w: 900, h: 520 })
+test('large sections show the newest headline of their level, and no "High" / "Medium" word', async () => {
+  const html = await renderHeatmap(volumeFeed, { size: { w: 900, h: 520 } })
   const nvda = boxOf(html, 'NVDA')
-  const hi = sec(nvda, 'high'), mid = sec(nvda, 'mid')
-  assert.deepEqual([sec(boxOf(plain, 'NVDA'), 'high').n, sec(boxOf(plain, 'NVDA'), 'mid').n], [2, 1], 'Heatmap I counts')
-  assert.equal(hi.n, null)
-  assert.equal(hi.price, '$100.00', 'Heatmap II: the price in the larger (High) section')
-  assert.match(hi.label, /^<span class="viz-hl" style="font-size:13px;max-width:\d+px;-webkit-line-clamp:\d">Nvidia wins new data-centre order<\/span>$/)
-  assert.equal(mid.n, null)
-  assert.equal(mid.price, null, 'once per box')
-  assert.match(mid.label, /^<span class="viz-hl" [^>]*>Analyst lifts Nvidia target<\/span>$/)
-  assert.equal(hi.title, 'Nvidia wins new data-centre order\n10:39 AM ET · Dow Jones\n+1 more High')
-  assert.equal(mid.title, 'Analyst lifts Nvidia target\n10:28 AM ET · Dow Jones')
-  assert.ok(nvda.includes(`aria-label="NVDA: 2 High, 1 Medium. ${stripeInfo(volumeFeed, 'NVDA US', NOW_MS).label} Price $100.00."`))
-  // No level word anywhere in a box's visible text (aria-label and titles aside), in either heatmap.
+  assert.match(secOf(nvda, 'high')[2], /<span class="viz-hl" style="font-size:\d+px;max-width:\d+px;-webkit-line-clamp:\d">Nvidia wins new data-centre order<\/span>$/)
+  assert.match(secOf(nvda, 'mid')[2], /^<span class="viz-hl" [^>]*>Analyst lifts Nvidia target<\/span>$/, 'no price: it is drawn once per box')
   const visible = (box: string) => box.replace(/ (aria-label|title)="[^"]*"/g, '')
-  for (const tk of ['NVDA', 'AAPL', 'AMD', 'MEI', 'TSLA']) {
-    assert.ok(!/viz-lbl|>High<|>Medium</.test(visible(boxOf(html, tk))), tk)
-    assert.ok(!/viz-lbl|>High<|>Medium</.test(visible(boxOf(plain, tk))), `Heatmap I ${tk}`)
-  }
-  // Heatmap I shows the same headline (it has no gauge, so its text column can be wider).
-  assert.match(boxOf(plain, 'NVDA'), /<span class="viz-hl"[^>]*>Nvidia wins new data-centre order<\/span>.*<span class="viz-hl"[^>]*>Analyst lifts Nvidia target<\/span>/s)
-  // Sizes, order and colours unchanged.
-  const shape = (h: string) => [...h.matchAll(/<button class="viz-box([^"]*)" style="(left[^"]*?height:[\d.]+px)[^"]*"[^>]*>(?:.*?)<div class="viz-secs" style="([^"]*)">/gs)]
-    .map(m => [m[1].replace(/ has-stripe| stripe-col/g, ''), m[2], m[3]].join('|'))
-  assert.deepEqual(shape(html), shape(plain))
-  assert.equal(shape(html).length, 5)
-  const flexes = (h: string) => [...h.matchAll(/<div class="viz-sec (\w+)" style="([^"]*)"/g)].map(m => `${m[1]} ${m[2]}`)
-  assert.deepEqual(flexes(html), flexes(plain))
-  assert.equal(flexes(html).length, 8)
+  for (const tk of ['NVDA', 'AAPL', 'AMD', 'MEI', 'TSLA']) assert.ok(!/>High<|>Medium</.test(visible(boxOf(html, tk))), tk)
 })
 
-test('small sections show the price (Heatmap II) or count (Heatmap I) only; tiny boxes still show nothing; the tooltip keeps the full headline', async () => {
-  const { html, plain } = await render({ w: 420, h: 360 })
-  // MEI and TSLA are ~93 px wide boxes: under the 80 px text cut once the gauge's room is taken.
+test('small sections drop the headline; boxes under 70 px show no text; the tooltip keeps the full headline', async () => {
+  const html = await renderHeatmap(volumeFeed, { size: { w: 420, h: 360 } })
   for (const [tk, cls, headline] of [['MEI', 'high', 'Methode announces restructuring'], ['TSLA', 'mid', 'Tesla deliveries preview']] as const) {
-    const s = sec(boxOf(html, tk), cls)
-    assert.equal(s.label, '', `${tk}: no headline`)
-    assert.equal(s.n, null)
-    assert.equal(sec(boxOf(plain, tk), cls).n, 1, `Heatmap I ${tk}: count only`)
-    assert.ok(s.title.startsWith(`${headline}\n`), s.title)
+    const s = secOf(boxOf(html, tk), cls)
+    assert.ok(!s[2].includes('viz-hl'), `${tk}: no headline`)
+    assert.ok(s[1].startsWith(`${headline}\n`), s[1])
   }
-  // AAPL at 233 x 144: each half is too short for 2 lines under the badge / count.
-  assert.equal(sec(boxOf(html, 'AAPL'), 'high').label, '')
-  // NVDA's big High section still gets its headline.
-  assert.match(sec(boxOf(html, 'NVDA'), 'high').label, /^<span class="viz-hl"[^>]*>Nvidia wins new data-centre order<\/span>$/)
-
-  // A box under 70 px shows no count and no label (as today), but keeps its tooltip.
   const many = Array.from({ length: 12 }, (_, i) => ({ ...FEED[0], id: 100 + i, headline: `Nvidia story ${i}` }))
   const tiny = { ...FEED[3], id: 200, ticker: 'MSFT US', headline: 'Microsoft tiny box' }
-  const { html: h2 } = await render({ w: 420, h: 360 }, [...many, tiny])
-  const msft = boxOf(h2, 'MSFT')
-  assert.ok(!msft.includes('viz-n') && !msft.includes('vhl'))
-  assert.match(msft, /title="Microsoft tiny box\n/)
-})
-
-test('headline text is plain text', async () => {
-  const feed = [{ ...FEED[0], headline: 'Nvidia <b>bold</b> & <img src=x onerror=alert(1)>' }]
-  const { html } = await render({ w: 900, h: 520 }, feed)
-  assert.ok(!html.includes('<b>bold') && !html.includes('<img'))
-  assert.match(html, /<span class="viz-hl"[^>]*>Nvidia &lt;b&gt;bold&lt;\/b&gt; &amp; &lt;img src=x onerror=alert\(1\)&gt;<\/span>/)
+  const msft = secOf(boxOf(await renderHeatmap(volumeFeed, { size: { w: 420, h: 360 }, feed: [...many, tiny] }), 'MSFT'), 'high')
+  assert.equal(msft[2], '')
+  assert.ok(msft[1].startsWith('Microsoft tiny box\n'))
 })
 
 // ── Day price change in the box badge ──
 
-test('Box badge: the day change after the ticker (coloured in Heatmap II, arrow kept); none when unknown or no ratio; a pill when the badge has no room', async () => {
+test('Box badge: the day change after the ticker (coloured, arrow kept); none when unknown or no ratio; in the meta pill when the badge has no room', async () => {
   const vf = handFeed({ 'NVDA US': 1.5, 'AAPL US': 0.6, 'TSLA US': 3, 'MEI US': 2.2 })
   vf.state.dayChange.set('NVDA US', { pct: 2.4, atMs: NOW_MS })
   vf.state.dayChange.set('AAPL US', { pct: -1.37, atMs: NOW_MS })
   vf.state.dayChange.set('MEI US', { pct: 0, atMs: NOW_MS })
   vf.state.dayChange.set('AMD US', { pct: 5, atMs: NOW_MS }) // AMD has no volume reading: not shown
-  const { WatchlistHeatmap, WatchlistHeatmapII, renderToStaticMarkup, createElement } = await loadHeatmapII()
-  const viz = { feed: FEED, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null }
-  const draw = (size: { w: number; h: number }) => {
-    seedSize(size)
-    const plain = renderToStaticMarkup(createElement(WatchlistHeatmap, viz))
-    const html = renderToStaticMarkup(createElement(WatchlistHeatmapII, { ...viz, volumeFeed: vf, Heatmap: WatchlistHeatmap }))
-    seedSize(null)
-    return { plain, html }
-  }
-  const badge = (html: string, tk: string) => boxOf(html, tk).match(/<span class="viz-box-tk" style="[^"]*">(.*?)<\/span>(?=<span class="vstripe|<span class="vdc-pill|<\/button>)/s)?.[1]
-  const { plain, html } = draw({ w: 900, h: 520 })
-  assert.equal(badge(html, 'NVDA'), 'NVDA<span class="viz-badge-pct vdc-up" style="font-size:15px">▲ +2.4%</span>')
-  assert.equal(badge(html, 'AAPL'), 'AAPL<span class="viz-badge-pct vdc-down" style="font-size:15px">▼ −1.4%</span>')
-  assert.equal(badge(html, 'MEI'), 'MEI<span class="viz-badge-pct vdc-flat" style="font-size:15px">0.0%</span>')
-  assert.equal(badge(html, 'TSLA'), 'TSLA', 'no day change known: the ticker alone')
-  assert.equal(badge(html, 'AMD'), 'AMD', 'no volume reading: no day change')
-  assert.ok(!/viz-badge-pct/.test(plain), 'Heatmap I without dayChange (flag off): no price change')
-  // Heatmap I with the day change (flag on): the same badge.
-  seedSize({ w: 900, h: 520 })
-  const withPct = renderToStaticMarkup(createElement(WatchlistHeatmap, { ...viz, dayChange: (t: string) => dayChangeFor(vf, t) }))
-  seedSize(null)
-  assert.equal(badge(withPct, 'NVDA'), 'NVDA<span class="viz-badge-pct" style="font-size:15px">▲ +2.4%</span>')
-  assert.equal(badge(withPct, 'AMD'), 'AMD')
-  assert.match(boxOf(withPct, 'NVDA'), /aria-label="NVDA: 2 High, 1 Medium\. Day change \+2\.4%\."/)
-  // Screen readers and the side panel get it too.
-  assert.match(boxOf(html, 'NVDA'), /aria-label="NVDA: 2 High, 1 Medium\. Volume 1\.5x normal[^"]* Day change \+2\.4%\."/)
-  assert.ok(!/Day change/.test(boxOf(html, 'AMD').match(/aria-label="[^"]*"/)![0]))
-  assert.ok(!/vdc-/.test(withPct), 'Heatmap I: no colour classes and no pill')
-  // Narrow boxes (MEI is ~93 px wide at 420 x 360): the badge keeps the ticker only; the short "0.0%" fits as a pill.
-  const small = draw({ w: 420, h: 360 }).html
-  assert.equal(badge(small, 'MEI'), 'MEI')
-  assert.match(boxOf(small, 'MEI'), /<span class="vdc-pill vdc-flat" style="font-size:12px" aria-hidden="true">0\.0%<\/span>/)
-  // NVDA there is 233 x 216 with a 28 px badge: badge + "▲ +2.4%" needs ~181 px, 179 px are left of the gauge, so the
-  // change moves to the pill (boxDayChange.ts).
-  assert.equal(badge(small, 'NVDA'), 'NVDA')
-  assert.ok(badgeWidth(233.33, 216, 4) + badgePctWidth(233.33, 216, '▲ +2.4%') + 4 > 233.33 - gaugeGeom(233.33, 216).reserve)
-  assert.match(boxOf(small, 'NVDA'), /<span class="vdc-pill vdc-up" style="font-size:13px" aria-hidden="true">▲ \+2\.4%<\/span>/)
+  const html = await renderHeatmap(vf, { size: { w: 900, h: 520 } })
+  const pct = (h: string, tk: string) => boxOf(h, tk).match(/<span class="viz-badge-pct (hm3-\w+)" style="[^"]*">([^<]*)<\/span>/)?.slice(1) ?? null
+  assert.deepEqual(pct(html, 'NVDA'), ['hm3-up', '▲ +2.4%'])
+  assert.deepEqual(pct(html, 'AAPL'), ['hm3-down', '▼ −1.4%'])
+  assert.deepEqual(pct(html, 'MEI'), ['hm3-flat', '0.0%'])
+  assert.equal(pct(html, 'TSLA'), null, 'no day change known: the ticker alone')
+  assert.equal(pct(html, 'AMD'), null, 'no volume reading: no day change')
+  assert.ok(!/5\.0%/.test(boxOf(html, 'AMD')))
+  // NVDA at 420 x 360 is 233 x 216: the badge has no room left of the gauge, so the meta pill has the change.
+  const small = await renderHeatmap(vf, { size: { w: 420, h: 360 } })
+  assert.equal(pct(small, 'NVDA'), null)
+  assert.match(boxOf(small, 'NVDA'), /<span class="hm3-meta"[^>]*>.*<span class="hm3-up">▲ \+2\.4%<\/span>/)
 })

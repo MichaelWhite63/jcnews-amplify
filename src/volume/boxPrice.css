@@ -1,8 +1,8 @@
-/* Watchlist Heatmap II: the stock price in place of the story count (boxPrice.ts). Imported only from the lazy
-   Heatmap II chunk, so the flag-off main CSS does not change; the vbp-* classes are only ever set by Heatmap II.
+/* Watchlist Heatmap III: the stock price on a news box (boxPrice.ts). Imported only from the lazy Heatmap III chunk, so
+   the flag-off main CSS does not change.
    The text keeps the section's colour (white on red, dark on amber) at full opacity: any lighter white on the red
    fill falls under 4.5:1 contrast, so "dimmed" is a regular weight instead of bold, plus the "prev close" label.
-   Font size and line height (= the count's slot) are inline. */
+   Font size and line height (= the price's slot) are inline. */
 
 .vbp { position: relative; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .vbp-prevClose, .vbp-stale, .vbp-none { font-weight: 400; }

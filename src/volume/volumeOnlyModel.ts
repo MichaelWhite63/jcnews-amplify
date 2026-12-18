@@ -1,4 +1,4 @@
-// Watchlist Heatmap II: the "Volume, no news" row under the map. Pure functions, no React.
+// Watchlist Heatmap III: the "Volume, no news" row under the map. Pure functions, no React.
 // A watchlist name with no High/Medium news in the current window (so no box) but heavy volume gets a small grey tile.
 
 import { normTicker, OTHER_OFF, OTHER_ON, type Phase } from './volumeModel'

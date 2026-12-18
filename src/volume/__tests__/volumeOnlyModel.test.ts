@@ -1,4 +1,4 @@
-// Heatmap II "Volume, no news" row: which watchlist names get a tile (CLAUDE_PROMPT_HEATMAP_II_VOLUME_ONLY.md 3.1, 3.4).
+// Heatmap III "Volume, no news" row: which watchlist names get a tile (CLAUDE_PROMPT_HEATMAP_II_VOLUME_ONLY.md 3.1, 3.4).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { VolumeAlert } from '../volumeModel'

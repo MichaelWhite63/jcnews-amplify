@@ -1,18 +1,15 @@
-// Watchlist Heatmap II: the stock's last price on each news box, in place of the High / Medium story count
-// (docs/volume/HEATMAP_II_DESIGN.md, "Price on the boxes"). Pure, no React.
+// Watchlist Heatmap III: the stock's last price on each news box. Pure, no React.
 //
-// The box size already says how many stories there are, so the count is gone from Heatmap II; the price takes its
-// slot (same height, same font size rule) in the box's largest section, once per box. Heatmap I keeps its counts.
+// The box size already says how many stories there are, so no count is drawn; the price goes in the box's largest
+// section, once per box.
 //
 // Source: the price of the ticker's newest cumVolume event in the App-level volume feed (state.latest): about once a
 // minute for watchlist names that tick, or the last cross / update / clear for other names. Names with no volume
 // record have no price anywhere in the client: they show a dash.
 
-import type { HeatmapSectionGeom } from '../WatchlistHeatmap'
-import { fitHeadline, HL_GAP, HL_LINE, HL_PAD_X, HL_PAD_Y } from '../heatmapHeadlineFit'
+import { fitHeadline, HL_GAP, HL_LINE, HL_PAD_X, HL_PAD_Y, type HeatmapSectionGeom } from '../heatmapHeadlineFit'
 import { etParts } from '../../amplify/functions/volume-ingest/volumeCore'
 import { normTicker, type FeedState, type Phase } from './volumeModel'
-import { boxDayChange, fitAroundPill, type BoxDayChange } from './boxDayChange'
 import { fmtEtClock, preMarketPriceFor } from './preMarketPrice'
 
 /** Shown when no price is known or it cannot fit: never "0" or "$0.00". */
@@ -141,7 +138,7 @@ export const priceTitle = (p: BoxPrice): string | undefined =>
 export interface PriceLayout {
   /** What is drawn: the price, or the dash when it does not fit. */
   text: string
-  /** Font size, px (nSize unless shrunk to fit). The slot is always nSize tall (line height), as the count's was. */
+  /** Font size, px (nSize unless shrunk to fit). The slot is always nSize tall (line height). */
   font: number
   /** The slot height (= the section's nSize). */
   slot: number
@@ -154,27 +151,26 @@ export interface PriceLayout {
 
 /**
  * How the price is drawn in its section.
- *   plain: the section's geometry (WatchlistHeatmap geomOf); fit: the geometry the headline fitting uses (shrunk
- *   around a day-change pill, same centre); hasHeadline: the section has a headline to draw.
- * Width: centred like the count (shifted left with the section's text when there is a gauge), inside the side padding
+ *   g: the section's geometry (Hm3Map geomOf); hasHeadline: the section has a headline to draw.
+ * Width: centred (shifted left with the section's text when there is a gauge), inside the side padding
  * and left of the gauge's room; the font shrinks to fit, and below PRICE_MIN_FONT the dash is drawn instead. With no
  * headline the price sits alone in the middle of the section and also keeps clear of the ticker badge (with a
  * headline, fitHeadline has already moved the block below the badge).
  * The label (prevClose only) goes above the price block, outside the space the headline fitting counts, so it never
- * changes the headline; it is dropped when it would leave the (fitted) section's padding, touch the badge or not fit
+ * changes the headline; it is dropped when it would leave the section's padding, touch the badge or not fit
  * the width.
  */
-export function layoutPrice(plain: HeatmapSectionGeom, fit: HeatmapSectionGeom, hasHeadline: boolean, p: BoxPrice): PriceLayout {
-  const slot = plain.nSize
-  const centre = plain.x + plain.w / 2 - plain.shift
-  const left = plain.x + HL_PAD_X
-  const right = Math.min(plain.x + plain.w - HL_PAD_X, plain.gaugeLeft)
+export function layoutPrice(g: HeatmapSectionGeom, hasHeadline: boolean, p: BoxPrice): PriceLayout {
+  const slot = g.nSize
+  const centre = g.x + g.w / 2 - g.shift
+  const left = g.x + HL_PAD_X
+  const right = Math.min(g.x + g.w - HL_PAD_X, g.gaugeLeft)
   let half = Math.min(centre - left, right - centre)
-  const mid = plain.y + plain.h / 2
-  const hl = hasHeadline ? fitHeadline(fit) : null
+  const mid = g.y + g.h / 2
+  const hl = hasHeadline ? fitHeadline(g) : null
   const blockH = slot + (hl ? HL_GAP + hl.lines * hl.fontSize * HL_LINE : 0)
   const blockTop = mid - blockH / 2
-  const b = plain.badge
+  const b = g.badge
   const underBadge = (top: number) => b !== null && top < b.bottom + BADGE_GAP
   // Alone in the section and level with the badge: only the room right of the badge counts.
   if (!hl && underBadge(blockTop)) half = Math.min(half, centre - (b!.right + BADGE_GAP))
@@ -195,42 +191,15 @@ export function layoutPrice(plain: HeatmapSectionGeom, fit: HeatmapSectionGeom, 
     const top = blockTop - LABEL_ROOM
     const lx = centre - lw / 2
     const inWidth = lw <= 2 * Math.min(centre - left, right - centre)
-    const inHeight = top >= Math.max(plain.y, fit.y) + HL_PAD_Y
+    const inHeight = top >= g.y + HL_PAD_Y
     const clearOfBadge = !(b !== null && lx < b.right + BADGE_GAP && top < b.bottom + BADGE_GAP)
     if (inWidth && inHeight && clearOfBadge) labelRect = { x: lx, y: top, w: lw, h: lh }
   }
   return { text, font, slot, label: labelRect !== null, rect, labelRect }
 }
 
-export interface BoxPlan {
-  /** Where the day change goes (boxDayChange.ts), with the price's label room taken into account. */
-  day: BoxDayChange
-  /** Section geometry for the headline fitting (around the pill when there is one). */
-  fit: Sections
-  /** The section that draws the price (null: the box has no section). */
-  level: Level | null
-  /** How the price is drawn there (null with level). */
-  layout: PriceLayout | null
+/** The section that draws the box's price and how: the first candidate (priceLevels) where it fits; null = no section. */
+export function planPrice(secs: Sections, price: BoxPrice): { level: Level; layout: PriceLayout } | null {
+  const plans = priceLevels(secs).map(level => ({ level, layout: layoutPrice(secs[level]!, true, price) }))
+  return plans.find(p => p.layout.text !== PRICE_DASH) ?? plans[0] ?? null
 }
-
-/**
- * One box's day change and price together (WatchlistHeatmapII's stripe.box): the pill is placed clear of the price's
- * slot and, for a previous close, of the label room above it in every section the price may use; then the price is
- * laid out in the first candidate section (priceLevels) where it fits, around the pill.
- */
-export function planBox(a: { boxW: number; boxH: number; tickerLen: number; pct: number | null; reserve: number; secs: Sections; price: BoxPrice }): BoxPlan {
-  const { secs, price } = a
-  const levels = priceLevels(secs)
-  const above = hasLabel(price) ? Object.fromEntries(levels.map(l => [l, LABEL_ROOM])) : {}
-  const day = boxDayChange({ boxW: a.boxW, boxH: a.boxH, tickerLen: a.tickerLen, pct: a.pct, reserve: a.reserve, secs, above })
-  const fit = day.where === 'pill' ? fitAroundPill(secs, day.rect) : secs
-  const lay = (l: Level) => layoutPrice(secs[l]!, fit[l]!, true, price)
-  const level = levels.find(l => lay(l).text !== PRICE_DASH) ?? levels[0] ?? null
-  return { day, fit, level, layout: level ? lay(level) : null }
-}
-
-/** The text and label colours of the price (WatchlistHeatmap's .viz-sec colours, kept at full opacity; a test checks contrast). */
-export const PRICE_COLORS = {
-  high: { bg: '#dc2626', text: '#ffffff' },
-  mid: { bg: '#f59e0b', text: '#1c1206' },
-} as const

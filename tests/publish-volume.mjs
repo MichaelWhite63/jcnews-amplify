@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * LOCAL ONLY: publish hand-made volume batches to the local volume dev server, for testing Watchlist Heatmap II
- * and the Volume page without a market (weekends). docs/volume/LOCAL_RUN.md, "Watchlist Heatmap II and the Saturday test".
+ * LOCAL ONLY: publish hand-made volume batches to the local volume dev server, for testing Watchlist Heatmap III
+ * and the Volume page without a market (weekends). docs/volume/LOCAL_RUN.md, "Watchlist Heatmap III and the Saturday test".
  *
  *   node tests/publish-volume.mjs --ticker "NVDA US" --ratio 1.5
  *   node tests/publish-volume.mjs --set "NVDA US=1.5,AAPL US=0.6,TSLA US=3,MEI US=12,AMD US=1.0"

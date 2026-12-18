@@ -116,3 +116,58 @@ instead of the derived numbers (the `asOf` then shows when the detector last pol
 3. Will `alerts_cum/` stay the production folder, and `D.jsonl` / `D_spike5m.jsonl` the names?
 4. Is `alertId` guaranteed unique per day across both files (the README says yes)?
 5. Can a file ever be rewritten during the day (not only appended)? The publisher copes, but it should be rare.
+
+## 6. Pre-market watchlist price ticks from 07:30 ET (NPT-16, staged 2026-12-15, updated 2026-12-17)
+
+Status: built and tested on the Mac in staging only. Nothing is live until Michael approves applying the patch and
+installing the new 07:28 ET job. Until then the files are as before: ticks start at 09:45.
+
+### What changes
+
+- A **separate process** (bin/lv_premarket.py, started by a launchd job at 07:28 ET) appends one tick per
+  **watchlist** symbol (data/extra_symbols.txt, plus the day's saved list data/watchlist_state/D.txt) per minute to
+  alerts_cum/D.jsonl, from the first poll at or after **07:30:00 ET** up to and including the **09:44** minute.
+  From **09:45** the detector writes the ticks exactly as today, so there is one tick per symbol per minute across the
+  handover and no duplicate alertId.
+- The detector keeps its 09:25 start. cross / update / clear and all volume alerting stay gated at 09:45
+  (CUMVOL_START_MIN unchanged, 15).
+- Price source: the Massive REST full-market snapshot /v2/snapshot/locale/us/markets/stocks/tickers, the same endpoint
+  the detector polls. REST only; no WebSocket is opened. price = lastTrade.p (latest trade, extended hours included),
+  or min.c when the snapshot has no lastTrade.
+
+### New fields (added at the end of every VolumeAlert line)
+
+| Field | Type | Pre-market ticks (07:30-09:44) | Detector events from 09:45 (cross/update/clear/tick) | spike5m |
+|---|---|---|---|---|
+| prevClose | number or null | previous official close, e.g. 332.67 | same (the detector's _prev_close) | null |
+| session | "pre" or "rth" | "pre" before 09:30, "rth" from 09:30 | "rth" | "rth" |
+| priceSource | string | "lastTrade" or "min" | "min" | "min" |
+| priceAt | UTC ISO string or null | time of that trade / minute-bar close, e.g. "2026-12-16T13:29:50Z" | null | null |
+| preMarketVol | integer or null | shares traded since 20:00 ET the previous evening so far, overnight trading included (snapshot min.av); from 09:30 to 09:44 the value at the last poll before 09:30 | null | null |
+| preMarketChangePct | number or null | (price / prevClose - 1) x 100 | same formula as dayChangePct | null |
+
+On pre-market ticks: cumVol, baseCumVol and cumRatio are **null** (never 0),
+dayChangePct = preMarketChangePct (change vs prevClose), threshold = 1.2, onWatchlist = true,
+firstCrossedAt12/2/5 = null, feed = "snapshot-premarket", alertId = D:SYM:cumVolume:tick:HH:MM:SS as for the regular ticks.
+A watchlist symbol with no price in the snapshot gets no tick that minute. A symbol whose last trade is from an earlier day
+still gets a tick; priceAt shows how old that price is.
+
+Lines written before this change have none of the new fields; treat missing as null.
+
+### Publisher / backend notes
+
+- The publisher currently drops fields it does not list (normalize.ts), so the new fields are ignored until the
+  JCNews side maps them. Extra fields do not fail validation as far as the detector side can tell; please confirm.
+- price on pre-market ticks is the latest trade, while regular ticks carry the latest minute-bar close. They can differ
+  by a few cents.
+- The UI treats data before 09:45 as warm-up today; it needs to accept session: "pre" ticks from 07:30.
+
+### Start time (updated Dec 17)
+
+- The first tick minute is configurable: PREMARKET_START (env) or --start HH:MM. The production default is **07:30 ET**
+  (Michael, Dec 17 06:15 ET: publish pre-market prices starting from 7:30 AM). The launchd job starts at 07:28 ET Mon-Fri and sets
+  PREMARKET_START=07:30. The end stays 09:45 ET.
+- 04:00 ET (the start of Massive pre-market trading) is used only for test and shadow runs.
+- prevClose before the 08:30 baseline job: the previous session's day-aggs file is not on disk until then, so ticks before
+  about 08:31 use the snapshot's prevDay.c. On Dec 16 at 06:55 ET, prevDay.c was the Dec 15 close for PLD, AAPL, NVDA and
+  TQQQ (PLD 127.22, Massive daily close for Dec 15).

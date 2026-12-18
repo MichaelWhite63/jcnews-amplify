@@ -4,7 +4,8 @@ Status: design only (nothing built). Written 2026-12-11 for Michael White. Build
 [CLAUDE_PROMPT_HEATMAP_II.md](CLAUDE_PROMPT_HEATMAP_II.md). Depends on the Volume page work on branch
 `feature/volume-page` (HEAD d8a365a at the time of writing, not pushed, not deployed).
 
-Successor view (Heatmap II itself unchanged): [HEATMAP_III_DESIGN.md](HEATMAP_III_DESIGN.md).
+**Removed 2026-12-18**, replaced by Watchlist Heatmap III: [HEATMAP_III_DESIGN.md](HEATMAP_III_DESIGN.md). Kept for the
+gauge's design (section 3), which Heatmap III still uses.
 
 ## 0. What Michael asked for (his words)
 

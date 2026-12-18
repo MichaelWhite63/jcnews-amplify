@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useRef, lazy, Suspense, Fragment } from 'react'
+import { useState, useEffect, useRef, lazy, Suspense, Fragment } from 'react'
 import { generateClient } from 'aws-amplify/data'
 import type { Schema } from '../amplify/data/resource'
 // Macro panels — imports retained for future live data integration
@@ -18,12 +18,10 @@ import { isNewArticle, NEW_ARTICLE_TICK_MS } from './newArticle'
 import { groupStories } from './watchlistGroups'
 import { levelOf, passesLevel, type LevelFilter } from './watchlistViz'
 import WatchlistTimeline, { Segmented } from './WatchlistTimeline'
-import WatchlistHeatmap from './WatchlistHeatmap'
 import { headlineOf, sectionTip } from './heatmapHeadlineTip'
 import { titleOwner } from './volume/titleOwner'
-import { HEATMAP_III_ON, VOLUME_DEV_API, VOLUME_PAGE_ON } from './volume/flag'
+import { VOLUME_DEV_API, VOLUME_PAGE_ON } from './volume/flag'
 import { useVolumeFeed } from './volume/useVolumeFeed'
-import { changeWord, dayChangeNow } from './volume/preMarketPrice'
 import { appsyncTransport, devTransport } from './volume/volumeTransport'
 import './App.css'
 import './access/access.css'
@@ -63,13 +61,12 @@ const client = generateClient<Schema>()
 
 // Volume page (VITE_VOLUME_PAGE, default off): page, chips and nav count load only when the flag is on.
 const VolumePage = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumePage')) : null
-const WatchlistHeatmapII = VOLUME_PAGE_ON ? lazy(() => import('./volume/WatchlistHeatmapII')) : null
-const WatchlistHeatmapIII = HEATMAP_III_ON ? lazy(() => import('./volume/heatmap3/WatchlistHeatmapIII')) : null
+const WatchlistHeatmapIII = VOLUME_PAGE_ON ? lazy(() => import('./volume/heatmap3/WatchlistHeatmapIII')) : null
 const VolumeChip = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip')) : null
 const VolumeNavCount = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip').then(m => ({ default: m.VolumeNavCount }))) : null
 
-/** Views without a page title above them (Watchlist, Watchlist Timeline, Watchlist Heatmap, Watchlist Heatmap II and III). */
-const WATCHLIST_VIEWS = new Set(['interest_list', 'watchlist_timeline', 'watchlist_heatmap', 'watchlist_heatmap2', 'watchlist_heatmap3'])
+/** Views without a page title above them (Watchlist, Watchlist Timeline, Watchlist Heatmap III). */
+const WATCHLIST_VIEWS = new Set(['interest_list', 'watchlist_timeline', 'watchlist_heatmap3'])
 
 const VIEW_TO_SCREEN_KEY: Record<string, string> = {
   oil_news:        'oil',
@@ -136,7 +133,7 @@ function App() {
   const [showIndustryDropdown, setShowIndustryDropdown] = useState(false)
   const [selectedArticle, setSelectedArticle] = useState<NewsArticle | null>(null)
   const [selectedDjArticle, setSelectedDjArticle] = useState<DowJonesArticle | null>(null)
-  const [activeView, setActiveView] = useState<'db' | 'oil_news' | 'rates_news' | 'fx_news' | 'inflation_news' | 'employment_news' | 'trade_news' | 'interest_list' | 'watchlist_timeline' | 'watchlist_heatmap' | 'watchlist_heatmap2' | 'watchlist_heatmap3' | 'volume'>('db')
+  const [activeView, setActiveView] = useState<'db' | 'oil_news' | 'rates_news' | 'fx_news' | 'inflation_news' | 'employment_news' | 'trade_news' | 'interest_list' | 'watchlist_timeline' | 'watchlist_heatmap3' | 'volume'>('db')
   const [interestTickers, setInterestTickers] = useState<string[]>(() => {
     try {
       const stored = JSON.parse(localStorage.getItem('interestTickers') || '[]')
@@ -169,15 +166,6 @@ function App() {
     sessionKey: access.session,
     makeTransport: () => (VOLUME_DEV_API ? devTransport(VOLUME_DEV_API) : appsyncTransport(client, authOpts)),
   })
-  // Watchlist Heatmap: the day's price change in each box badge. It comes from the volume feed, so it is only known
-  // with VITE_VOLUME_PAGE on (flag off: the feed is disabled and nothing is shown).
-  // Before the open: today's pre-market change (or none), never yesterday's (volume/preMarketPrice.ts).
-  const heatmapDayChange = useMemo(
-    () => (VOLUME_PAGE_ON ? (t: string) => dayChangeNow(volumeFeed, t, nowMs) : undefined),
-    [volumeFeed.version, volumeFeed.state, volumeFeed.phase, nowMs])
-  const heatmapDayChangeLabel = useMemo(
-    () => (VOLUME_PAGE_ON ? (t: string) => changeWord(volumeFeed, t, nowMs) : undefined),
-    [volumeFeed.version, volumeFeed.state, volumeFeed.phase, nowMs])
   const [volumeFocus, setVolumeFocus] = useState<string | null>(null)
   const [importanceFilter, setImportanceFilter] = useState<string>('All')
   const [zxyzTypeFilter, setZxyzTypeFilter] = useState<string>('Both')
@@ -624,7 +612,7 @@ function App() {
   }
 
   useEffect(() => {
-    if (activeView !== 'db' && activeView !== 'interest_list' && activeView !== 'watchlist_timeline' && activeView !== 'watchlist_heatmap' && activeView !== 'watchlist_heatmap2' && activeView !== 'watchlist_heatmap3' && activeView !== 'volume') {
+    if (activeView !== 'db' && activeView !== 'interest_list' && activeView !== 'watchlist_timeline' && activeView !== 'watchlist_heatmap3' && activeView !== 'volume') {
       // Wait for permissions to resolve before fetching when a userEmail is present
       if (!userEmail || allowedSources !== undefined) {
         fetchMacroNews(activeView)
@@ -687,10 +675,8 @@ function App() {
     employment_news: 'Employment',
     trade_news: 'Trade',
     interest_list: 'Watchlist',
-    watchlist_timeline: 'Watchlist Timeline',
-    watchlist_heatmap: 'Watchlist Heatmap',
-    watchlist_heatmap2: 'Watchlist Heatmap II',
-    watchlist_heatmap3: 'Watchlist Heatmap III',
+    watchlist_timeline: 'Timeline',
+    watchlist_heatmap3: 'Heatmap',
     volume: 'Volume',
   }
   const viewTitle = (view: string) =>
@@ -861,18 +847,6 @@ function App() {
                 onFocusHandled={() => setVolumeFocus(null)}
               />
             </Suspense>
-          ) : activeView === 'watchlist_heatmap2' && WatchlistHeatmapII ? (
-            <Suspense fallback={<p className="viz-empty">Loading…</p>}>
-              <WatchlistHeatmapII
-                feed={interestFeed}
-                nowMs={nowMs}
-                watching={interestTickers}
-                displayTicker={displayTicker}
-                renderStory={renderInterestStory}
-                volumeFeed={volumeFeed}
-                Heatmap={WatchlistHeatmap}
-              />
-            </Suspense>
           ) : activeView === 'watchlist_heatmap3' && WatchlistHeatmapIII ? (
             <Suspense fallback={<p className="viz-empty">Loading…</p>}>
               <WatchlistHeatmapIII
@@ -882,7 +856,6 @@ function App() {
                 displayTicker={displayTicker}
                 renderStory={renderInterestStory}
                 volumeFeed={volumeFeed}
-                Heatmap={WatchlistHeatmap}
                 headlineTip={{ headlineOf, sectionTip }}
               />
             </Suspense>
@@ -893,16 +866,6 @@ function App() {
               watching={interestTickers}
               displayTicker={displayTicker}
               renderStory={renderInterestStory}
-            />
-          ) : activeView === 'watchlist_heatmap' ? (
-            <WatchlistHeatmap
-              feed={interestFeed}
-              nowMs={nowMs}
-              watching={interestTickers}
-              displayTicker={displayTicker}
-              renderStory={renderInterestStory}
-              dayChange={heatmapDayChange}
-              dayChangeLabel={heatmapDayChangeLabel}
             />
           ) : activeView === 'interest_list' ? (
             <>
@@ -1272,7 +1235,7 @@ function App() {
 
         {/* Right Side - Security Panel + Oil Button */}
         {/* No company box on the watchlist views, so the buttons don't need its width: narrow the column */}
-        <div className={`right-column${activeView === 'interest_list' || activeView === 'watchlist_timeline' || activeView === 'watchlist_heatmap' || activeView === 'watchlist_heatmap2' || activeView === 'watchlist_heatmap3' || activeView === 'volume' ? ' right-column--narrow' : ''}`}>
+        <div className={`right-column${activeView === 'interest_list' || activeView === 'watchlist_timeline' || activeView === 'watchlist_heatmap3' || activeView === 'volume' ? ' right-column--narrow' : ''}`}>
         {WATCHLIST_VIEWS.has(activeView) && (
           <button className="access-bar-signout" onClick={access.signOut}>Sign out</button>
         )}
@@ -1437,10 +1400,8 @@ function App() {
           )}
           {([
             ['interest_list',    'interest_list',   'WATCHLIST'],
-            ['watchlist_timeline', 'watchlist_timeline', 'WATCHLIST TIMELINE'],
-            ['watchlist_heatmap',  'watchlist_heatmap',  'WATCHLIST HEATMAP'],
-            ...(VOLUME_PAGE_ON ? [['watchlist_heatmap2', 'watchlist_heatmap2', 'WATCHLIST HEATMAP II']] : []),
-            ...(HEATMAP_III_ON ? [['watchlist_heatmap3', 'watchlist_heatmap3', 'WATCHLIST HEATMAP III']] : []),
+            ['watchlist_timeline', 'watchlist_timeline', 'TIMELINE'],
+            ...(VOLUME_PAGE_ON ? [['watchlist_heatmap3', 'watchlist_heatmap3', 'HEATMAP']] : []),
             ...(VOLUME_PAGE_ON ? [['volume', 'volume', 'VOLUME']] : []),
             ['oil_news',        'oil',        'OIL'],
             ['rates_news',      'rates',      'RATES'],

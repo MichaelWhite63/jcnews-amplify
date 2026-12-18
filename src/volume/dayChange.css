@@ -1,21 +1,7 @@
-/* Watchlist Heatmap II: the day's price change, coloured (green up, red down, neutral flat; the arrow stays, so
-   colour is never the only signal). Imported only from the lazy Heatmap II chunk, so the flag-off main CSS does not
-   change; the vdc-* classes are only ever set by Heatmap II, so Watchlist Heatmap I never matches these rules.
-   Colours match DAY_CHANGE_COLORS in boxDayChange.ts (a test checks they agree and checks WCAG contrast >= 4.5:1). */
-
-/* Pill in a news box's bottom-left corner, for boxes whose badge has no room for the change. Same dark background
-   as the ticker badge (.viz-box-tk), so it reads on red, amber and the split between them. */
-.vdc-pill {
-  position: absolute; left: 8px; bottom: 8px; z-index: 1; padding: 2px 6px; border-radius: var(--radius-sm);
-  background: rgba(13, 15, 20, 0.78); color: #f0f2f8; font-weight: 700; line-height: 1.25; white-space: nowrap;
-  font-variant-numeric: tabular-nums; pointer-events: none;
-}
-
-/* Box pill and badge text: always on the dark badge background, in both themes. Badge text at full opacity. */
-.vdc-pill.vdc-up, .viz-badge-pct.vdc-up { color: #86efac; }
-.vdc-pill.vdc-down, .viz-badge-pct.vdc-down { color: #fca5a5; }
-.vdc-pill.vdc-flat, .viz-badge-pct.vdc-flat { color: #f0f2f8; }
-.viz-badge-pct.vdc-up, .viz-badge-pct.vdc-down, .viz-badge-pct.vdc-flat { opacity: 1; }
+/* Watchlist Heatmap III: the day's price change on the "Volume, no news" tiles, coloured (green up, red down, neutral
+   flat; the arrow stays, so colour is never the only signal). Imported only from lazy chunks, so the flag-off main CSS
+   does not change. Colours match DAY_CHANGE_COLORS in boxDayChange.ts (a test checks they agree and checks WCAG
+   contrast >= 4.5:1). */
 
 /* "Volume, no news" tiles: on the theme's tile background, so darker shades in light mode. */
 :root { --vdc-tile-up: #86efac; --vdc-tile-down: #fca5a5; --vdc-tile-flat: #f0f2f8; }

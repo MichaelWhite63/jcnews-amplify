@@ -85,8 +85,3 @@ export function dayChangeNow(feed: { state: FeedState; phase: Phase }, ticker: s
   const q = preMarketPriceFor(feed, ticker, nowMs)
   return q ? q.pct : dayChangeFor(feed, ticker)
 }
-
-/** "Pre-market change" while the change is the pre-market one, else "Day change". */
-export function changeWord(feed: { state: FeedState; phase: Phase }, ticker: string, nowMs: number): string {
-  return preMarketPriceFor(feed, ticker, nowMs)?.kind === 'pre' ? 'Pre-market change' : 'Day change'
-}

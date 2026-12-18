@@ -1,4 +1,4 @@
-/* Watchlist Heatmap II: the volume gauge inside each news box (docs/volume/HEATMAP_II_DESIGN.md 3).
+/* Watchlist Heatmap III: the volume gauge inside each news box (docs/volume/HEATMAP_II_DESIGN.md 3).
    Colors match STRIPE_COLORS in stripeModel.ts (a test checks they agree and checks contrast, including against the
    news red and amber). The gauge is a dark instrument in both themes because it always sits on red / amber.
    Never red or amber itself: those mean news importance. */
@@ -18,7 +18,7 @@
 }
 
 /* The news sections keep their full size (the box colour shows on all four sides of the gauge). Only the centred
-   count/label moves left, by the room the gauge takes (--stripe-w, set by WatchlistHeatmap from HeatmapStripe.width):
+   price/headline moves left, by the room the gauge takes (--stripe-w, set by Hm3Map from gaugeGeom's reserve):
    in a row layout that is the right-most section, in a column layout every section. Kept here, not in
    watchlistViz.css, so the flag-off main CSS stays byte-identical; it only matches when the class is present. */
 .viz-box.has-stripe .viz-sec:last-child > *,
@@ -69,11 +69,6 @@
 .vstripe-legend-below { padding: 0.75rem 1rem 0; }
 .vstripe-sample { position: relative; display: inline-block; flex: none; width: 18px; height: 26px; }
 .vstripe-status { font-weight: 600; }
-
-/* Side panel block */
-.vstripe-side { display: flex; flex-direction: column; gap: 0.25rem; margin: 0.25rem 0 0.5rem; font-size: 0.875rem; }
-.vstripe-side b { font-variant-numeric: tabular-nums; }
-.vstripe-side small { color: var(--text-secondary); }
 
 @media (prefers-reduced-motion: reduce) {
   .vstripe-fill { transition: none; }

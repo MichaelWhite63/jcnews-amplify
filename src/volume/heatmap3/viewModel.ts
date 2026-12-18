@@ -1,5 +1,5 @@
 // Watchlist Heatmap III: everything one tile shows, from the news and the volume feed. Pure, no React.
-// Reuses Heatmap II's models (stripeModel, boxPrice, volumeModel); nothing here is forked.
+// Reuses the shared volume models (stripeModel, boxPrice, volumeModel); nothing here is forked.
 
 import type { NewsArticle } from '../../djStory'
 import type { HeadlineTip } from './headlineTip'
@@ -72,7 +72,7 @@ export function stripeFor(ctx: ViewCtx, ticker: string): StripeInfo {
 }
 
 /**
- * The day change: today's while there is a usable ratio (Heatmap II's rule); before the open today's pre-market
+ * The day change: today's while there is a usable ratio (volumeModel dayChangeFor); before the open today's pre-market
  * change, or none without a pre-market trade (Michael, Dec 16: never yesterday's change).
  */
 export function pctFor(ctx: ViewCtx, ticker: string): number | null {

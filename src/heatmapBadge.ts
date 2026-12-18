@@ -1,5 +1,5 @@
-// Watchlist Heatmap (I and II): the ticker badge in the top-left of a box, and the day's price change after the ticker.
-// Pure, no React. The estimates keep the gauge (Heatmap II) and the section headline clear of the badge.
+// Watchlist Heatmap III: the ticker badge in the top-left of a box, and the day's price change after the ticker.
+// Pure, no React. The estimates keep the gauge and the section headline clear of the badge.
 
 /** Badge font size, px (the ticker text). */
 export const badgeFont = (boxW: number, boxH: number) => Math.max(12, Math.min(28, Math.min(boxW, boxH) / 5))
@@ -32,7 +32,7 @@ export const dayChangeBadgeText = (pct: number) => {
 
 /**
  * The day change in the badge, or null when it would not fit: the wider badge must end at least 4 px left of
- * `rightLimit` (the gauge's reserved room in Heatmap II, the box's right edge less 8 px otherwise).
+ * `rightLimit` (the gauge's reserved room, or the box's right edge less 8 px without a gauge).
  */
 export function badgePct(boxW: number, boxH: number, tickerLen: number, pct: number | null, rightLimit: number) {
   if (pct === null || !(boxW > 44 && boxH > 28)) return null

@@ -1,4 +1,4 @@
-// Watchlist Heatmap (I and II): the tooltip of a box's red High / amber Medium section is that level's most recent
+// Watchlist Heatmap III: the tooltip of a box's red High / amber Medium section is that level's most recent
 // headline. Pure, no React. Text only: it goes into a native title attribute, never into HTML.
 
 import { displayTimeOf, type NewsArticle } from './djStory'

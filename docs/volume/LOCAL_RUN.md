@@ -317,7 +317,7 @@ VOLUME_WATCHLIST_QUEUE_URL='<queue-url>' npx tsx scripts/volume/watchlist-consum
 > refused (use --source sqs)`. Use the SQS feed above for production.
 
 
-The detector gives a stock a 1.2x flag level and a once-a-minute `tick` event (a gauge on Heatmap II even below 1x)
+The detector gives a stock a 1.2x flag level and a once-a-minute `tick` event (a gauge on Heatmap III even below 1x)
 only if the stock is in its watchlist file. `--source appsync` fills that file from the customer's product watchlist:
 every 60 s it runs the read-only query `getTickersOfInterest(email)`, the same call the UI makes on load, signed with
 the identity pool's guest credentials (TraFix -> subscriptionServer -> Valkey `interestList:<customer-email>` ->
@@ -350,19 +350,19 @@ VOLUME_WATCHLIST_EMAIL='<customer-email>' npx tsx scripts/volume/watchlist-consu
   whole list; stop it after 16:05 ET. A LaunchAgent sample (not installed) is in
   [watchlist-feed.plist.example](watchlist-feed.plist.example).
 
-## Watchlist Heatmap II and the Saturday test
+## Watchlist Heatmap III and the Saturday test
 
-Design: [HEATMAP_II_DESIGN.md](HEATMAP_II_DESIGN.md). **WATCHLIST HEATMAP II** is the Watchlist Heatmap (news logic
-unchanged) with a volume gauge **inside** each box, inset from its right, top and bottom edges, for today's volume vs
+Design: [HEATMAP_III_DESIGN.md](HEATMAP_III_DESIGN.md). **WATCHLIST HEATMAP III** is the watchlist news
+map with a volume gauge **inside** each box, inset from its right, top and bottom edges, for today's volume vs
 normal: **half full = 1.0x**, each doubling adds a quarter (2x = three quarters, 0.5x = one quarter), full = 4x or more
 (a ▲ cap above 4x), empty with a base line below 0.25x, hatched = no volume data. The gauge is a dark track with a light
 outline; the **bold white line that sticks out on both sides is 1x**, thin lines mark 0.5x and 2x, and a small notch on
 the left edge marks the name's flag level (1.2x on your watchlist, 2.0x off it). Boxes at least 120 px tall label the
 1x line; from 240 px tall "2x" and "4x" are labelled too. Same flag as the Volume page (`VITE_VOLUME_PAGE=true`); the
-button sits right after WATCHLIST HEATMAP.
+button sits right after WATCHLIST TIMELINE.
 
-What to check by eye: the box colour shows all around the gauge (box edges and gaps look like WATCHLIST HEATMAP), the
-1x line is easy to find on red and on amber, and the centred count/label and the ticker badge never sit under the gauge.
+What to check by eye: the box colour shows all around the gauge, the
+1x line is easy to find on red and on amber, and the centred price/headline and the ticker badge never sit under the gauge.
 
 > **The news script publishes to production AppSync.** `tests/publish-article.mjs` signs `publishNewArticle` with
 > your `JCNews` AWS profile and sends it to the deployed API (it writes no database row: the handler only passes the
@@ -397,7 +397,7 @@ What to check by eye: the box colour shows all around the gauge (box edges and g
    AWS_PROFILE=JCNews node tests/publish-article.mjs --ticker "AAPL US"
    AWS_PROFILE=JCNews node tests/publish-article.mjs --ticker "TSLA US" --importance 5 --headline "[TEST] Tesla medium item"
    ```
-   Click **WATCHLIST HEATMAP II**: a box per ticker, red High part, glowing for 2 minutes. Stripes are **hatched**
+   Click **WATCHLIST HEATMAP III**: a box per ticker, red High part, marked NEW. Stripes are **hatched**
    because no volume has been sent yet (the "no volume data" check; tooltip "No volume data yet for NVDA.").
    *Headlines matter:* the heatmap counts stories, and rows with the same headline are one story. Every article with
    the default headline is the same story (a second one for the same ticker shows as "updated 2×", not as 2), and a
@@ -405,7 +405,7 @@ What to check by eye: the box colour shows all around the gauge (box edges and g
    Give each extra article its own `--headline`.
    **Tooltips:** send one High and one Medium article for the same ticker with different headlines
    (`AWS_PROFILE=JCNews node tests/publish-article.mjs --ticker "AAPL US" --importance 2 --headline "[TEST] Apple high tip"`
-   and `... --importance 5 --headline "[TEST] Apple medium tip"`, production, Michael runs them). On WATCHLIST HEATMAP II,
+   and `... --importance 5 --headline "[TEST] Apple medium tip"`, production, Michael runs them). On WATCHLIST HEATMAP III,
    hovering the red part shows "[TEST] Apple high tip" with its time and source on a second line (and "+N more High"
    when there are more); the amber part shows the Medium headline; hovering the gauge shows the volume sentence (plus
    "Day change ..." when known). Under each count, both heatmaps write that section's newest headline instead of
@@ -453,26 +453,25 @@ Other `publish-volume.mjs` options: `--event cross|update|clear|tick` (default: 
 above 1.2x in this run, clear below 1.1x after that, tick otherwise), `--crossed-at HH:MM`, `--news`, `--url`,
 `--dry-run` (prints the batch, sends nothing), `--help`.
 
-### Volume-only tiles on Heatmap II
+### Volume-only tiles on Heatmap III
 
-A watchlist name with heavy volume but no High or Medium news in the selected window has no box. Heatmap II shows it in
-a **"Volume, no news"** row under the map, directly above the grey "No High or Medium news ..." line: one small neutral
+A watchlist name with heavy volume but no High or Medium news in the selected window has no box. Heatmap III shows it in
+a **"Volume, no news"** row under the map: one small neutral
 grey tile per name (ticker, the same gauge as the boxes, the ratio, "No news"). The row has no heading: the gauge legend
 and the "Volume: live ..." status line sit just above the tiles, under the map (they show even when there are no tiles).
 Rules:
 
-- Only names on **your** watchlist that are in the quiet line for the current window. A tile appears at **2.0x** or
+- Only names on **your** watchlist with no box in the current window. A tile appears at **2.0x** or
   more and stays while the ratio is **1.8x** or more (so it does not flicker around 2.0x); it goes below 1.8x, on a
   `clear` event, or when the name gets High/Medium news in the window (it then gets a box with its gauge). The "showing"
   memory is per window and is lost on a reload: a name at 1.9x then needs 2.0x again.
 - No tiles while the feed is connecting, offline, pre-market or warming up. Delayed (stale) and closed keep the tiles
   (stale ones at 55% opacity, "(N min ago)" in the tooltip; closed = final ratios).
-- Sorted by ratio, highest first; at most 12, then "+N more" (names and ratios in its tooltip). Names in the row are
-  taken out of the quiet line.
+- Sorted by ratio, highest first; at most 12, then "+N more" (names and ratios in its tooltip).
 - Click a tile: outlined, and the side panel shows the volume block (ratio, tier, flag level, first-crossed times,
   curve) and "No High or Medium news ...". Click it again or click a box to clear.
 - With no news at all yet, the page shows the empty map ("No High or Medium stories ...") and the row instead of
-  "No activity yet this session." whenever there are tiles. WATCHLIST HEATMAP never shows the row.
+  "No activity yet this session." whenever there are tiles.
 
 Saturday steps (dev server and UI started as in steps 1-3 above; before 9:45 AM ET keep `--at 10:30`):
 
@@ -482,8 +481,8 @@ Saturday steps (dev server and UI started as in steps 1-3 above; before 9:45 AM 
    ```bash
    node tests/publish-volume.mjs --set "AAPL US=2.6,MSFT US=3.4,GS US=1.5" --at 10:30
    ```
-   Expect on WATCHLIST HEATMAP II: a "Volume, no news" row with tiles **MSFT 3.4x** then **AAPL 2.6x**; **GS** stays in
-   the grey "No High or Medium news ..." line; AAPL and MSFT are not in that line. WATCHLIST HEATMAP is unchanged. If no
+   Expect on WATCHLIST HEATMAP III: a "Volume, no news" row with tiles **MSFT 3.4x** then **AAPL 2.6x**; **GS** gets
+   no tile (under 2.0x). If no
    news has arrived at all, the row still shows under the empty map.
    (If AAPL or MSFT already has High/Medium news in the window from step 4 above, it has a box instead of a tile: pick
    the 30 min window after that news is older than 30 min, or use names without news.)
@@ -500,7 +499,7 @@ Saturday steps (dev server and UI started as in steps 1-3 above; before 9:45 AM 
 3. Hysteresis:
    ```bash
    node tests/publish-volume.mjs --ticker "AAPL US" --ratio 1.9 --at 10:31   # AAPL stays (above 1.8)
-   node tests/publish-volume.mjs --ticker "AAPL US" --ratio 1.7 --at 10:32   # AAPL's tile goes, AAPL is back in the quiet line
+   node tests/publish-volume.mjs --ticker "AAPL US" --ratio 1.7 --at 10:32   # AAPL's tile goes
    node tests/publish-volume.mjs --ticker "MSFT US" --clear --at 10:32       # or: MSFT's tile goes
    ```
 4. News moves a name into the map (**Michael runs this himself; it publishes to production AppSync**, see the note above):
@@ -515,14 +514,14 @@ Saturday steps (dev server and UI started as in steps 1-3 above; before 9:45 AM 
 
 | Works on the Mac now (Phase A done) | Needs AWS Phase B (Michael's go, [AWS_PHASE_B_RUNBOOK.md](AWS_PHASE_B_RUNBOOK.md)) |
 |---|---|
-| Heatmap II screen, stripes, tests, flag | Deploying the AppSync schema (`onVolumeBatch` / `getVolumeSnapshot` / `publishVolumeBatch`), the table and the publisher user: the code is in `backend.ts` / `amplify/volume/volumeResources.ts`, not deployed |
+| Heatmap III screen, stripes, tests, flag | Deploying the AppSync schema (`onVolumeBatch` / `getVolumeSnapshot` / `publishVolumeBatch`), the table and the publisher user: the code is in `backend.ts` / `amplify/volume/volumeResources.ts`, not deployed |
 | Volume values from the dev server (`publish-volume.mjs`, `fake-publisher.ts`, replay) | The publisher's access key (profile `jcnews-volume-publisher`) and `--target appsync` against a real URL |
 | **The detector publisher** tailing real detector files to the dev server (`publish-detector.ts --target dev`, below) | The SQS queue (`infra/volume-watchlist-queue.yaml`) and `watchlist-consumer.ts --source sqs` |
 | **The watchlist consumer** on made-up message files (`watchlist-consumer.ts --source files`, below) and on the customer's product watchlist (`--source appsync`: the read-only `getTickersOfInterest` query as a guest, below; ends when the `valkey-query` guest fix is deployed) | Pointing the consumer at the detector's `data/extra_symbols.txt` (a decision with the detector owner) |
 | News from `publish-article.mjs` via the **deployed** news AppSync (needs internet and the JCNews profile) | Production UI showing real volume (the flag stays off in production until then) |
 | Replay of real detector output files | Checking with real guest credentials that guest IAM can neither read nor publish (`guest-auth-check.mjs`) |
 
-Heatmap II itself does not change when the transport moves from the dev server to AppSync.
+Heatmap III itself does not change when the transport moves from the dev server to AppSync.
 
 ## Pre-market price ticks (NPT-16) locally
 
@@ -541,7 +540,7 @@ node tests/publish-volume.mjs --set "NVDA US=2.4@-3.6,AAPL US=0.8@0.4,TSLA US=1.
 node tests/publish-volume.mjs --replay tests/fixtures/premarket/2026-12-16.jsonl --speed 10000   # moved onto today
 
 # 3. UI
-VITE_VOLUME_PAGE=true VITE_HEATMAP_III=true VITE_VOLUME_DEV_API=http://localhost:8790 npm run dev
+VITE_VOLUME_PAGE=true VITE_VOLUME_DEV_API=http://localhost:8790 npm run dev
 ```
 
 The status time: `tests/publish-volume.mjs --replay` stamps each batch's status with the data's own time (07:00-07:50

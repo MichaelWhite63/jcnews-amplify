@@ -4,7 +4,7 @@
 // previous session. Every volume-derived value then comes from that session: shown dimmed with "prev close" (or
 // "Dec 14 close"), never as live, and never used for alerts or the attention score's volume factor.
 //
-// One rule, the same as Heatmap II's price (boxPrice.ts priceFor): the stored session is an earlier ET day than
+// One rule, the same as the box price (boxPrice.ts priceFor): the stored session is an earlier ET day than
 // today, or the feed phase is premarket. (A test checks the two agree.)
 
 import { etParts, OPEN_MIN } from '../../../amplify/functions/volume-ingest/volumeCore'

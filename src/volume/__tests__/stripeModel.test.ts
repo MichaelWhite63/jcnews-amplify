@@ -1,4 +1,4 @@
-// Heatmap II stripe model (HEATMAP_II_DESIGN.md section 5, items 1-4, and the contrast rule in 3.4).
+// Heatmap III stripe model (HEATMAP_II_DESIGN.md section 5, items 1-4, and the contrast rule in 3.4).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

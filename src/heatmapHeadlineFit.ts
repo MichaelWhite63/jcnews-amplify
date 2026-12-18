@@ -1,8 +1,22 @@
-// Watchlist Heatmap (I and II): the newest headline under a section's count, in place of the word "High" / "Medium".
+// Watchlist Heatmap III: the newest headline in a box's High / Medium section.
 // Pure, no React: decides whether a headline fits a section and how many lines it may use (CSS line-clamp does the
 // ellipsis). The full headline is always in the section's tooltip (heatmapHeadlineTip.ts).
 
-import type { HeatmapSectionGeom } from './WatchlistHeatmap'
+/** Where a High / Medium section sits in its box (box coordinates, px), for fitting a label into it. */
+export interface HeatmapSectionGeom {
+  x: number
+  y: number
+  w: number
+  h: number
+  /** Box x where the gauge's reserved room starts (the box width when there is no gauge). */
+  gaugeLeft: number
+  /** px the section's centred content is moved left to clear the gauge (stripe.css), 0 when not. */
+  shift: number
+  /** Bottom-right corner of the ticker badge (top-left of the box), null when the badge is not drawn. */
+  badge: { right: number; bottom: number } | null
+  /** Height of the price slot above the label, px. */
+  nSize: number
+}
 
 /** Narrower sections show the count only. */
 export const HL_MIN_SECTION_W = 80

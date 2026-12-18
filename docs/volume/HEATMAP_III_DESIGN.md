@@ -2,29 +2,26 @@
 
 Status: built on branch `feature/heatmap-ii`, local commits only (not pushed, not deployed). Written 2026-12-15.
 Inputs: [HEATMAP_II_IMPROVEMENT_REVIEW.md](HEATMAP_II_IMPROVEMENT_REVIEW.md) (sections 3 to 9) and
-[HEATMAP_II_DESIGN.md](HEATMAP_II_DESIGN.md). Heatmap I and Heatmap II are unchanged.
+[HEATMAP_II_DESIGN.md](HEATMAP_II_DESIGN.md). Both older heatmaps were removed on 2026-12-18 (section 1).
 
 Code: `src/volume/heatmap3/` (one lazy chunk). Tests: `src/volume/__tests__/heatmap3*.test.ts`, `heatmapIII.test.tsx`,
-`heatmapIIUnchanged.test.ts`, `volumePage.test.tsx`.
+`volumePage.test.tsx`.
 
 ## 1. Flag and nav
 
+**Heatmap III is the only heatmap (Michael, Dec 18): users prefer it, so Watchlist Heatmap and Watchlist Heatmap II
+were removed.** Mentions of Heatmap I / II below are history.
+
 | Flag | Effect |
 |---|---|
-| `VITE_VOLUME_PAGE=true` | Volume page, Heatmap II (in production today) |
-| `VITE_VOLUME_PAGE=true` and `VITE_HEATMAP_III=true` | also the **WATCHLIST HEATMAP III** button, directly under WATCHLIST HEATMAP II |
+| `VITE_VOLUME_PAGE=true` (production today) | Volume page and the **WATCHLIST HEATMAP III** button, directly under WATCHLIST TIMELINE |
+| unset or anything else | no Volume page and no heatmap |
 
-`HEATMAP_III_ON` (`src/volume/flag.ts`) is two plain comparisons with the exact value `'true'`, so a build without the
-flag folds it to `false`. Heatmap III has its own flag because Heatmap II is live under `VITE_VOLUME_PAGE` alone: a
-screen gated only by that flag would appear for every user at the next push to `main`. Michael sets
-`VITE_HEATMAP_III=true` in the Amplify Console when ready (`.env.example` has a commented line).
+`VITE_HEATMAP_III` no longer exists: a value left in the Amplify Console or a local `.env` is ignored.
 
 View key `watchlist_heatmap3`, title "Watchlist Heatmap III" (no title row, like the other watchlist views). App passes
-the same props as to Heatmap II, plus `headlineTip` (`{ headlineOf, sectionTip }` from `src/heatmapHeadlineTip.ts`):
-importing that module from the lazy chunk made the bundler move the shared watchlist modules and `watchlistViz.css`
-out of the main chunk (same reason Heatmap II receives `Heatmap` as a prop). `Heatmap` is accepted but not rendered:
-Heatmap III draws its own map (`Hm3Map.tsx`) so that the held layout, NEW markers and palette need no change to the
-shared `WatchlistHeatmap.tsx`.
+`headlineTip` (`{ headlineOf, sectionTip }` from `src/heatmapHeadlineTip.ts`) as a prop: importing that module from the
+lazy chunk made the bundler move the shared watchlist modules and `watchlistViz.css` out of the main chunk.
 
 ## 2. What the screen shows
 

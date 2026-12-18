@@ -189,7 +189,7 @@ test('news ticker: headline clipped with an ellipsis at a fixed width (48, Micha
 
 // ── 8. Pre-market helper ─────────────────────────────────────────────────────
 
-test('pre-market helper agrees with Heatmap II price rule and writes the banner', () => {
+test('pre-market helper agrees with the box price rule and writes the banner', () => {
   const s = emptyFeed()
   s.latest.set('BA US', { price: 180 } as any)
   const cases: [string | null, Phase, number][] = [

@@ -12,12 +12,12 @@ import {
   applyBatch, applySnapshot, dayChangeFor, emptyFeed, isPreOpen, isPreTick, loadPriorSession, marketPhase, needsPriorSession,
   priorWeekdays, recomputeFlags, selectRows, titleCount, watchFlaggedCount, type FeedState, type Phase, type RowQuery,
 } from '../volumeModel'
-import { changeWord, dayChangeNow, preMarketPriceFor, preMarketRunning } from '../preMarketPrice'
+import { dayChangeNow, preMarketPriceFor, preMarketRunning } from '../preMarketPrice'
 import { boxPriceFor, layoutPrice, priceSentence, PREV_LABEL } from '../boxPrice'
 import { sessionBasis } from '../heatmap3/preMarket'
 import { feedStatusLine } from '../stripeModel'
 import { selectVolumeOnly } from '../volumeOnlyModel'
-import { FEED, NOW_MS, WATCHING, displayTicker, loadHeatmap, loadHeatmapII, seedSize } from './heatmapHarness'
+import { FEED, NOW_MS, WATCHING, displayTicker, loadHeatmap, seedSize } from './heatmapHarness'
 import { headlineOf, sectionTip } from '../../heatmapHeadlineTip'
 
 // Tue 2026-12-15 close, Wed 2026-12-16 pre-market.
@@ -144,7 +144,6 @@ test('price rule before 09:30: a trade today gives the price, the change vs prev
   assert.equal(q.long, 'pre-mkt 7:34 AM ET')
   assert.equal(dayChangeNow(feedOf(s, now), 'NVDA US', now), 1.694, 'not yesterday\'s -3.6')
   assert.equal(dayChangeFor(feedOf(s, now), 'NVDA US'), null)
-  assert.equal(changeWord(feedOf(s, now), 'NVDA US', now), 'Pre-market change')
   const p = boxPriceFor(feedOf(s, now), 'NVDA US', now)
   assert.deepEqual([p.kind, p.text, p.label], ['preMarket', '$121.24', 'pre-mkt 7:34'])
   assert.equal(priceSentence(p), 'Pre-market price $121.24 at 7:34 AM ET.')
@@ -254,46 +253,29 @@ const labels = (html: string) => [...html.matchAll(/<button class="viz-box[^"]*"
 
 test('Heatmap III before the open with pre ticks: pre-market price, change and banner; no yesterday\'s change', async () => {
   const base = await loadHeatmap()
-  const { default: WatchlistHeatmapIII } = await import('../heatmap3/WatchlistHeatmapIII')
+  const { WatchlistHeatmapIII } = base
   const viz = { feed: FEED, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null }
   const store = new Map<string, string>()
   ;(globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v) } }
   seedSize({ w: 1280, h: 720 })
   try {
-    const html = base.renderToStaticMarkup(base.createElement(WatchlistHeatmapIII, { ...viz, volumeFeed: renderFeed(true), Heatmap: base.WatchlistHeatmap, headlineTip: { headlineOf, sectionTip } }))
+    const html = base.renderToStaticMarkup(base.createElement(WatchlistHeatmapIII, { ...viz, volumeFeed: renderFeed(true), headlineTip: { headlineOf, sectionTip } }))
     assert.match(html, /Pre-market\. Prices are live pre-market; volume values are the Dec 10 close \(scored from 9:45 AM ET\)\./)
     const nv = labels(html).find(l => l.startsWith('NVDA'))!
     assert.match(nv, /Pre-market price \$121\.24 at 7:34 AM ET\./)
     assert.match(html, /<span class="vbp-lbl">pre-mkt 7:34<\/span>/)
+    assert.match(nv, /Pre-market change \+1\.7%/)
+    assert.match(html, /Volume: warming up \(scored from 9:45 AM ET\) · prices are live pre-market/)
     assert.match(html, /▲ \+1\.7%/)
     const aapl = labels(html).find(l => l.startsWith('AAPL'))!
     assert.match(aapl, /Previous close \$101\.00, no pre-market trade yet\./)
     assert.ok(!/−3\.6%|-3\.6%/.test(html), 'yesterday\'s change is not shown')
     // Without pre ticks (before 07:00 / feature not live): previous close only, still no yesterday's change.
-    const plain = base.renderToStaticMarkup(base.createElement(WatchlistHeatmapIII, { ...viz, volumeFeed: renderFeed(false), Heatmap: base.WatchlistHeatmap, headlineTip: { headlineOf, sectionTip } }))
+    const plain = base.renderToStaticMarkup(base.createElement(WatchlistHeatmapIII, { ...viz, volumeFeed: renderFeed(false), headlineTip: { headlineOf, sectionTip } }))
     assert.match(plain, /Pre-market\. Volume is scored from 9:45 AM ET; values shown are the Dec 10 close\./)
     assert.ok(!/−3\.6%|-3\.6%/.test(plain))
     assert.ok(!plain.includes('no pre-market trade yet'))
   } finally { seedSize(null); delete (globalThis as any).localStorage }
-})
-
-test('Heatmap II and the plain heatmap before the open with pre ticks: change in the badge, pre-market price, status line', async () => {
-  const { WatchlistHeatmap, WatchlistHeatmapII, renderToStaticMarkup, createElement } = await loadHeatmapII()
-  const viz = { feed: FEED, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null }
-  seedSize({ w: 1280, h: 720 })
-  try {
-    const html = renderToStaticMarkup(createElement(WatchlistHeatmapII, { ...viz, volumeFeed: renderFeed(true), Heatmap: WatchlistHeatmap }))
-    const nv = labels(html).find(l => l.startsWith('NVDA'))!
-    assert.match(nv, /Pre-market price \$121\.24 at 7:34 AM ET\./)
-    assert.match(nv, /Pre-market change \+1\.7%\./)
-    assert.match(html, /Volume: warming up \(scored from 9:45 AM ET\) · prices are live pre-market/)
-    assert.ok(!/−3\.6%|-3\.6%/.test(html))
-    // The plain Watchlist Heatmap with the same rule (App.tsx passes dayChangeNow / changeWord).
-    const f = renderFeed(true)
-    const plain = renderToStaticMarkup(createElement(WatchlistHeatmap, { ...viz, dayChange: t => dayChangeNow(f, t, NOW_MS), dayChangeLabel: t => changeWord(f, t, NOW_MS) }))
-    assert.match(labels(plain).find(l => l.startsWith('NVDA'))!, /Pre-market change \+1\.7%\./)
-    assert.ok(!labels(plain).find(l => l.startsWith('AAPL'))!.includes('change'), 'no change without a pre-market trade')
-  } finally { seedSize(null) }
 })
 
 test('Volume page before the open with pre ticks: banner line 2 and the detail panel\'s pre-market price', async () => {
@@ -324,7 +306,7 @@ test('small boxes: the "pre-mkt 7:34" label is dropped (tooltip and aria keep it
   const now = et(D1, 7, 35)
   const p = boxPriceFor(feedOf(s, now), 'NVDA US', now)
   const g = (w: number, h: number) => ({ x: 0, y: 0, w, h, nSize: Math.max(14, Math.min(40, Math.min(w, h) / 4)), shift: 0, gaugeLeft: w, badge: null } as any)
-  assert.equal(layoutPrice(g(300, 200), g(300, 200), false, p).label, true)
-  assert.equal(layoutPrice(g(70, 40), g(70, 40), false, p).label, false)
+  assert.equal(layoutPrice(g(300, 200), false, p).label, true)
+  assert.equal(layoutPrice(g(70, 40), false, p).label, false)
   assert.notEqual(p.label, PREV_LABEL)
 })

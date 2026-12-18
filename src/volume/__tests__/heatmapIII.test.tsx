@@ -34,11 +34,7 @@ function feedFor(date: string, untilMinute: number, phase?: Phase): VolumeFeed {
   }
 }
 
-async function load() {
-  const base = await loadHeatmap()
-  const iii = await import('../heatmap3/WatchlistHeatmapIII')
-  return { ...base, WatchlistHeatmapIII: iii.default, SideVolume: iii.SideVolume }
-}
+const load = loadHeatmap
 
 function withStorage<T>(items: Record<string, string>, f: () => T): T {
   const store = new Map(Object.entries(items))
@@ -50,18 +46,18 @@ const boxes = (html: string) => [...html.matchAll(/<button class="viz-box([^"]*)
   .map(m => ({ cls: m[1], style: m[2], label: m[3] }))
 
 async function render(volumeFeed: VolumeFeed, size = { w: 900, h: 520 }, storage: Record<string, string> = {}, feed = FEED) {
-  const { WatchlistHeatmap, WatchlistHeatmapIII, renderToStaticMarkup, createElement } = await load()
+  const { WatchlistHeatmapIII, renderToStaticMarkup, createElement } = await load()
   const viz = { feed, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null }
   seedSize(size)
   try {
-    return withStorage(storage, () => renderToStaticMarkup(createElement(WatchlistHeatmapIII, { ...viz, volumeFeed, Heatmap: WatchlistHeatmap, headlineTip: { headlineOf, sectionTip } })))
+    return withStorage(storage, () => renderToStaticMarkup(createElement(WatchlistHeatmapIII, { ...viz, volumeFeed, headlineTip: { headlineOf, sectionTip } })))
   } finally { seedSize(null) }
 }
 
 test('Heatmap III live: red / amber tiles, gauge, price, headline age, vol since headline, strip, legend, live region', async () => {
   const html = await render(feedFor('2026-12-11', 640))
   const b = boxes(html)
-  assert.equal(b.length, 5, 'same five news boxes as Heatmap I / II')
+  assert.equal(b.length, 5, 'one box per ticker with High / Medium news')
   assert.match(html, /class="viz-sec hm3-high"/)
   assert.match(html, /class="viz-sec hm3-mid"/)
   assert.ok(!/class="viz-sec (high|mid)"/.test(html), 'no red / amber importance fill')
@@ -88,13 +84,13 @@ test('compact layout: no List row, no ALERTS row, no Needs attention (Michael, D
     'hm3-flash', 'hm3-group', 'score =']) {
     assert.ok(!html.includes(gone), gone)
   }
-  assert.match(html, /role="group" aria-label="Watchlist news heatmap III"/, 'no list name in the label')
+  assert.match(html, /role="group" aria-label="Watchlist news heatmap"/, 'no list name in the label')
   assert.match(html, /Click a box or a news ticker item to list its High and Medium stories here\. Opening a box marks its stories seen\./)
 })
 
 test('news ticker: last on the page, after the map and the status line; no quiet-names line (Michael, Dec 17)', async () => {
   const html = await render(feedFor('2026-12-11', 640))
-  const map = html.indexOf('aria-label="Watchlist news heatmap III"')
+  const map = html.indexOf('aria-label="Watchlist news heatmap"')
   const status = html.indexOf('class="vstripe-status"')
   const ticker = html.indexOf('class="hm3-ticker"')
   assert.ok(map >= 0 && status > map && ticker > status, `${map} ${status} ${ticker}`)
@@ -171,14 +167,14 @@ function findAll(node: any, pred: (el: any) => boolean, out: any[] = []): any[] 
 }
 
 test('news ticker: clicking an item selects that ticker like its tile (side panel opens, NEW clears)', async () => {
-  const { WatchlistHeatmap, WatchlistHeatmapIII, renderToStaticMarkup } = await load()
+  const { WatchlistHeatmapIII, renderToStaticMarkup } = await load()
   const { NewsTicker } = await import('../heatmap3/NewsTicker')
   const vf = feedFor('2026-12-11', 640)
   const viz = { feed: FEED, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null }
   const store = new Map<string, string>()
   ;(globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v) } }
   try {
-    const page = hooked(WatchlistHeatmapIII as any, { ...viz, volumeFeed: vf, Heatmap: WatchlistHeatmap, headlineTip: { headlineOf, sectionTip } })
+    const page = hooked(WatchlistHeatmapIII as any, { ...viz, volumeFeed: vf, headlineTip: { headlineOf, sectionTip } })
     const tickerEl = () => findAll(page(), el => el.type === NewsTicker)[0]
     const t1 = tickerEl()
     assert.equal(t1.props.sel, null)

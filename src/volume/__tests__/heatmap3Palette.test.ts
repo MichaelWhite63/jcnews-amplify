@@ -1,5 +1,5 @@
-// Watchlist Heatmap III palette (HEATMAP_III_DESIGN.md, section 8): Heatmap II's red / amber (Michael, Dec 16). Every
-// text / background pair meets WCAG 4.5:1, every graphic 3:1, in both themes and in the hover / selected states; heatmap3.css agrees with palette.ts, and the fills / level colours equal Heatmap II's watchlistViz.css.
+// Watchlist Heatmap III palette (HEATMAP_III_DESIGN.md, section 8): red / amber (Michael, Dec 16). Every
+// text / background pair meets WCAG 4.5:1, every graphic 3:1, in both themes and in the hover / selected states; heatmap3.css agrees with palette.ts, and the dark level colours equal watchlistViz.css.
 // HM3_CONTRAST_TABLE=1 prints the table (for the design doc).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -72,11 +72,8 @@ test('why: #e11d48 fails on the dark panel; yellow vanishes on amber; amber fail
   assert.ok(contrast(mid.fill, light.card) < 3, 'so the light-theme Medium flag is amber-700')
 })
 
-test('fills and level colours are Heatmap II\'s (watchlistViz.css), so the two stay in step', () => {
+test('dark level colours and the badge are the shared ones (watchlistViz.css)', () => {
   const viz = readFileSync(new URL('../../watchlistViz.css', import.meta.url), 'utf8').toLowerCase()
-  assert.ok(viz.includes(`.viz-swatch.high, .viz-sec.high { background: ${high.fill}; color: #fff; }`))
-  assert.equal(high.text, '#ffffff')
-  assert.ok(viz.includes(`.viz-swatch.mid, .viz-sec.mid { background: ${mid.fill}; color: ${mid.text}; }`))
   assert.ok(viz.includes(`.lvl-high { color: ${dark.flagHigh}; }`) && viz.includes(`.lvl-mid { color: ${dark.flagMid}; }`))
   assert.equal(light.flagHigh, high.fill)
   assert.ok(viz.includes(`background: rgba(13, 15, 20, ${badge.alpha})`), 'same badge')
@@ -107,12 +104,12 @@ test('hover and selected never change the fill (no brightness filter); reduced m
   assert.ok(!/hm3-flash|hm3-pulse|hm3-alert/.test(css), 'no alert ring, pulse or alert tag (alerts removed, Dec 17)')
 })
 
-test('legend, quiet line and hints use the primary text colour (secondary is 4.44:1 on the light page)', () => {
+test('legend and hints use the primary text colour (secondary is 4.44:1 on the light page)', () => {
   assert.ok(contrast('#6b7280', light.page) < 4.5)
-  assert.match(css, /\.hm3 \.viz-legend, \.hm3 \.viz-quiet, \.hm3 \.viz-sub, \.hm3 \.viz-empty, \.hm3 \.vstripe-legend, \.hm3 \.viz-story small \{ color: var\(--text-primary\); \}/)
+  assert.match(css, /\.hm3 \.viz-legend, \.hm3 \.viz-sub, \.hm3 \.viz-empty, \.hm3 \.vstripe-legend, \.hm3 \.viz-story small \{ color: var\(--text-primary\); \}/)
 })
 
-test('every Heatmap III rule is scoped (Heatmap I / II never match it)', () => {
+test('every Heatmap III rule is scoped (no other view matches it)', () => {
   const selectors = css.replace(/\/\*[^]*?\*\//g, '').replace(/@keyframes[^{]*\{([^{}]*\{[^}]*\})*[^}]*\}/g, '')
     .match(/[^{}]+(?=\{)/g)!.map(s => s.trim()).filter(s => s && !s.startsWith('@'))
   for (const group of selectors) {

@@ -5,7 +5,7 @@ import './stripe.css'
 const pct = (f: number) => `${(f * 100).toFixed(2)}%`
 
 /**
- * The volume gauge inside a Heatmap II box (HEATMAP_II_DESIGN.md 3): a dark track inset from the box edges, filled
+ * The volume gauge inside a Heatmap III box (HEATMAP_II_DESIGN.md 3): a dark track inset from the box edges, filled
  * from the bottom (half full = 1.0x), with a ruler: a bold 1.0x line that extends past the track, thin 0.5x and 2x
  * lines, the name's flag level as a notch on the left edge, and "1x / 2x / 4x" labels on tall boxes.
  * aria-hidden: the box (a single button) carries the same sentence in its aria-label.

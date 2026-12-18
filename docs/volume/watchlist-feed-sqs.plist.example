@@ -35,11 +35,23 @@
 <plist version="1.0">
 <dict>
   <key>Label</key><string>ai.jcnews.volume-watchlist-sqs</string>
-  <key>WorkingDirectory</key><string>/Users/michaelwhite/Documents/jcnews/Amplify/amplify</string>
+  <key>WorkingDirectory</key><string>/Users/michaelwhite</string>
+  <!-- Runs a wrapper outside ~/Documents (mode 700), created from the lines below. launchd cannot use a folder
+       under ~/Documents as WorkingDirectory (EPERM uv_cwd), so the job starts in $HOME and the wrapper enters the repo.
+       It calls node and tsx by absolute path (npx needs the working directory too). Contents of the wrapper:
+           #!/bin/bash
+           A=/Users/michaelwhite/Documents/jcnews/Amplify/amplify
+           f="$HOME/.config/jcnews/watchlist-queue-url"
+           if [ ! -f "$f" ] || [ "$(stat -f %Lp "$f")" != 600 ]; then echo "[volume-watch] $f missing or not mode 600: not starting"; exit 2; fi
+           VOLUME_WATCHLIST_QUEUE_URL="$(cat "$f")"; export VOLUME_WATCHLIST_QUEUE_URL
+           export AWS_REGION=us-east-2
+           unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE
+           cd "$A" || { echo "[volume-watch] cannot enter $A"; exit 2; }
+           exec /opt/homebrew/bin/node "$A/node_modules/tsx/dist/cli.mjs" scripts/volume/watchlist-consumer.ts --source sqs --stop-at 16:05 --out /Users/michaelwhite/Documents/newsTrades/live/data/extra_symbols.txt
+       Without the --out the consumer writes the scratch file local-dev/volume/watchlist/extra_symbols.txt. -->
   <key>ProgramArguments</key>
   <array>
-    <string>/bin/sh</string><string>-c</string>
-    <string>f="$HOME/.config/jcnews/watchlist-queue-url"; [ -f "$f" ] &amp;&amp; [ "$(stat -f %Lp "$f")" = 600 ] || { echo "[volume-watch] $f missing or not mode 600: not starting"; exit 2; }; VOLUME_WATCHLIST_QUEUE_URL="$(cat "$f")" exec /opt/homebrew/bin/npx tsx scripts/volume/watchlist-consumer.ts --source sqs --stop-at 16:05</string>
+    <string>/Users/michaelwhite/.local/bin/jcnews-watchlist-sqs.sh</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>

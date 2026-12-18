@@ -1,4 +1,4 @@
-// Watchlist Heatmap II: the volume gauge inside each news box. Pure functions, no React
+// Watchlist Heatmap III: the volume gauge inside each news box. Pure functions, no React
 // (docs/volume/HEATMAP_II_DESIGN.md sections 3 and 4).
 
 import type { VolumeFeed } from './useVolumeFeed'
@@ -35,7 +35,7 @@ export const stripeCapped = (ratio: number | null | undefined): boolean =>
 // ── Geometry (3.3) ───────────────────────────────────────────────────────────
 //
 // The gauge sits INSIDE the coloured news area, inset from the box edges, so the box's own colour shows on all four
-// sides and the gaps between boxes look exactly like Watchlist Heatmap I. The news sections keep their full size;
+// sides and the gaps between boxes do not change. The news sections keep their full size;
 // only the centred count/label is shifted left by the reserved width (stripe.css).
 
 /** The heatmap's .viz-secs inset: the coloured area starts 2 px inside the box. */
@@ -77,7 +77,7 @@ export interface GaugeGeom {
   reserve: number
 }
 
-// The ticker badge's size (shared with WatchlistHeatmap.tsx), used to keep the gauge clear of the badge.
+// The ticker badge's size (shared with heatmap3/Hm3Map.tsx), used to keep the gauge clear of the badge.
 
 /**
  * Where the gauge goes in a box. tickerLen is the length of the badge text: on a box too narrow for badge and gauge

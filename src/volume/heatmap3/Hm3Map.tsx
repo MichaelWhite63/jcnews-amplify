@@ -1,14 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import type { NewsArticle } from '../../djStory'
-import type { HeatmapSectionGeom } from '../../WatchlistHeatmap'
 import { squarify, storiesOfLevel, type TickerCount } from '../../watchlistViz'
 import { badgeBottom, badgeFont, badgePct, badgeWidth, fmtDayChange } from '../../heatmapBadge'
-import { fitHeadline } from '../../heatmapHeadlineFit'
+import { fitHeadline, type HeatmapSectionGeom } from '../../heatmapHeadlineFit'
 import type { HeadlineTip } from './headlineTip'
 import { VolumeStripe } from '../VolumeStripe'
 import { gaugeGeom, type StripeInfo } from '../stripeModel'
 import { dayChangeDir } from '../boxDayChange'
-import { planBox, priceLabel, priceTitle, type BoxPrice, type PriceLayout } from '../boxPrice'
+import { planPrice, priceLabel, priceTitle, type BoxPrice, type PriceLayout } from '../boxPrice'
 import { holdLayout, LAYOUT_MIN_MS, type HeldLayout, type Rect } from './layoutHold'
 import { newLabel } from './lastSeen'
 import { changeLabel, preMark, tileLabel, type TileModel } from './viewModel'
@@ -38,7 +37,7 @@ export interface Hm3MapProps {
 }
 
 /**
- * One squarified map of news tiles (sized by High + Medium story count, like Heatmap I / II), drawn in Heatmap III's
+ * One squarified map of news tiles (sized by High + Medium story count), drawn in Heatmap III's
  * palette, with a held layout: positions and sizes do not change while the pointer is over the map or a tile is
  * selected (layoutHold.ts). New data still updates every tile's text, price, gauge and markers in place.
  */
@@ -167,7 +166,7 @@ function Hm3Box({ c, m, r, displayTicker, sel, onSelect, tip }: {
     ...(c.high > 0 ? { High: clip(geomOf('High', c.high)) } : {}),
     ...(c.medium > 0 ? { Medium: clip(geomOf('Medium', c.medium)) } : {}),
   }
-  const plan = planBox({ boxW: w, boxH: h, tickerLen: tkLen, pct: null, reserve: sw, secs, price: m.price })
+  const plan = planPrice(secs, m.price)
 
   const section = (cls: string, n: number, level: 'High' | 'Medium') => {
     if (n <= 0) return false
@@ -176,7 +175,7 @@ function Hm3Box({ c, m, r, displayTicker, sel, onSelect, tip }: {
     const fit = !small && text ? fitHeadline(secs[level]!) : null
     return (
       <div className={`viz-sec ${cls}`} style={{ flex: `${n} 1 0` }} title={[tip.sectionTip(level, stories), m.tip].filter(Boolean).join('\n')}>
-        {!small && <>{plan.level === level && plan.layout && <PriceSlot price={m.price} layout={plan.layout} />}{fit && (
+        {!small && <>{plan?.level === level && <PriceSlot price={m.price} layout={plan.layout} />}{fit && (
           <span className="viz-hl" style={{ fontSize: fit.fontSize, maxWidth: fit.maxWidth, WebkitLineClamp: fit.lines }}>{text}</span>
         )}</>}
       </div>
@@ -207,7 +206,7 @@ function Hm3Box({ c, m, r, displayTicker, sel, onSelect, tip }: {
 }
 
 /**
- * The price in a section, in the count's slot: regular weight for a previous close or a delayed feed, with "prev
+ * The price in a section: regular weight for a previous close or a delayed feed, with "prev
  * close"; a pre-market trade in bold with "pre-mkt 7:34". The full wording is the tooltip (and the aria-label).
  */
 function PriceSlot({ price, layout: l }: { price: BoxPrice; layout: PriceLayout }) {

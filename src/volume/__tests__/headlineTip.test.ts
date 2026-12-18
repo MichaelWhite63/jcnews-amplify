@@ -1,8 +1,8 @@
-// Watchlist Heatmap (I and II) section tooltips: the most recent High / Medium headline
-// (CLAUDE_PROMPT_HEATMAP_II_HEADLINE_TOOLTIP.md; Heatmap I got the same on 2026-12-12).
+// Watchlist Heatmap III section tooltips: the most recent High / Medium headline
+// (CLAUDE_PROMPT_HEATMAP_II_HEADLINE_TOOLTIP.md).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { FEED, NOW_MS, WATCHING, displayTicker, loadHeatmapII, seedSize } from './heatmapHarness'
+import { FEED, NOW_MS, WATCHING, renderHeatmap } from './heatmapHarness'
 import type { NewsArticle } from '../../djStory'
 import { heatmapCounts, storiesOfLevel } from '../../watchlistViz'
 import { sectionTip } from '../../heatmapHeadlineTip'
@@ -113,58 +113,34 @@ function handFeed(ratios: Record<string, number>): VolumeFeed {
 const unescape = (s: string) => s.replace(/&#x27;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
 const boxOf = (html: string, tk: string) => html.match(new RegExp(`<button class="viz-box[^"]*" style="[^"]*" aria-label="${tk}:[^"]*".*?</button>`, 's'))![0]
 
-test('Heatmap II render: section titles are the headlines, the gauge title is the volume sentence, the button keeps its aria-label', async () => {
-  const { WatchlistHeatmap, WatchlistHeatmapII, renderToStaticMarkup, createElement } = await loadHeatmapII()
+test('render: section titles start with the headlines, the gauge title is the volume sentence, the button has an aria-label and no title', async () => {
   const volumeFeed = handFeed({ 'NVDA US': 1.5, 'AAPL US': 0.6, 'TSLA US': 3 })
   volumeFeed.state.dayChange.set('NVDA US', { pct: 2.3, atMs: NOW_MS })
-  const viz = { feed: FEED, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null }
-  seedSize({ w: 900, h: 520 })
-  const plain = renderToStaticMarkup(createElement(WatchlistHeatmap, viz))
-  const html = renderToStaticMarkup(createElement(WatchlistHeatmapII, { ...viz, volumeFeed, Heatmap: WatchlistHeatmap }))
-  seedSize(null)
-
+  const html = await renderHeatmap(volumeFeed, { size: { w: 900, h: 520 } })
   const nvda = boxOf(html, 'NVDA')
   const info = stripeInfo(volumeFeed, 'NVDA US', NOW_MS)
-  assert.ok(nvda.includes(`aria-label="NVDA: 2 High, 1 Medium. ${info.label} Price $100.00. Day change +2.3%."`), 'aria-label keeps the full sentence (+ price, day change)')
   assert.ok(!/^<button[^>]* title=/.test(nvda), 'no visible tooltip on the button itself')
-  const secTitle = (box: string, cls: string) => unescape(box.match(new RegExp(`<div class="viz-sec ${cls}" style="[^"]*" title="([^"]*)"`))![1])
-  assert.equal(secTitle(nvda, 'high'), 'Nvidia wins new data-centre order\n10:39 AM ET · Dow Jones\n+1 more High')
-  assert.equal(secTitle(nvda, 'mid'), 'Analyst lifts Nvidia target\n10:28 AM ET · Dow Jones')
+  const secTitle = (box: string, cls: string) => unescape(box.match(new RegExp(`<div class="viz-sec hm3-${cls}" style="[^"]*" title="([^"]*)"`))![1])
+  assert.ok(secTitle(nvda, 'high').startsWith('Nvidia wins new data-centre order\n10:39 AM ET · Dow Jones\n+1 more High'))
+  assert.ok(secTitle(nvda, 'mid').startsWith('Analyst lifts Nvidia target\n10:28 AM ET · Dow Jones'))
   const gauge = unescape(nvda.match(/<span class="vstripe [^"]*" style="[^"]*" title="([^"]*)"/)![1])
   assert.equal(gauge, `${info.label} Day change +2.3%.`)
-  assert.match(gauge, /^Volume 1\.5x normal, Elevated \(watchlist flag 1\.2x\), as of 10:40 AM ET\./)
-
   const tsla = boxOf(html, 'TSLA')
-  assert.ok(!tsla.includes('viz-sec high'))
-  assert.equal(secTitle(tsla, 'mid'), 'Tesla deliveries preview\n10:31 AM ET · Dow Jones')
+  assert.ok(!tsla.includes('viz-sec hm3-high'))
   assert.equal(unescape(tsla.match(/<span class="vstripe [^"]*" style="[^"]*" title="([^"]*)"/)![1]), stripeInfo(volumeFeed, 'TSLA US', NOW_MS).label, 'no day change: the plain volume sentence')
-
-  // Heatmap I: the same headline tooltips; its button has the count sentence as aria-label and no title.
-  const plainNvda = boxOf(plain, 'NVDA')
-  assert.match(plainNvda, /aria-label="NVDA: 2 High, 1 Medium" aria-pressed="false">/)
-  assert.equal(secTitle(plainNvda, 'high'), secTitle(nvda, 'high'))
-  assert.equal(secTitle(plainNvda, 'mid'), secTitle(nvda, 'mid'))
-  // Same boxes otherwise.
-  const labels = (h: string) => [...h.matchAll(/aria-label="(\w+): (\d+) High, (\d+) Medium/g)].map(m => m.slice(1).join(' '))
-  assert.deepEqual(labels(html), labels(plain))
 })
 
 test('Headlines are text only: markup in a headline is escaped, never rendered', async () => {
-  const { WatchlistHeatmap, WatchlistHeatmapII, renderToStaticMarkup, createElement } = await loadHeatmapII()
   const feed = [row(1, 'NVDA US', '2', 1, 'Nvidia <b>bold</b> & "quoted" <img src=x onerror=alert(1)>')]
-  seedSize({ w: 900, h: 520 })
-  const html = renderToStaticMarkup(createElement(WatchlistHeatmapII,
-    { feed, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null, volumeFeed: handFeed({}), Heatmap: WatchlistHeatmap }))
-  seedSize(null)
+  const html = await renderHeatmap(handFeed({}), { size: { w: 900, h: 520 }, feed })
   assert.ok(!html.includes('<b>bold') && !html.includes('<img'))
-  assert.match(html, /title="Nvidia &lt;b&gt;bold&lt;\/b&gt; &amp; &quot;quoted&quot; &lt;img src=x onerror=alert\(1\)&gt;\n10:39 AM ET · Reuters"/)
+  const escaped = 'Nvidia &lt;b&gt;bold&lt;/b&gt; &amp; &quot;quoted&quot; &lt;img src=x onerror=alert(1)&gt;'
+  assert.ok(html.includes(`title="${escaped}\n10:39 AM ET · Reuters`), 'tooltip')
+  assert.match(html, /<span class="viz-hl"[^>]*>Nvidia &lt;b&gt;bold&lt;\/b&gt;/, 'headline in the box')
 })
 
 test('Volume-only tiles keep their volume tooltip (no headline)', async () => {
-  const { WatchlistHeatmap, WatchlistHeatmapII, renderToStaticMarkup, createElement } = await loadHeatmapII()
-  const volumeFeed = handFeed({ 'MSFT US': 3.4 })
-  const html = renderToStaticMarkup(createElement(WatchlistHeatmapII,
-    { feed: FEED, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null, volumeFeed, Heatmap: WatchlistHeatmap }))
+  const html = await renderHeatmap(handFeed({ 'MSFT US': 3.4 }))
   const tile = html.match(/<button class="vonly-tile[^"]*" aria-label="([^"]*)" title="([^"]*)"/)!
   assert.equal(tile[1], tile[2])
   assert.match(tile[2], /^MSFT: no High or Medium news in the last 30 min\. Volume 3\.4x normal/)

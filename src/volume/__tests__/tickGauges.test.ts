@@ -1,10 +1,10 @@
 // Watchlist names that never crossed: the detector's once-a-minute "tick" events alone must give every watchlist
 // name a gauge, including ratios below 1x (docs/volume/DETECTOR_PUBLISHER_INTERFACE.md, ticks). The chain is the
 // real one: detector JSONL line -> publisher parseDetectorLine -> applyBatch / applySnapshot -> stripeInfo, flags,
-// and the Heatmap II markup.
+// and the Heatmap III markup.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { NOW_MS, FEED, WATCHING, displayTicker, loadHeatmapII, seedSize } from './heatmapHarness'
+import { NOW_MS, WATCHING, renderHeatmap } from './heatmapHarness'
 import { parseDetectorLine } from '../../../amplify/scripts/volume/publisher/normalize'
 import { readSnapshot, ingestBatch } from '../../../amplify/functions/volume-ingest/service'
 import { MemoryVolumeStore } from '../../../amplify/functions/volume-ingest/store'
@@ -137,8 +137,7 @@ test('snapshot (page load) of a tick-only day: requested watchlist names below 1
   for (const t of Object.keys(RATIOS)) assert.equal(stripeInfo(feed, t, Date.parse(at)).state, 'ok', t)
 })
 
-test('Heatmap II draws the gauge for a watchlist name that only has a 0.9x tick', async () => {
-  const { WatchlistHeatmap, WatchlistHeatmapII, renderToStaticMarkup, createElement } = await loadHeatmapII()
+test('Heatmap III draws the gauge for a watchlist name that only has a 0.9x tick', async () => {
   const watch = new Set(WATCHING)
   const at = new Date(NOW_MS - 20_000).toISOString()
   const s = emptyFeed()
@@ -151,11 +150,7 @@ test('Heatmap II draws the gauge for a watchlist name that only has a 0.9x tick'
     flaggedWatchCount: watchFlaggedCount(s, watch), titleCount: titleCount(s, watch, phase),
     crossSeq: 0, lastCrossed: [], error: null, transportKind: 'dev',
   }
-  seedSize({ w: 900, h: 520 })
-  const html = renderToStaticMarkup(createElement(WatchlistHeatmapII, {
-    feed: FEED, nowMs: NOW_MS, watching: WATCHING, displayTicker, renderStory: () => null, volumeFeed, Heatmap: WatchlistHeatmap,
-  }))
-  seedSize(null)
+  const html = await renderHeatmap(volumeFeed, { size: { w: 900, h: 520 } })
   assert.match(html, /<span class="vstripe t0 s-ok[^"]*" style="[^"]+" title="Volume 0\.9x normal\.[^"]*" aria-hidden="true"><span class="vstripe-track"><span class="vstripe-fill" style="height:(\d+\.\d\d)%"/)
   const h = Number(/title="Volume 0\.9x normal\.[^"]*"[^>]*><span class="vstripe-track"><span class="vstripe-fill" style="height:([\d.]+)%"/.exec(html)![1])
   assert.equal(h.toFixed(2), (stripeFill(0.9)! * 100).toFixed(2))

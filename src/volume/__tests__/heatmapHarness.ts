@@ -1,4 +1,4 @@
-// Test-only harness for rendering WatchlistHeatmap with renderToStaticMarkup.
+// Test-only harness for rendering Watchlist Heatmap III with renderToStaticMarkup.
 //
 // The heatmap measures its own size in a layout effect, which never runs on the server, so a plain server render
 // has a 0 x 0 map and draws no boxes. loadHeatmap() seeds that measured size instead: it wraps React's useState
@@ -8,6 +8,8 @@
 // Import this module first and call loadHeatmap() before importing anything that imports the heatmap.
 import { createRequire } from 'node:module'
 import type { NewsArticle } from '../../djStory'
+import { headlineOf, sectionTip } from '../../heatmapHeadlineTip'
+import type { VolumeFeed } from '../useVolumeFeed'
 
 const require = createRequire(import.meta.url)
 const React = require('react')
@@ -35,18 +37,15 @@ export const seedSize = (s: { w: number; h: number } | null) => { seeded = s }
 
 export async function loadHeatmap() {
   patchReact()
-  const heat = await import('../../WatchlistHeatmap')
+  const iii = await import('../heatmap3/WatchlistHeatmapIII')
   const server = await import('react-dom/server')
-  return { WatchlistHeatmap: heat.default, renderToStaticMarkup: server.renderToStaticMarkup, createElement: React.createElement as typeof import('react').createElement }
+  return {
+    WatchlistHeatmapIII: iii.default, SideVolume: iii.SideVolume,
+    renderToStaticMarkup: server.renderToStaticMarkup, createElement: React.createElement as typeof import('react').createElement,
+  }
 }
 
-export async function loadHeatmapII() {
-  const base = await loadHeatmap()
-  const ii = await import('../WatchlistHeatmapII')
-  return { ...base, WatchlistHeatmapII: ii.default }
-}
-
-// ── Fixed feed (never change it: the committed markup fixture was captured from it) ──
+// ── Fixed feed (the tests rely on its tickers, levels and times) ──
 
 /** 2026-12-11 10:40:00 ET. */
 export const NOW_MS = Date.parse('2026-12-11T15:40:00Z')
@@ -75,4 +74,15 @@ export const FEED: NewsArticle[] = [
 
 export const WATCHING = ['NVDA US', 'AAPL US', 'TSLA US', 'AMD US', 'MEI US', 'MSFT US', 'COTY US', 'QUIET US']
 export const displayTicker = (t: string) => t.replace(/ US$/, '')
-export const SIZES = [{ w: 900, h: 520 }, { w: 420, h: 360 }, { w: 0, h: 0 }]
+
+/** Heatmap III's markup for a volume feed (and optionally a map size, another news feed or watchlist). */
+export async function renderHeatmap(volumeFeed: VolumeFeed, o: { size?: { w: number; h: number }; feed?: NewsArticle[]; watching?: string[] } = {}) {
+  const { WatchlistHeatmapIII, renderToStaticMarkup, createElement } = await loadHeatmap()
+  seedSize(o.size ?? null)
+  try {
+    return renderToStaticMarkup(createElement(WatchlistHeatmapIII, {
+      feed: o.feed ?? FEED, nowMs: NOW_MS, watching: o.watching ?? WATCHING, displayTicker, renderStory: () => null,
+      volumeFeed, headlineTip: { headlineOf, sectionTip },
+    }))
+  } finally { seedSize(null) }
+}

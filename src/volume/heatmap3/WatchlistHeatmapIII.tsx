@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { NewsArticle } from '../../djStory'
-import type { WatchlistHeatmapProps } from '../../WatchlistHeatmap'
 import { EmptyFeed, fmtTimeET, Segmented, useSavedWindow, WINDOWS, windowStartMs, type WatchlistVizProps, type Win } from '../../WatchlistTimeline'
 import { heatmapCounts, levelOf, shownMs, type TickerCount } from '../../watchlistViz'
 import { fmtDayChange } from '../../heatmapBadge'
@@ -29,12 +28,7 @@ import './heatmap3.css'
 
 export interface WatchlistHeatmapIIIProps extends WatchlistVizProps {
   volumeFeed: VolumeFeed
-  /**
-   * The app's WatchlistHeatmap, passed as to Heatmap II so App wires both the same way. Heatmap III draws its own map
-   * (Hm3Map: held layout, NEW markers, new palette) and does not render this.
-   */
-  Heatmap: ComponentType<WatchlistHeatmapProps>
-  /** The heatmap's headline helpers (src/heatmapHeadlineTip.ts), passed in for the same bundling reason (headlineTip.ts). */
+  /** The heatmap's headline helpers (src/heatmapHeadlineTip.ts), passed in for bundling reasons (headlineTip.ts). */
   headlineTip: HeadlineTip
 }
 
@@ -46,7 +40,7 @@ const SAMPLE_GEOM: GaugeGeom = { width: 10, right: 4, top: 1, bottom: 1, trackH:
 const storage = (): StorageLike | null => (typeof localStorage === 'undefined' ? null : localStorage)
 const usable = (r: number | null | undefined): number | null => (r != null && Number.isFinite(r) && r > 0 ? r : null)
 
-// LOCAL TESTING ONLY (vite dev): the status line also says why volume stays empty (as Heatmap II).
+// LOCAL TESTING ONLY (vite dev): the status line also says why volume stays empty (as the Volume page).
 function withSourceWarning(line: typeof feedStatusLine): typeof feedStatusLine {
   const w = devSourceWarning(import.meta.env)
   return w ? (feed, nowMs) => `${line(feed, nowMs)} · ${w}` : line
@@ -78,12 +72,12 @@ function useSeen(watching: string[]): [SeenMap, (tickers: string[]) => void] {
 }
 
 /**
- * Watchlist Heatmap III (docs/volume/HEATMAP_III_DESIGN.md): Heatmap II's news map and volume gauge, plus the
+ * Watchlist Heatmap III (docs/volume/HEATMAP_III_DESIGN.md): a news map with a volume gauge in each box, the
  * news-to-volume sequence, a held layout, NEW markers, a bottom news ticker and previous-session handling before the
- * open, in Heatmap II's red / amber importance colours. The whole Apollo watchlist, one map (no lists, no visual
+ * open, in red / amber importance colours. The whole Apollo watchlist, one map (no lists, no visual
  * alerts: Michael, Dec 17). Reads the App-level volume feed only.
  */
-export default function WatchlistHeatmapIII({ volumeFeed, Heatmap: _appHeatmap, headlineTip, ...viz }: WatchlistHeatmapIIIProps) {
+export default function WatchlistHeatmapIII({ volumeFeed, headlineTip, ...viz }: WatchlistHeatmapIIIProps) {
   const { feed, nowMs, watching, displayTicker, renderStory } = viz
   const { version, state, watch, phase } = volumeFeed
   const [win, setWin] = useSavedWindow('watchlistHeatmap3Window')
@@ -172,7 +166,7 @@ export default function WatchlistHeatmapIII({ volumeFeed, Heatmap: _appHeatmap, 
         <div className="hm3-maps" style={{ flex: '999 1 520px', minWidth: 0 }}>
           <Hm3Map mapKey={win} counts={counts} tiles={tiles} displayTicker={displayTicker} sel={sel} onSelect={select}
             selHold={sel !== null} tip={headlineTip} below={belowRef}
-            emptyText={`No High or Medium stories ${span}.`} ariaLabel="Watchlist news heatmap III" />
+            emptyText={`No High or Medium stories ${span}.`} ariaLabel="Watchlist news heatmap" />
         </div>
 
         <div className="viz-side-col">
