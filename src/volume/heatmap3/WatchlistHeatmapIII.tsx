@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { NewsArticle } from '../../djStory'
-import { EmptyFeed, fmtTimeET, Segmented, useSavedWindow, WINDOWS, windowStartMs, type WatchlistVizProps, type Win } from '../../WatchlistTimeline'
+import { EmptyFeed, fmtTimeET, Segmented, useSavedWindow, WINDOWS, windowStartMs, type WatchlistVizProps } from '../../WatchlistTimeline'
 import { heatmapCounts, levelOf, shownMs, type TickerCount } from '../../watchlistViz'
 import { fmtDayChange } from '../../heatmapBadge'
 import type { VolumeFeed } from '../useVolumeFeed'
 import { normTicker, TIER_NAME, type FeedState } from '../volumeModel'
 import { VolumeSparkline } from '../volumeParts'
-import { selectVolumeOnly } from '../volumeOnlyModel'
-import { VolumeOnlyTiles } from '../VolumeOnlyRow'
 import { dayChangeDir } from '../boxDayChange'
 import { sessionBasis, type SessionBasis } from './preMarket'
 import { fmtClock, type NewsLevel } from './newsVolume'
@@ -19,7 +17,6 @@ import { Hm3Map } from './Hm3Map'
 import type { HeadlineTip } from './headlineTip'
 import { latestNews, tickerItemsOf } from './tickerNews'
 import { NewsTicker } from './NewsTicker'
-import '../dayChange.css'
 import '../boxPrice.css'
 import './heatmap3.css'
 
@@ -121,19 +118,9 @@ export default function WatchlistHeatmapIII({ volumeFeed, headlineTip, ...viz }:
     return () => clearInterval(id)
   }, [displayTicker])
 
-  // ── The "Volume, no news" row (none on previous-session values). No quiet-names line: it took too much of the
-  //    screen with a large watchlist (Michael, Dec 17). ──
-  const counted = new Set(counts.map(c => c.ticker))
-  const allQuiet = [...new Set([...watching, ...feed.map(r => r.ticker)])].filter(t => !counted.has(t))
-  const showing = useRef(new Map<Win, Set<string>>())
-  const voTiles = basis.prev ? [] : selectVolumeOnly({ state, watch, phase }, allQuiet, watching, showing.current.get(win) ?? new Set(), nowMs)
-  showing.current.set(win, new Set(voTiles.map(t => t.key)))
-  const tiled = new Set(voTiles.map(t => t.ticker))
-
-  if (feed.length === 0 && voTiles.length === 0) return <EmptyFeed watching={watching} displayTicker={displayTicker} />
+  if (feed.length === 0) return <EmptyFeed watching={watching} displayTicker={displayTicker} />
 
   const sc = sel !== null ? counts.find(c => c.ticker === sel) ?? null : null
-  const rowSel = !sc && sel !== null && tiled.has(sel) ? sel : null
 
   return (
     <div className="viz hm3">
@@ -169,12 +156,6 @@ export default function WatchlistHeatmapIII({ volumeFeed, headlineTip, ...viz }:
                 </div>
                 <StoryList c={sc} openKey={openKey} setOpenKey={setOpenKey} renderStory={renderStory} />
               </>
-            ) : rowSel !== null ? (
-              <>
-                <h3>{displayTicker(rowSel)}</h3>
-                <SideVolume m={tileModel(ctx, rowSel, [])} state={state} basis={basis} stories={[]} displayTicker={displayTicker} />
-                <p className="viz-sub">No High or Medium news {span}.</p>
-              </>
             ) : (
               <>
                 <h3>Stories</h3>
@@ -185,9 +166,8 @@ export default function WatchlistHeatmapIII({ volumeFeed, headlineTip, ...viz }:
         </div>
       </div>
       <p className="hm3-sr" aria-live="polite">{announce}</p>
-      {/* Everything under the map, the ticker included, is kept free when the map fills the window (Hm3Map `below`). */}
+      {/* Hm3Map (`below`) leaves room for the news ticker when the map fills the window. */}
       <div ref={belowRef}>
-        {voTiles.length > 0 && <VolumeOnlyTiles tiles={voTiles} span={span} selected={sel} onSelect={select} displayTicker={displayTicker} />}
         <NewsTicker items={news} nowMs={nowMs} tiles={tiles} sel={sel} onSelect={select} displayTicker={displayTicker} span={span} resetKey={win} />
       </div>
     </div>

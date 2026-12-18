@@ -31,15 +31,16 @@ Apollo. The 'ALERTS' row is not necessary as all alerts are muted. The 'Needs at
 List row, the ALERTS row and the Needs attention strip are gone; the freed height goes to the map and the side panel.
 
 From top to bottom: pre-open banner (only before the open), legend, the map with the side column (Window 30 min /
-1 hour / Session, side panel), "Volume, no news" row, and last the one-line
-**news ticker** (item 3). A visually hidden polite live region is kept. The map is always the whole Apollo watchlist,
+1 hour / Session, side panel), and last the one-line **news ticker**
+(item 3). A visually hidden polite live region is kept. The map is always the whole Apollo watchlist,
 ungrouped, as one map. The quiet-names line ("No High or Medium news in the last 30 min: PANW, MS, ...") is removed
 too (Michael, Dec 17: it took too much screen space with a full watchlist; Heatmap I / II keep theirs). The volume
-gauge legend and its status line under the map are removed as well (Dec 18); the map takes their height.
+gauge legend and its status line under the map are removed as well (Dec 18), and so is the "Volume, no news" row
+of tiles (Dec 18); the map takes their height.
 
 Kept from Heatmap II, through its own models (not forked): box size = High + Medium story count, the volume gauge
 (`stripeModel`, `VolumeStripe`), the price in the count's slot (`boxPrice.planBox`), the day change in the badge
-(`heatmapBadge.badgePct`), the "Volume, no news" row (`volumeOnlyModel`, `VolumeOnlyTiles`).
+(`heatmapBadge.badgePct`).
 
 ### Tile
 
@@ -167,7 +168,7 @@ the handoff flash are unchanged). Kept: the screen-reader live region and its ev
 `preMarket.ts` uses Heatmap II's price rule: previous-session values when the stored session is an earlier ET day, or
 the phase is premarket (weekends and holidays too). Then the gauge, ratio, price, day change, last 15 min and the
 side panel's ratios are the previous session's, shown in regular weight with "prev close" / "Dec 14 close", never as live;
-vol since headline has no ratio; no "Volume, no news" tiles. Banner:
+vol since headline has no ratio. Banner:
 "Pre-market. Volume is scored from 9:45 AM ET; values shown are the Dec 14 close." (or "Market closed today. Volume
 values shown are the Dec 12 close." on a weekend). Stories keep driving size, age and NEW. The Watchlist page badges
 and the VOLUME nav count are not changed (pending the customer's decision).

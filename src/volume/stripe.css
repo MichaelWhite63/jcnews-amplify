@@ -27,7 +27,7 @@
 /* Gauge box: positioned inside the coloured area (right / top / bottom / width are inline, from gaugeGeom). */
 .vstripe { position: absolute; z-index: 1; pointer-events: none; }
 /* In a map box the gauge takes the pointer, so hovering it shows its own volume tooltip and not the section's
-   headline (a click still reaches the box button). Volume-only tiles keep the tile's own tooltip. */
+   headline (a click still reaches the box button). */
 .viz-box .vstripe { pointer-events: auto; }
 .vstripe-track { position: absolute; inset: 0; overflow: hidden; border-radius: 3px; background: var(--vstripe-track); box-shadow: 0 0 0 1px var(--vstripe-outline); }
 .vstripe-fill { position: absolute; left: 0; right: 0; bottom: 0; transition: height 600ms ease; }

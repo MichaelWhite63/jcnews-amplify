@@ -138,10 +138,3 @@ test('Headlines are text only: markup in a headline is escaped, never rendered',
   assert.ok(html.includes(`title="${escaped}\n10:39 AM ET · Reuters`), 'tooltip')
   assert.match(html, /<span class="viz-hl"[^>]*>Nvidia &lt;b&gt;bold&lt;\/b&gt;/, 'headline in the box')
 })
-
-test('Volume-only tiles keep their volume tooltip (no headline)', async () => {
-  const html = await renderHeatmap(handFeed({ 'MSFT US': 3.4 }))
-  const tile = html.match(/<button class="vonly-tile[^"]*" aria-label="([^"]*)" title="([^"]*)"/)!
-  assert.equal(tile[1], tile[2])
-  assert.match(tile[2], /^MSFT: no High or Medium news in the last 30 min\. Volume 3\.4x normal/)
-})

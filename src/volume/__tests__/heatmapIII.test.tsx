@@ -99,6 +99,20 @@ test('news ticker: last on the page, after the map; no gauge legend, status line
   assert.match(html, /<span class="hm3-ticker-label">Latest news<\/span><div class="hm3-ticker-view">/)
 })
 
+test('no volume-only tiles: heavy volume without High / Medium news adds nothing under the map (Michael, Dec 18)', async () => {
+  const vf = feedFor('2026-12-11', 640)
+  const t = [...watch].find(x => vf.state.latest.has(x) && !FEED.some(r => r.ticker === x && Number(r.importance) <= 6 && NOW_MS - Date.parse(r.publishedDate) < 30 * 60000))!
+  vf.state.latest.set(t, { ...vf.state.latest.get(t)!, cumRatio: 5 })
+  const html = await render(vf)
+  assert.ok(!/vonly|Volume, no news|>No news</.test(html))
+  assert.match(html, /<p class="hm3-sr" aria-live="polite"><\/p><div><section class="hm3-ticker"/, 'the news ticker is the first thing under the map')
+  assert.equal(boxes(html).some(b => b.label.startsWith(`${displayTicker(t)}:`)), false, t)
+  // With no news at all the page keeps its empty message, whatever the volume.
+  const empty = await render(vf, undefined, {}, [])
+  assert.match(empty, /No activity yet this session\./)
+  assert.ok(!/viz-map/.test(empty))
+})
+
 test('news ticker items: High / Medium stories in the window, newest first, red / amber text (no pill), bold ticker, headline, age', async () => {
   const html = await render(feedFor('2026-12-11', 640))
   const bar = html.match(/<section class="hm3-ticker".*?<\/section>/s)![0]
@@ -251,7 +265,6 @@ test('Heatmap III pre-market: banner, previous-session values labelled, no vol s
   assert.match(b[0].label, /Vol since headline: market not open yet\./)
   assert.match(b[0].label, /Last 15 min n\/a \(before the open\)\./)
   assert.match(b[0].label, /Prev close \(Dec 10 close\): volume \d+\.\dx normal\./)
-  assert.ok(!html.includes('class="vonly"'), 'no "Volume, no news" tiles from the previous session')
   assert.match(html, /values shown are the Dec 10 close/)
 })
 

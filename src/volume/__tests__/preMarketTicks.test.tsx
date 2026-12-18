@@ -16,7 +16,6 @@ import { dayChangeNow, preMarketPriceFor, preMarketRunning } from '../preMarketP
 import { boxPriceFor, layoutPrice, priceSentence, PREV_LABEL } from '../boxPrice'
 import { sessionBasis } from '../heatmap3/preMarket'
 import { feedStatusLine } from '../stripeModel'
-import { selectVolumeOnly } from '../volumeOnlyModel'
 import { FEED, NOW_MS, WATCHING, displayTicker, loadHeatmap, seedSize } from './heatmapHarness'
 import { headlineOf, sectionTip } from '../../heatmapHeadlineTip'
 
@@ -200,7 +199,7 @@ test('price rule fallbacks: no trade today (priceAt earlier day), no pre tick, b
   assert.equal(preMarketPriceFor(feedOf(fri, sat), 'NVDA US', sat)!.long, 'prev close')
 })
 
-test('"% Chg" sort uses the pre-market change; volume-only tiles never show yesterday\'s change', () => {
+test('"% Chg" sort uses the pre-market change', () => {
   const s = priorState()
   applyBatch(s, preBatch(), et(D1, 7, 34, 10))
   const now = et(D1, 7, 35)
@@ -208,7 +207,6 @@ test('"% Chg" sort uses the pre-market change; volume-only tiles never show yest
   const q: RowQuery = { scope: 'watchlist', show: 'all', spikes: 'on', news: 'any', sort: 'pct', search: '', marketLimit: 100, pctOf: t => dayChangeNow(f, t, now) }
   const rows = selectRows(s, watch, q)
   assert.equal([...rows.rows, ...rows.quiet][0].ticker, 'NVDA US', 'NVDA +1.7% first; AAPL / TSLA have no change')
-  assert.deepEqual(selectVolumeOnly({ state: s, watch, phase: f.phase }, ['TSLA US'], [...watch], new Set(), now), [], 'no tiles before the open')
 })
 
 test('banners and status lines: prices live pre-market, volume the prior session', () => {

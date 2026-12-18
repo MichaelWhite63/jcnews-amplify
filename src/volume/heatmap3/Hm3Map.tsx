@@ -27,7 +27,7 @@ export interface Hm3MapProps {
   displayTicker: (t: string) => string
   sel: string | null
   onSelect: (ticker: string) => void
-  /** Content under the map (the news ticker included) whose height is kept free when filling the window. */
+  /** Content under the map (the news ticker) whose height is kept free when filling the window. */
   below?: RefObject<HTMLElement | null>
   emptyText: string
   ariaLabel: string

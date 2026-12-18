@@ -411,7 +411,7 @@ What to check by eye: the box colour shows all around the gauge, the
    "Day change ..." when known). Under each count, both heatmaps write that section's newest headline instead of
    "High" / "Medium" (clamped with "…"; sections under 80 px wide, or with room for fewer than 2 lines, show the count
    only; hover for the full headline). Both show the day's price change after the ticker ("AMD ▲ +2.4%") when the
-   volume feed has one (flag on); WATCHLIST HEATMAP has no gauge and no "Volume, no news" row.
+   volume feed has one (flag on); WATCHLIST HEATMAP has no gauge.
 5. **Terminal 4, volume** (local only, no AWS; refuses any URL that is not 127.0.0.1 / localhost):
    ```bash
    cd ~/Documents/jcnews/Amplify
@@ -451,64 +451,7 @@ What to check by eye: the box colour shows all around the gauge, the
 
 Other `publish-volume.mjs` options: `--event cross|update|clear|tick` (default: cross the first time a name is at or
 above 1.2x in this run, clear below 1.1x after that, tick otherwise), `--crossed-at HH:MM`, `--news`, `--url`,
-`--dry-run` (prints the batch, sends nothing), `--help`.
-
-### Volume-only tiles on Heatmap III
-
-A watchlist name with heavy volume but no High or Medium news in the selected window has no box. Heatmap III shows it in
-a **"Volume, no news"** row under the map: one small neutral
-grey tile per name (ticker, the same gauge as the boxes, the ratio, "No news"). The row has no heading: the gauge legend
-and the "Volume: live ..." status line sit just above the tiles, under the map (they show even when there are no tiles).
-Rules:
-
-- Only names on **your** watchlist with no box in the current window. A tile appears at **2.0x** or
-  more and stays while the ratio is **1.8x** or more (so it does not flicker around 2.0x); it goes below 1.8x, on a
-  `clear` event, or when the name gets High/Medium news in the window (it then gets a box with its gauge). The "showing"
-  memory is per window and is lost on a reload: a name at 1.9x then needs 2.0x again.
-- No tiles while the feed is connecting, offline, pre-market or warming up. Delayed (stale) and closed keep the tiles
-  (stale ones at 55% opacity, "(N min ago)" in the tooltip; closed = final ratios).
-- Sorted by ratio, highest first; at most 12, then "+N more" (names and ratios in its tooltip).
-- Click a tile: outlined, and the side panel shows the volume block (ratio, tier, flag level, first-crossed times,
-  curve) and "No High or Medium news ...". Click it again or click a box to clear.
-- With no news at all yet, the page shows the empty map ("No High or Medium stories ...") and the row instead of
-  "No activity yet this session." whenever there are tiles.
-
-Saturday steps (dev server and UI started as in steps 1-3 above; before 9:45 AM ET keep `--at 10:30`):
-
-1. Make sure **MSFT US**, **AAPL US** and **GS US** are on the local watchlist (add `'GS US'` to the localStorage
-   snippet in step 3), then reload.
-2. Send volume only, no news:
-   ```bash
-   node tests/publish-volume.mjs --set "AAPL US=2.6,MSFT US=3.4,GS US=1.5" --at 10:30
-   ```
-   Expect on WATCHLIST HEATMAP III: a "Volume, no news" row with tiles **MSFT 3.4x** then **AAPL 2.6x**; **GS** gets
-   no tile (under 2.0x). If no
-   news has arrived at all, the row still shows under the empty map.
-   (If AAPL or MSFT already has High/Medium news in the window from step 4 above, it has a box instead of a tile: pick
-   the 30 min window after that news is older than 30 min, or use names without news.)
-   **Day price change on the tiles.** Add `@PCT` to a `--set` pair, or `--pct N` to a `--ticker` event:
-   ```bash
-   node tests/publish-volume.mjs --set "AAPL US=2.6@+3.1,MSFT US=3.4@-0.8,GS US=1.5" --at 10:30
-   node tests/publish-volume.mjs --ticker "AAPL US" --ratio 2.6 --pct 0 --at 10:31
-   ```
-   Expect: under the ratio, **MSFT** shows `▼ −0.8%` and **AAPL** `▲ +3.1%`, then `0.0%` (no arrow) after the second
-   command. The text is in the tile's normal colour, not red or green (the arrow gives the direction). The tooltip and
-   the side panel (click the tile) add "Day change +3.1%". A name with no day change shows nothing in that line. The tile
-   keeps the newest non-null value, so a later event without `--pct` / `@PCT` (sent as null) leaves it as it was. After a
-   reload the snapshot holds only each name's newest event, so if that one had no change, the change is not shown.
-3. Hysteresis:
-   ```bash
-   node tests/publish-volume.mjs --ticker "AAPL US" --ratio 1.9 --at 10:31   # AAPL stays (above 1.8)
-   node tests/publish-volume.mjs --ticker "AAPL US" --ratio 1.7 --at 10:32   # AAPL's tile goes
-   node tests/publish-volume.mjs --ticker "MSFT US" --clear --at 10:32       # or: MSFT's tile goes
-   ```
-4. News moves a name into the map (**Michael runs this himself; it publishes to production AppSync**, see the note above):
-   ```bash
-   AWS_PROFILE=JCNews node tests/publish-article.mjs --ticker "MSFT US" --headline "[TEST] Microsoft volume tile check"
-   ```
-   Use a unique headline. Expect: MSFT gets a box on the map with its gauge, and its tile disappears.
-5. Stale: stop publishing for more than 90 s. The tiles fade with the gauges and the status line says
-   "Volume: delayed ...".
+`--pct N` (day price change; in a `--set` pair: `"AAPL US=2.6@+3.1"`), `--dry-run` (prints the batch, sends nothing), `--help`.
 
 ### Works locally vs needs the AWS phase
 

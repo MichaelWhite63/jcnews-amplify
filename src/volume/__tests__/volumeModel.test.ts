@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  applyBatch, applySnapshot, barFraction, chipFor, contrastRatio, cumAt, emptyFeed, formatTitle, isVolumePageEnabled,
+  applyBatch, applySnapshot, barFraction, chipFor, contrastRatio, cumAt, dayChangeOf, emptyFeed, fmtDayChange, formatTitle, isVolumePageEnabled,
   marketPhase, nextFlag, pruneMarket, ratioBuckets, recomputeFlags, selectRows, sparkGeometry, stableOrder,
   tierOf, TIER_TEXT, titleCount, watchFlaggedCount, type FeedState, type RowQuery, type VolumeAlert,
   type VolumeBatch, type VolumeStatus,
@@ -330,4 +330,44 @@ test('heatmap buckets: ratio at each 15-minute bucket end, empty after the lates
   const b = ratioBuckets(pts)
   assert.equal(b.length, 25)
   assert.deepEqual(b.slice(0, 4), [2, 2, 3, null], '10:00 bucket ends 10:15: last point is still 10:00')
+})
+
+// ── Day price change ─────────────────────────────────────────────────────────
+
+test('day change: the newest non-null pctChange wins, from any cumVolume event; null never erases it', () => {
+  const T0 = ms('15:41:00')
+  const at = (t: number) => new Date(t).toISOString()
+  const s = emptyFeed()
+  applyBatch(s, batch(at(T0), [cum('MSFT US', at(T0 - 120_000), { cumRatio: 2.5, eventType: 'cross', pctChange: 1.2 })]), T0)
+  assert.equal(dayChangeOf(s, 'MSFT US'), 1.2)
+  applyBatch(s, batch(at(T0), [cum('MSFT US', at(T0 - 60_000), { cumRatio: 2.6, eventType: 'tick', pctChange: 2.3 })]), T0)
+  assert.equal(dayChangeOf(s, 'MSFT US'), 2.3)
+  applyBatch(s, batch(at(T0), [cum('MSFT US', at(T0), { cumRatio: 2.7, eventType: 'update', pctChange: null })]), T0)
+  assert.equal(s.latest.get('MSFT US')!.pctChange, null, 'latest itself is unchanged (Volume page reads it)')
+  assert.equal(dayChangeOf(s, 'MSFT US'), 2.3, 'a newer null does not hide the last known change')
+  applyBatch(s, batch(at(T0), [cum('MSFT US', at(T0 - 300_000), { cumRatio: 2.7, pctChange: 9 })]), T0)
+  assert.equal(dayChangeOf(s, 'MSFT US'), 2.3, 'an older event does not overwrite a newer change')
+  applyBatch(s, batch(at(T0), [cum('MSFT US', at(T0 + 60_000), { cumRatio: 1.0, eventType: 'clear', pctChange: -0.4 })]), T0)
+  assert.equal(dayChangeOf(s, 'MSFT US'), -0.4, 'clear events count too')
+  applyBatch(s, batch(at(T0), [cum('MSFT US', at(T0 + 120_000), { cumRatio: null, alertKind: 'spike5m', eventType: 'cross', pctChange: 7 })]), T0)
+  assert.equal(dayChangeOf(s, 'MSFT US'), -0.4, 'spike5m events are ignored')
+  assert.equal(dayChangeOf(s, 'AAPL US'), null)
+  // Snapshot keeps it too; a new session date resets it.
+  const snap = emptyFeed()
+  applySnapshot(snap, { sessionDate: '2026-12-11', status: status(at(T0)), latest: [cum('AAPL US', at(T0), { pctChange: -1.4 })], curves: [], spikes: [] } as any, T0)
+  assert.equal(dayChangeOf(snap, 'AAPL US'), -1.4)
+  applyBatch(snap, batch(at(T0), [], { sessionDate: '2026-12-12' }), T0)
+  assert.equal(dayChangeOf(snap, 'AAPL US'), null)
+})
+
+test('day change formatting: one decimal, arrow for direction, real minus sign, 0.0% without an arrow', () => {
+  assert.deepEqual(fmtDayChange(2.3), { arrow: '▲', num: '+2.3%' })
+  assert.deepEqual(fmtDayChange(2.25), { arrow: '▲', num: '+2.3%' })
+  assert.deepEqual(fmtDayChange(-1.4), { arrow: '▼', num: '−1.4%' })
+  assert.deepEqual(fmtDayChange(0), { arrow: '', num: '0.0%' })
+  assert.deepEqual(fmtDayChange(0.04), { arrow: '', num: '0.0%' })
+  assert.deepEqual(fmtDayChange(-0.04), { arrow: '', num: '0.0%' })
+  assert.deepEqual(fmtDayChange(-0.05), { arrow: '', num: '0.0%' })
+  assert.deepEqual(fmtDayChange(-0.06), { arrow: '▼', num: '−0.1%' })
+  assert.deepEqual(fmtDayChange(123.45), { arrow: '▲', num: '+123.5%' })
 })
