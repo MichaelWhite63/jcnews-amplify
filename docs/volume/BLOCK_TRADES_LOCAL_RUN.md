@@ -23,8 +23,8 @@ Massive REST -> poll-block-trades.ts -> dev server (8790)  or  AppSync publishBl
       --watchlist $F/watchlist.txt --state-dir /tmp/block-trades-state --once)
    ```
 
-   Expected: `13 kept`, then `dev sent 13, not sent 0`. The store holds 10 blocks: one print is cancelled, one is
-   corrected, and the cancellation and the correction themselves are the other two of the 13.
+   Expected: `13 kept`, then `dev sent 13, not sent 0`. That makes 10 blocks: 11 prints, one of them later corrected
+   (replaced) and one cancelled (removed).
 
    **To see them on the Timeline, play the fixture on today's date**: `--date $(TZ=America/New_York date +%F)`. The
    Timeline only asks for today's blocks. The replay moves every print to that date at the same ET time of day.

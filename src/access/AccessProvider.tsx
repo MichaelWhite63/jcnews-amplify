@@ -23,6 +23,7 @@ const DEV_DATA_IAM = import.meta.env.DEV && import.meta.env.VITE_ACCESS_DATA_AUT
 const DEV_BYPASS =
   import.meta.env.DEV &&
   import.meta.env.VITE_ACCESS_DEV_BYPASS === '1' &&
+  typeof window !== 'undefined' && // render tests import this module in Node
   (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
 const DEV_BYPASS_VALUE: AccessContextValue | null = DEV_BYPASS
   ? {
