@@ -123,10 +123,6 @@
   border-color: #EF9F27;
 }
 
-.oil-btn.unread {
-  border-color: rgba(239, 159, 39, 0.6);
-}
-
 .unread-dot {
   display: inline-block;
   width: 7px;
@@ -563,11 +559,6 @@
   height: 100%;
 }
 
-/* Watchlist views have no company box: just wide enough for the longest label */
-.right-column--narrow {
-  width: 220px;
-}
-
 /* ── Security Panel ─────────────────────────────────── */
 .security-panel {
   width: 100%;
@@ -792,12 +783,102 @@
   background-color: var(--accent-hover);
 }
 
-/* ── Oil Button & Dashboard ─────────────────────────── */
-.oil-btn-container {
-  width: 100%;
+/* ── View Menu & Sign Out ───────────────────────────── */
+.top-actions {
   display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
+  align-items: stretch;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.nav-menu {
+  position: relative;
+  display: flex;
+}
+
+/* Scoped under .top-actions to win over ".ticker-selector button" on Equity News */
+.top-actions .nav-menu-trigger,
+.top-actions .nav-menu-item {
+  display: flex;
+  align-items: center;
+  font-size: 0.8rem;
+  font-family: inherit;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: color 0.15s, background-color 0.15s, border-color 0.15s;
+}
+
+.top-actions .nav-menu-trigger {
+  padding: 0.4rem 0.75rem;
+  background-color: var(--bg-secondary);
+  border: 1px solid rgba(128, 128, 128, 0.5);
+  border-radius: var(--radius-sm);
+}
+
+/* Keeps the trigger as tall as Sign out when it shows the count */
+.nav-menu-trigger .vol-nav-count {
+  line-height: 1.2;
+}
+
+.nav-menu-chevron {
+  margin-left: 0.4rem;
+  font-size: 1.2em;
+  line-height: 1;
+  opacity: 0.7;
+}
+
+.nav-menu-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 1000;
+  min-width: 190px;
+  max-height: calc(100vh - 6rem);
+  overflow-y: auto;
+  padding: 0.3rem;
+  background-color: var(--bg-card);
+  border: 1px solid rgba(128, 128, 128, 0.5);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.nav-menu-divider {
+  height: 1px;
+  margin: 0.3rem 0;
+  background-color: var(--border);
+}
+
+.top-actions .nav-menu-item {
+  width: 100%;
+  padding: 0.45rem 0.6rem;
+  background-color: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  text-align: left;
+}
+
+.top-actions .nav-menu-trigger:hover,
+.top-actions .nav-menu-trigger[aria-expanded="true"],
+.top-actions .nav-menu-item:hover,
+.top-actions .nav-menu-item:focus-visible {
+  border-color: #EF9F27;
+  color: #EF9F27;
+  background-color: rgba(239, 159, 39, 0.08);
+  outline: none;
+}
+
+.top-actions .nav-menu-item.active {
+  color: #EF9F27;
+  background-color: rgba(239, 159, 39, 0.12);
+}
+
+.nav-menu-check {
+  margin-left: auto;
+  padding-left: 0.75rem;
 }
 
 .english-search-box {
@@ -833,35 +914,6 @@
   outline: none;
   border-color: var(--accent);
   background-color: var(--bg-hover);
-}
-
-.oil-btn {
-  width: 100%;
-  padding: 0.55rem 1rem;
-  font-size: 0.875rem;
-  font-family: inherit;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  background-color: var(--bg-secondary);
-  color: var(--text-secondary);
-  border: 1.5px solid var(--border);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.oil-btn:hover {
-  border-color: #EF9F27;
-  color: #EF9F27;
-  background-color: rgba(239, 159, 39, 0.08);
-}
-
-.oil-btn.active {
-  border-color: #EF9F27;
-  color: #EF9F27;
-  background-color: rgba(239, 159, 39, 0.12);
 }
 
 .oil-modal-backdrop {
@@ -934,14 +986,10 @@
     height: auto;
   }
 
-  /* Give the panel a capped height so buttons land at a consistent position
-     on mobile regardless of how much content the panel contains */
   .security-panel {
     position: static;
     flex: none;
     height: auto;
-    max-height: 55vh;
-    overflow-y: auto;
   }
 }
 

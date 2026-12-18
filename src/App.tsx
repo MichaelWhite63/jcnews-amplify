@@ -12,6 +12,7 @@ import { type DowJonesArticle } from './data/dowJonesData'
 import { useAccess } from './access/AccessProvider'
 import { registerTickerHandler } from './viewer/handoff'
 import { applyTickerSearch } from './viewer/tickerSearch'
+import NavMenu, { type NavView } from './NavMenu'
 import StoryDetail, { DjMarkers } from './StoryDetail'
 import { type NewsArticle, displayTimeOf, formatET, pickDj, prependTake } from './djStory'
 import { isNewArticle, NEW_ARTICLE_TICK_MS } from './newArticle'
@@ -66,7 +67,7 @@ const WatchlistHeatmapIII = VOLUME_PAGE_ON ? lazy(() => import('./volume/heatmap
 const VolumeChip = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip')) : null
 const VolumeNavCount = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip').then(m => ({ default: m.VolumeNavCount }))) : null
 
-/** Views without a header row above them: Watchlist, Timeline, Heatmap and Volume. */
+/** Views with no title or search bar above them, only the view menu and Sign out: Watchlist, Timeline, Heatmap and Volume. */
 const WATCHLIST_VIEWS = new Set(['interest_list', 'watchlist_timeline', 'watchlist_heatmap3', 'volume'])
 
 const VIEW_TO_SCREEN_KEY: Record<string, string> = {
@@ -134,7 +135,7 @@ function App() {
   const [showIndustryDropdown, setShowIndustryDropdown] = useState(false)
   const [selectedArticle, setSelectedArticle] = useState<NewsArticle | null>(null)
   const [selectedDjArticle, setSelectedDjArticle] = useState<DowJonesArticle | null>(null)
-  const [activeView, setActiveView] = useState<'db' | 'oil_news' | 'rates_news' | 'fx_news' | 'inflation_news' | 'employment_news' | 'trade_news' | 'interest_list' | 'watchlist_timeline' | 'watchlist_heatmap3' | 'volume'>('db')
+  const [activeView, setActiveView] = useState<NavView>('db')
   const [interestTickers, setInterestTickers] = useState<string[]>(() => {
     try {
       const stored = JSON.parse(localStorage.getItem('interestTickers') || '[]')
@@ -366,7 +367,7 @@ function App() {
   }, [volumeFeed.titleCount])
   useEffect(() => () => { if (VOLUME_PAGE_ON) titleOwner.setPrefix('') }, [])
 
-  // Unread dot on the VOLUME button for a new cross of a watchlist name.
+  // Unread dot on the Volume menu item for a new cross of a watchlist name.
   useEffect(() => {
     if (VOLUME_PAGE_ON && volumeFeed.crossSeq > 0 && activeView !== 'volume') {
       setUnreadScreens(prev => ({ ...prev, volume: true }))
@@ -787,6 +788,23 @@ function App() {
     )
   }
 
+  // The view menu and Sign out, at the top right of every view.
+  const topActions = (
+    <div className="top-actions">
+      <NavMenu
+        activeView={activeView}
+        setActiveView={setActiveView}
+        unreadScreens={unreadScreens}
+        clearUnread={clearUnread}
+        volumeOn={VOLUME_PAGE_ON}
+        volumeCount={VolumeNavCount && (
+          <Suspense fallback={null}><VolumeNavCount count={volumeFeed.flaggedWatchCount} /></Suspense>
+        )}
+      />
+      <button className="access-bar-signout" onClick={access.signOut}>Sign out</button>
+    </div>
+  )
+
   return (
     <div className="container">
       {activeView === 'db' ? (
@@ -820,16 +838,14 @@ function App() {
               {unreadScreens[historyTicker] && <span className="unread-dot" />}
             </span>
           ))}
-          <button className="access-bar-signout" onClick={access.signOut}>Sign out</button>
+          {topActions}
         </div>
-      ) : WATCHLIST_VIEWS.has(activeView) ? null : (
-        // The watchlist screens and Volume have no header row at all (no title; Sign out moves to the top of the right
-        // column), so their controls / table start at the top of the page.
+      ) : WATCHLIST_VIEWS.has(activeView) ? topActions : (
         <div className="dj-table-header">
           <h2 className="dj-table-title">
             {viewTitle(activeView)}
           </h2>
-          <button className="access-bar-signout" onClick={access.signOut}>Sign out</button>
+          {topActions}
         </div>
       )}
 
@@ -1237,12 +1253,7 @@ function App() {
 
         </section>
 
-        {/* Right Side - Security Panel + Oil Button */}
-        {/* No company box on the watchlist views, so the buttons don't need its width: narrow the column */}
-        <div className={`right-column${activeView === 'interest_list' || activeView === 'watchlist_timeline' || activeView === 'watchlist_heatmap3' || activeView === 'volume' ? ' right-column--narrow' : ''}`}>
-        {WATCHLIST_VIEWS.has(activeView) && (
-          <button className="access-bar-signout" onClick={access.signOut}>Sign out</button>
-        )}
+        {/* Right Side - Security Panel (Equity News only; every other view uses the full width) */}
         {/* Macro panels hidden until live data source is available
         {activeView === 'oil_news' ? <OilPanel /> :
          activeView === 'rates_news' ? <RatesPanel /> :
@@ -1251,7 +1262,9 @@ function App() {
          activeView === 'employment_news' ? <EmploymentPanel /> :
          activeView === 'trade_news' ? <TradePanel /> : null}
         */}
-        <aside className="security-panel" style={{ display: activeView === 'db' ? undefined : 'none' }}>
+        {activeView === 'db' && (
+        <div className="right-column">
+        <aside className="security-panel">
           {department === 'options' && (
             <div className="options-panel-placeholder">
               <h2>Options</h2>
@@ -1393,41 +1406,8 @@ function App() {
             <p>No security information available</p>
           )}
         </aside>
-        <div className="oil-btn-container">
-          {activeView !== 'db' && (
-            <button
-              className="oil-btn"
-              onClick={() => setActiveView('db')}
-            >
-              Equity News
-            </button>
-          )}
-          {([
-            ['interest_list',    'interest_list',   'WATCHLIST'],
-            ['watchlist_timeline', 'watchlist_timeline', 'TIMELINE'],
-            ...(VOLUME_PAGE_ON ? [['watchlist_heatmap3', 'watchlist_heatmap3', 'HEATMAP']] : []),
-            ...(VOLUME_PAGE_ON ? [['volume', 'volume', 'VOLUME']] : []),
-            ['oil_news',        'oil',        'OIL'],
-            ['rates_news',      'rates',      'RATES'],
-            ['fx_news',         'fx',         'FX'],
-            ['inflation_news',  'inflation',  'INFLATION'],
-            ['employment_news', 'employment', 'EMPLOYMENT'],
-            ['trade_news',      'trade',        'TRADE'],
-          ] as [string, string, string][]).map(([view, key, label]) => (
-            <button
-              key={view}
-              className={`oil-btn${activeView === view ? ' active' : ''}${unreadScreens[key] ? ' unread' : ''}`}
-              onClick={() => { clearUnread(key); setActiveView(v => v === view ? 'db' : view as any) }}
-            >
-              {label}
-              {view === 'volume' && VolumeNavCount && (
-                <Suspense fallback={null}><VolumeNavCount count={volumeFeed.flaggedWatchCount} /></Suspense>
-              )}
-              {unreadScreens[key] && <span className="unread-dot" />}
-            </button>
-          ))}
         </div>
-        </div>
+        )}
       </div>
 
     </div>
