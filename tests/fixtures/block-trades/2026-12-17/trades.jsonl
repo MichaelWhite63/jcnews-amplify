@@ -1,0 +1,18 @@
+{"ticker": "NVDA", "id": "3021", "sequence_number": 1007, "exchange": 12, "price": 179.9, "size": 200, "sip_timestamp": 1797511450000000005, "participant_timestamp": 1797511449999650005}
+{"ticker": "NVDA", "id": "3042", "sequence_number": 1014, "exchange": 4, "price": 180.0, "size": 26000, "sip_timestamp": 1797511500123456789, "participant_timestamp": 1797511500123106789, "trf_id": 202, "conditions": [12]}
+{"ticker": "NVDA", "id": "3063", "sequence_number": 1021, "exchange": 12, "price": 180.2, "size": 100, "sip_timestamp": 1797517860000000000, "participant_timestamp": 1797517859999650000}
+{"ticker": "NVDA", "id": "3084", "sequence_number": 1028, "exchange": 12, "price": 180.2, "size": 24999, "sip_timestamp": 1797518700000000000, "participant_timestamp": 1797518699999650000}
+{"ticker": "NVDA", "id": "3105", "sequence_number": 1035, "exchange": 12, "price": 180.5, "size": 60000, "sip_timestamp": 1797522060700000001, "participant_timestamp": 1797522060699650001}
+{"ticker": "NVDA", "id": "3126", "sequence_number": 1042, "exchange": 4, "price": 180.4, "size": 120000, "sip_timestamp": 1797522123000000250, "participant_timestamp": 1797522122999650250, "trf_id": 202}
+{"ticker": "NVDA", "id": "3147", "sequence_number": 1049, "exchange": 4, "price": 180.45, "size": 300000, "sip_timestamp": 1797522600000000000, "participant_timestamp": 1797522599999650000, "trf_id": 203, "conditions": [2]}
+{"ticker": "NVDA", "id": "3168", "sequence_number": 1056, "exchange": 4, "price": 180.52, "size": 75000, "sip_timestamp": 1797523500000000001, "participant_timestamp": 1797523499999650001, "trf_id": 202}
+{"ticker": "NVDA", "id": "3189", "sequence_number": 1063, "exchange": 11, "price": 180.52, "size": 30000, "sip_timestamp": 1797523500000000001, "participant_timestamp": 1797523499999650001}
+{"ticker": "NVDA", "id": "900", "sequence_number": 1070, "exchange": 12, "price": 181.0, "size": 52000, "sip_timestamp": 1797524400000000000, "participant_timestamp": 1797524399999650000}
+{"ticker": "NVDA", "id": "900", "sequence_number": 1077, "exchange": 12, "price": 180.9, "size": 52000, "sip_timestamp": 1797524460000000000, "participant_timestamp": 1797524459999650000, "correction": 12}
+{"ticker": "AMD", "id": "501", "sequence_number": 1007, "exchange": 4, "price": 142.1, "size": 80000, "sip_timestamp": 1797519900000000000, "participant_timestamp": 1797519899999650000, "trf_id": 202}
+{"ticker": "AMD", "id": "501", "sequence_number": 1014, "exchange": 4, "price": 142.1, "size": 80000, "sip_timestamp": 1797519960000000000, "participant_timestamp": 1797519959999650000, "trf_id": 202, "correction": 10}
+{"ticker": "AMD", "id": "3063", "sequence_number": 1021, "exchange": 11, "price": 142.6, "size": 55000, "sip_timestamp": 1797541080000000000, "participant_timestamp": 1797541079999650000}
+{"ticker": "AMD", "id": "3084", "sequence_number": 1028, "exchange": 4, "price": 142.6, "size": 25000, "sip_timestamp": 1797541500000000000, "participant_timestamp": 1797541499999650000, "trf_id": 201, "conditions": [12]}
+{"ticker": "BRK.B", "id": "3021", "sequence_number": 1007, "exchange": 12, "price": 502.0, "size": 10, "sip_timestamp": 1797530340000000000, "participant_timestamp": 1797530339999650000}
+{"ticker": "BRK.B", "id": "3042", "sequence_number": 1014, "exchange": 12, "price": 501.5, "size": 10, "sip_timestamp": 1797530370000000000, "participant_timestamp": 1797530369999650000}
+{"ticker": "BRK.B", "id": "3063", "sequence_number": 1021, "exchange": 4, "price": 501.5, "size": 50000, "sip_timestamp": 1797530400000000000, "participant_timestamp": 1797530399999650000, "trf_id": 202}

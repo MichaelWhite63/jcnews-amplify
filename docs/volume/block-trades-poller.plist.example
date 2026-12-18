@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  SAMPLE ONLY, NOT INSTALLED. Block-trade poller for the Watchlist Timeline (docs/volume/BLOCK_TRADES_LOCAL_RUN.md).
+  Starts 07:30 Mon-Fri and ends itself at 16:15 ET (the wrapper passes stop-at 16:15: the same clean stop as SIGTERM,
+  exit 0), so no stop job is needed. Times below are the Mac's local time: this assumes US Eastern.
+
+  No secret is in this file. The wrapper (contents in the doc above, mode 700, outside the repo) reads the AppSync URL
+  from a mode-600 file and the Massive key from AWS Secrets Manager.
+
+  Only after the backend with publishBlockTrades is deployed:
+      cp docs/volume/block-trades-poller.plist.example ~/Library/LaunchAgents/ai.jcnews.block-trades-poller.plist
+      chmod 600 ~/Library/LaunchAgents/ai.jcnews.block-trades-poller.plist
+      launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai.jcnews.block-trades-poller.plist
+  Remove:
+      launchctl bootout gui/$(id -u)/ai.jcnews.block-trades-poller
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>ai.jcnews.block-trades-poller</string>
+  <!-- launchd cannot start in a folder under ~/Documents: the wrapper enters the repo. -->
+  <key>WorkingDirectory</key><string>/Users/michaelwhite</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/michaelwhite/.local/bin/jcnews-block-trades-poller.sh</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>30</integer></dict>
+    <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>30</integer></dict>
+    <dict><key>Weekday</key><integer>3</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>30</integer></dict>
+    <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>30</integer></dict>
+    <dict><key>Weekday</key><integer>5</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>30</integer></dict>
+  </array>
+  <!-- Restarted after a non-zero exit only, never after the 16:15 stop. This key also starts the job when it is loaded;
+       loaded after 16:15 it exits at once. Exit 2 (configuration) repeats every 10 s: check the log. -->
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>StandardOutPath</key><string>/Users/michaelwhite/Library/Logs/jcnews-block-trades-poller.log</string>
+  <key>StandardErrorPath</key><string>/Users/michaelwhite/Library/Logs/jcnews-block-trades-poller.log</string>
+</dict>
+</plist>

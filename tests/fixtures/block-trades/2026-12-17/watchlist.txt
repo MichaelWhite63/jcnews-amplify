@@ -1,0 +1,7 @@
+# Watchlist of the block-trade fixture (bare symbols, like extra_symbols.txt)
+NVDA
+brk/b
+# >>> jcnews-volume watchlist (managed block)
+AMD
+NVDA
+# <<< jcnews-volume watchlist
