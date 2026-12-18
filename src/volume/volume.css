@@ -63,7 +63,7 @@
 
 .vol-layout { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
 .vol-main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; }
-.vol-side { flex: 1 1 320px; }
+.vol-side { flex: 1 1 440px; }
 .vol-side h3 { margin: 0; }
 .vol-side h4 { margin: 0.75rem 0 0.25rem; font-size: 0.8125rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-secondary); }
 

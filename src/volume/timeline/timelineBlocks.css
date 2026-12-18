@@ -33,10 +33,10 @@
 .tlb-tk:hover { text-decoration: underline; }
 .tlb-no-news { padding: 0 1rem 0 0.25rem; font-size: 0.875rem; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* Lanes with the panel on the right; below about 900px the panel wraps under the lanes. */
+/* Lanes with the panel on the right; below about 1100px the panel wraps under the lanes. */
 .tlb-layout { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem; }
 .tlb-layout > .viz-lanes-box { flex: 999 1 540px; min-width: 0; }
-.tlb .tlb-panel { --tlb-lane: var(--bg-card); flex: 1 1 340px; max-height: calc(100vh - 3rem); position: sticky; top: 0; }
+.tlb .tlb-panel { --tlb-lane: var(--bg-card); flex: 1 1 480px; max-height: calc(100vh - 3rem); position: sticky; top: 0; }
 .tlb-panel-top { display: flex; align-items: center; gap: 1rem; margin-bottom: 0.75rem; }
 .tlb .tlb-panel h3 { margin: 0; }
 .tlb-panel h4 { margin: 0.75rem 0 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--text-secondary); }
