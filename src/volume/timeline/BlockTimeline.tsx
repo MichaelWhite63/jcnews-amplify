@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { BlockTrade } from '../../../amplify/functions/volume-ingest/blockTrades'
 import { displayTimeOf, type NewsArticle } from '../../djStory'
 import { isNewArticle } from '../../newArticle'
-import { EmptyFeed, FILTERS, fmtTimeET, LEVEL_CLASS, Segmented, SORTS, useSavedWindow, windowStartMs, WINDOWS, type WatchlistVizProps } from '../../timelineParts'
+import { EmptyFeed, FILTERS, fmtTimeET, LEVEL_CLASS, Segmented, useSavedWindow, windowStartMs, WINDOWS, type WatchlistVizProps } from '../../timelineParts'
 import { groupStories, type StoryGroup } from '../../watchlistGroups'
 import { shownMs, timeTicks, type LevelFilter } from '../../watchlistViz'
 import { useSavedSetting } from '../useSavedSetting'
@@ -39,7 +39,6 @@ function tipPlace(r: DOMRect): Pick<Tip, 'left' | 'top' | 'bottom' | 'maxHeight'
 export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTicker, renderStory }: WatchlistVizProps & { blocks: BlockTrade[] }) {
   const [win, setWin] = useSavedWindow('watchlistTimelineWindow')
   const [filter, setFilter] = useState<LevelFilter>('all')
-  const [sort, setSort] = useState<'latest' | 'importance'>('latest')
   const [layers, setLayers] = useSavedSetting('watchlistTimelineLayers', values(LAYERS), DEFAULT_LAYERS)
   const [minBlock, setMinBlock] = useSavedSetting('watchlistTimelineMinBlock', values(MIN_BLOCKS), DEFAULT_MIN_BLOCK)
   const [rows, setRows] = useSavedSetting('watchlistTimelineBlockRows', values(ROWS), DEFAULT_ROWS)
@@ -80,7 +79,7 @@ export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTi
   const endMs = latestMs
   const xOf = (ms: number) => `${(((ms - startMs) / (endMs - startMs)) * 100).toFixed(2)}%`
   const ticks = timeTicks(startMs, endMs)
-  const lanes = buildTimelineLanes(feed, blocks, { startMs, filter, sort, layers, minShares, blockOnlyRows: rows === 'show' })
+  const lanes = buildTimelineLanes(feed, blocks, { startMs, filter, layers, minShares, blockOnlyRows: rows === 'show' })
 
   const selGroup = panel?.mark ? groupOf.get(panel.mark) : undefined
   const select = (lane: string, mark: string | null) => {
@@ -120,7 +119,6 @@ export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTi
           <Segmented label="Show" options={FILTERS} value={filter} onChange={setFilter} />
           <Segmented label="Layers" options={LAYERS} value={layers} onChange={setLayers} />
           <Segmented label="Min block" options={MIN_BLOCKS} value={minBlock} onChange={setMinBlock} />
-          <Segmented label="Sort" options={SORTS} value={sort} onChange={setSort} />
           <Segmented label="Block-only rows" options={ROWS} value={rows} onChange={setRows} />
         </div>
       </div>

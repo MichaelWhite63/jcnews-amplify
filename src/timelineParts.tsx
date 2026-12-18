@@ -8,7 +8,6 @@ export type Win = '30' | '60' | 'session'
 
 export const WINDOWS: [Win, string][] = [['30', '30 min'], ['60', '1 hour'], ['session', 'Session']]
 export const FILTERS: [LevelFilter, string][] = [['all', 'All'], ['hm', 'High + Med'], ['high', 'High']]
-export const SORTS: ['latest' | 'importance', string][] = [['latest', 'Latest'], ['importance', 'Importance']]
 export const LEVEL_CLASS: Record<Level, string> = { High: 'high', Medium: 'mid', Low: 'low' }
 
 export const fmtTimeET = (ms: number) =>

@@ -4,7 +4,7 @@ import { displayTimeOf } from './djStory'
 import { isNewArticle } from './newArticle'
 import { groupStories } from './watchlistGroups'
 import { buildLanes, levelOf, shownMs, timeTicks, type LevelFilter } from './watchlistViz'
-import { EmptyFeed, FILTERS, fmtTimeET, LEVEL_CLASS, Segmented, SORTS, useSavedWindow, WINDOWS, type WatchlistVizProps } from './timelineParts'
+import { EmptyFeed, FILTERS, fmtTimeET, LEVEL_CLASS, Segmented, useSavedWindow, WINDOWS, type WatchlistVizProps } from './timelineParts'
 import BlockTimeline from './volume/timeline/BlockTimeline'
 import { useBlockTrades } from './volume/timeline/useBlockTrades'
 import './watchlistViz.css'
@@ -37,7 +37,6 @@ function TimelineView({ blocks, ...props }: WatchlistVizProps & { blocks: BlockT
 export function NewsTimeline({ feed, nowMs, watching, displayTicker, renderStory }: WatchlistVizProps) {
   const [win, setWin] = useSavedWindow('watchlistTimelineWindow')
   const [filter, setFilter] = useState<LevelFilter>('all')
-  const [sort, setSort] = useState<'latest' | 'importance'>('latest')
   const [selectedId, setSelectedId] = useState<number | null>(null)
 
   const groups = useMemo(() => groupStories(feed), [feed])
@@ -61,7 +60,7 @@ export function NewsTimeline({ feed, nowMs, watching, displayTicker, renderStory
   const xOf = (ms: number) => `${(((ms - startMs) / (endMs - startMs)) * 100).toFixed(2)}%`
   const ticks = timeTicks(startMs, endMs)
 
-  const lanes = buildLanes(feed, { startMs, filter, sort })
+  const lanes = buildLanes(feed, { startMs, filter })
   const selected = selectedId == null ? null : feed.find(r => r.id === selectedId) ?? null
   const selGroup = selected ? groupOf.get(selected.id) : undefined
   const select = (id: number) => setSelectedId(prev => (prev === id ? null : id))
@@ -72,7 +71,6 @@ export function NewsTimeline({ feed, nowMs, watching, displayTicker, renderStory
         <div className="viz-controls">
           <Segmented label="Window" options={WINDOWS} value={win} onChange={setWin} />
           <Segmented label="Show" options={FILTERS} value={filter} onChange={setFilter} />
-          <Segmented label="Sort" options={SORTS} value={sort} onChange={setSort} />
         </div>
       </div>
       <div className="viz-legend">

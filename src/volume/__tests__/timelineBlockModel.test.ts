@@ -14,7 +14,7 @@ const block = (id: string, ticker: string, hhmm: string, size = 60_000, extra: P
   tradeId: id, ticker, timestamp: new Date(ms(hhmm)).toISOString().replace('.000Z', 'Z'), size, price: 10, notional: size * 10, exchange: 12, isDarkPool: false,
   conditions: [], pctAdv: null, source: 'x', session: 'rth', side: 'buy', sideMethod: 'nbbo', correction: null, ...extra,
 })
-const opts = { startMs: -Infinity, filter: 'all', sort: 'latest', layers: 'all', minShares: 50_000, blockOnlyRows: true } as const
+const opts = { startMs: -Infinity, filter: 'all', layers: 'all', minShares: 50_000, blockOnlyRows: true } as const
 
 const FEED = [news(1, 'NVDA US', '10:00', '2'), news(2, 'NVDA US', '10:30', '8'), news(3, 'AMD US', '11:00', '5')]
 const BLOCKS = [block('a', 'NVDA US', '10:00:40'), block('b', 'NVDA US', '10:05', 120_000), block('c', 'COIN US', '11:30'), block('d', 'AMD US', '09:00', 30_000)]
@@ -28,7 +28,7 @@ test('defaults: all layers, 50,000 shares, block-only rows shown', () => {
   assert.deepEqual(M.MIN_BLOCKS.map(([, t]) => t), ['All blocks', '≥ 25k sh', '≥ 50k sh', '≥ 100k sh', '≥ 250k sh'])
 })
 
-test('lanes: blocks join their ticker, block-only tickers get a lane, Sort = Latest counts both', () => {
+test('lanes: blocks join their ticker, block-only tickers get a lane, newest first counts both', () => {
   const lanes = M.buildTimelineLanes(FEED, BLOCKS, opts)
   assert.deepEqual(lanes.map(l => [l.ticker, l.dots.length, l.blocks.length, l.noNewsToday]), [['COIN US', 0, 1, true], ['AMD US', 1, 0, false], ['NVDA US', 2, 2, false]])
   assert.equal(lanes[0].latest, null)
@@ -40,14 +40,13 @@ test('lanes: an X in the same minute as a shown dot is raised, others are not', 
   assert.deepEqual(nvda({ layers: 'blocks' }).blocks.map(b => b.raised), [false, false], 'no dot shown, nothing to avoid')
 })
 
-test('lanes: Min block, Layers, window, rows toggle, Sort = Importance', () => {
+test('lanes: Min block, Layers, window, rows toggle', () => {
   const t = (o: object) => M.buildTimelineLanes(FEED, BLOCKS, { ...opts, ...o }).map(l => `${l.ticker.slice(0, -3)} ${l.dots.length}/${l.blocks.length}`)
   assert.deepEqual(t({ minShares: 0 }), ['COIN 0/1', 'AMD 1/1', 'NVDA 2/2'])
   assert.deepEqual(t({ minShares: 100_000 }), ['AMD 1/0', 'NVDA 2/1'])
   assert.deepEqual(t({ layers: 'news' }), ['AMD 1/0', 'NVDA 2/0'])
   assert.deepEqual(t({ layers: 'blocks' }), ['COIN 0/1', 'NVDA 0/2'])
   assert.deepEqual(t({ blockOnlyRows: false }), ['AMD 1/0', 'NVDA 2/2'])
-  assert.deepEqual(t({ sort: 'importance' }), ['NVDA 2/2', 'AMD 1/0', 'COIN 0/1'])
   assert.deepEqual(t({ startMs: ms('10:20') }), ['COIN 0/1', 'AMD 1/0', 'NVDA 1/0'])
 })
 

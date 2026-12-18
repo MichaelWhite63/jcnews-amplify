@@ -18,7 +18,7 @@ import { type NewsArticle, displayTimeOf, formatET, pickDj, prependTake } from '
 import { isNewArticle, NEW_ARTICLE_TICK_MS } from './newArticle'
 import { groupStories } from './watchlistGroups'
 import { levelOf, passesLevel, type LevelFilter } from './watchlistViz'
-import WatchlistTimeline, { Segmented } from './WatchlistTimeline'
+import WatchlistTimeline, { LEVEL_CLASS, Segmented } from './WatchlistTimeline'
 import { headlineOf, sectionTip } from './heatmapHeadlineTip'
 import { titleOwner } from './volume/titleOwner'
 import { VOLUME_DEV_API, VOLUME_PAGE_ON } from './volume/flag'
@@ -153,6 +153,18 @@ function App() {
   // Watchlist: All / High + Med / High.
   const [interestLevelFilter, setInterestLevelFilter] = useState<LevelFilter>('all')
   const interestTickersRef = useRef<string[]>([])
+  // Watchlist: Escape closes the open story.
+  const interestStoryOpen = activeView === 'interest_list' && selectedInterestArticle !== null
+  useEffect(() => {
+    if (!interestStoryOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      // An open view menu takes the Escape for itself. Capture on window: this runs before the menu closes.
+      if (e.key !== 'Escape' || document.querySelector('.nav-menu-trigger[aria-expanded="true"]')) return
+      setSelectedInterestArticle(null)
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [interestStoryOpen])
   const [macroArticles, setMacroArticles] = useState<DowJonesArticle[]>([])
   const [macroLoading, setMacroLoading] = useState(false)
   // Re-evaluated on a timer so the "new article" highlight clears without new data arriving.
@@ -751,6 +763,25 @@ function App() {
     </div>
   )
 
+  // The open Watchlist story, on the right of the table. It stays open when a filter hides its row.
+  const renderInterestPanel = (article: NewsArticle) => {
+    const group = groupStories(interestFeed).find(g => g.rows.some(r => r.id === article.id))
+    if (!group) return null
+    const level = levelOf(group.importance)
+    return (
+      <aside key={article.id} className="viz-side watchlist-panel" aria-label="Story details">
+        <div className="viz-detail-meta">
+          <span className={`importance-badge importance-${LEVEL_CLASS[level]}`}>{level}</span>
+          <span>{formatET(displayTimeOf(article))} ET</span>
+          <span className="viz-chips">{group.tickers.map(t => <span key={t} className="ticker-chip">{displayTicker(t)}</span>)}</span>
+          {group.times.length > 1 && <span>Updated {group.times.length} times</span>}
+          <button className="viz-close" onClick={() => setSelectedInterestArticle(null)}>Close</button>
+        </div>
+        <h3 className={`viz-detail-h lvl-${LEVEL_CLASS[level]}`}>{article.headline}</h3>
+        {renderInterestStory(article)}
+      </aside>
+    )
+  }
 
   const formatDateNoYear = (dateString: string) => {
     return new Date(dateString).toLocaleDateString('en-US', {
@@ -898,7 +929,8 @@ function App() {
                 onChange={setInterestLevelFilter}
               />
             </div>
-            <div className="news-table-scroll" ref={tableScrollRef}>
+            <div className="watchlist-layout">
+            <div className="news-table-scroll">
               <div className="news-table interest-table">
                 <table>
                   <thead>
@@ -928,14 +960,14 @@ function App() {
                     ) : groupStories(interestFeed)
                       .filter(group => !interestTickerFilter || group.tickers.includes(interestTickerFilter))
                       .filter(group => passesLevel(levelOf(group.importance), interestLevelFilter))
-                      .flatMap((group) => {
+                      .map((group) => {
                       // A group is one story: the newest take shows; every ticker it is tagged to gets a chip.
                       const article = group.latest
                       const isExpanded = !!selectedInterestArticle && group.rows.some(r => r.id === selectedInterestArticle.id)
                       const articleText = article.article || article.summary || ''
                       const hasDetail = articleText.length > 0
                       const updates = group.times.length
-                      const rows = [(
+                      return (
                         <tr
                           key={group.key}
                           className={`article-row${isExpanded ? ' expanded' : ''}${isNewArticle(displayTimeOf(article), nowMs) ? ' article-row--new' : ''}`}
@@ -965,7 +997,6 @@ function App() {
                             </div>
                           </td>
                           <td className={`headline-cell${headlineImportanceClass(group.importance)}`}>
-                            {hasDetail && <span className="accordion-chevron">{isExpanded ? '▾' : '▸'}</span>}
                             {article.headline}
                             {updates > 1 && (
                               <span className="updated-pill" title={`Updated at ${group.times.slice().reverse().map(ms => formatET(new Date(ms).toISOString())).join(', ')}`}>
@@ -975,21 +1006,13 @@ function App() {
                             <DjMarkers a={article} />
                           </td>
                         </tr>
-                      )]
-                      if (isExpanded) {
-                        rows.push(
-                          <tr key={`${group.key}-detail`} className="accordion-detail-row">
-                            <td colSpan={3}>
-                              {renderInterestStory(article)}
-                            </td>
-                          </tr>
-                        )
-                      }
-                      return rows
+                      )
                     })}
                   </tbody>
                 </table>
               </div>
+            </div>
+            {selectedInterestArticle && renderInterestPanel(selectedInterestArticle)}
             </div>
             </>
           ) : activeView !== 'db' ? (

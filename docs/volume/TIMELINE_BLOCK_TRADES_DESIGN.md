@@ -31,7 +31,7 @@ From top to bottom: the toolbar, the legend, the lanes with the time axis, and t
 | Show | All / High + Med / High | unchanged news importance filter |
 | Layers | All / News only / Blocks only | new |
 | Min block | All blocks / ≥ 25k sh / **≥ 50k sh (default)** / ≥ 100k sh / ≥ 250k sh | new, share count only |
-| Sort | Latest / Importance | unchanged |
+| Sort | — | removed: lanes are always newest first |
 
 ### Lanes and marks
 

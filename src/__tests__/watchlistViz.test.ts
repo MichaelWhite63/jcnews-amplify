@@ -24,7 +24,7 @@ test('levelOf uses the badge cut and treats missing importance as Low', () => {
 })
 
 test('lanes: one per ticker, newest lane first, shared stories share a key', () => {
-  const lanes = buildLanes(FEED, { startMs: T0, filter: 'all', sort: 'latest' })
+  const lanes = buildLanes(FEED, { startMs: T0, filter: 'all' })
   assert.deepEqual(lanes.map(l => l.ticker).slice(0, 3), ['NEE US', 'NVDA US', 'CRWV US'])
   assert.deepEqual(lanes.map(l => l.ticker).slice(3, 5).sort(), ['ANT US', 'SPCX US'], 'tie at 11:31, either order')
   assert.equal(lanes[5].ticker, 'ASO US')
@@ -34,12 +34,11 @@ test('lanes: one per ticker, newest lane first, shared stories share a key', () 
   assert.equal(nvda.dots[0].storyKey, crwv.dots[0].storyKey)
 })
 
-test('lanes: window start and level filter drop dots; importance sort puts High lanes first', () => {
-  const recent = buildLanes(FEED, { startMs: T0 + 10 * 60000, filter: 'all', sort: 'latest' })
+test('lanes: window start and level filter drop dots', () => {
+  const recent = buildLanes(FEED, { startMs: T0 + 10 * 60000, filter: 'all' })
   assert.ok(!recent.some(l => l.ticker === 'ASO US'))
-  const hm = buildLanes(FEED, { startMs: T0, filter: 'hm', sort: 'importance' })
+  const hm = buildLanes(FEED, { startMs: T0, filter: 'hm' })
   assert.ok(!hm.some(l => l.ticker === 'CRWV US'))
-  assert.deepEqual(hm.slice(0, 2).map(l => l.ticker), ['NEE US', 'ASO US'])
 })
 
 test('heatmap counts distinct High/Medium stories per ticker and skips Low', () => {

@@ -47,7 +47,7 @@ const minuteOf = (ms: number) => Math.floor(ms / 60000)
 const etDate = (ms: number) => etParts(ms).date
 
 export function buildTimelineLanes(feed: NewsArticle[], blocks: BlockTrade[], o: {
-  startMs: number; filter: LevelFilter; sort: 'latest' | 'importance'; layers: Layers; minShares: number; blockOnlyRows: boolean
+  startMs: number; filter: LevelFilter; layers: Layers; minShares: number; blockOnlyRows: boolean
 }): TimelineLane[] {
   const news = new Map<string, Lane<NewsArticle>>()
   for (const l of buildLanes(feed, o)) if (!news.has(laneKey(l.ticker))) news.set(laneKey(l.ticker), l)
@@ -85,7 +85,7 @@ export function buildTimelineLanes(feed: NewsArticle[], blocks: BlockTrade[], o:
       rank: n?.bestRank ?? 3, last: Math.max(dots[0]?.ms ?? -Infinity, marks[0]?.ms ?? -Infinity),
     })
   }
-  lanes.sort((a, b) => (o.sort === 'importance' ? a.rank - b.rank || b.last - a.last : b.last - a.last || a.rank - b.rank))
+  lanes.sort((a, b) => b.last - a.last || a.rank - b.rank)
   return lanes.map(({ rank, last, ...lane }) => lane)
 }
 

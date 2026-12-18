@@ -43,7 +43,7 @@ export interface Lane<T extends Row> {
 
 export function buildLanes<T extends Row>(
   rows: T[],
-  opts: { startMs: number; filter: LevelFilter; sort: 'latest' | 'importance' },
+  opts: { startMs: number; filter: LevelFilter },
 ): Lane<T>[] {
   const storyKeyOf = new Map<number, number>()
   for (const g of groupStories(rows)) for (const r of g.rows) storyKeyOf.set(r.id, g.key)
@@ -63,9 +63,7 @@ export function buildLanes<T extends Row>(
     dots.sort((a, b) => b.ms - a.ms)
     return { ticker, dots, latest: dots[0], bestRank: Math.min(...dots.map(d => RANK[d.level])) }
   })
-  return lanes.sort((a, b) => opts.sort === 'importance'
-    ? (a.bestRank - b.bestRank) || (b.latest.ms - a.latest.ms)
-    : (b.latest.ms - a.latest.ms) || (a.bestRank - b.bestRank))
+  return lanes.sort((a, b) => (b.latest.ms - a.latest.ms) || (a.bestRank - b.bestRank))
 }
 
 /** Evenly spaced axis ticks on whole-minute steps, at most `maxTicks` of them. */
