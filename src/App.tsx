@@ -64,6 +64,7 @@ const client = generateClient<Schema>()
 // Volume page (VITE_VOLUME_PAGE, default off): page, chips and nav count load only when the flag is on.
 const VolumePage = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumePage')) : null
 const WatchlistHeatmapIII = VOLUME_PAGE_ON ? lazy(() => import('./volume/heatmap3/WatchlistHeatmapIII')) : null
+const EquityNewsTicker = lazy(() => import('./volume/heatmap3/EquityNewsTicker'))
 const VolumeChip = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip')) : null
 const VolumeNavCount = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip').then(m => ({ default: m.VolumeNavCount }))) : null
 
@@ -1410,6 +1411,14 @@ function App() {
         )}
       </div>
 
+      {activeView === 'db' && (
+        <div className="equity-news-ticker">
+          <Suspense fallback={null}>
+            <EquityNewsTicker feed={interestFeed} nowMs={nowMs} sel={searchTicker} onSelect={selectCompany}
+              displayTicker={displayTicker} headlineOf={headlineOf} />
+          </Suspense>
+        </div>
+      )}
     </div>
   )
 }

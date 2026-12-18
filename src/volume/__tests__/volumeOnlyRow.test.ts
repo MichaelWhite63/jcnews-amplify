@@ -46,8 +46,8 @@ test('the row under the map lists watchlist names at 2.0x+ with no High/Medium n
   const msft = stripeInfo(volumeFeed, 'MSFT US', NOW_MS)
   assert.equal(t[0].label, `MSFT: no High or Medium news in the last 30 min. ${msft.label}`)
   assert.match(t[0].label, /^MSFT: no High or Medium news in the last 30 min\. Volume 3\.4x normal, High \(watchlist flag 1\.2x\), as of 10:40 AM ET\.$/)
-  // No heading: the gauge legend and volume status sit just under the map, above the tiles.
-  assert.match(html, /<span class="vstripe-status">Volume: live, updated 10:40 AM ET<\/span><\/div><section class="vonly" aria-label="Volume, no news"><div class="vonly-tiles">/)
+  // No heading: the tiles come first under the map.
+  assert.match(html, /<p class="hm3-sr" aria-live="polite"><\/p><div><section class="vonly" aria-label="Volume, no news"><div class="vonly-tiles">/)
   assert.equal((html.match(/<span class="vonly-cap">No news<\/span>/g) ?? []).length, 2)
 
   // One gauge per tile, same log2 scale, with the bold 1x line, the 0.5x / 2x lines and the flag notch.

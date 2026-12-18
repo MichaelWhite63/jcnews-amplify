@@ -6,7 +6,6 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { BYPASS_APPSYNC_WARNING } from '../volumeSource'
 import { emptyFeed } from '../volumeModel'
-import { WATCHING, renderHeatmap } from './heatmapHarness'
 
 test('bypass + AppSync under vite dev: warning in the status area and on the console; no email', async () => {
   ;(globalThis as any).__VITE_ENV__ = {
@@ -35,14 +34,4 @@ test('bypass + AppSync under vite dev: warning in the status area and on the con
   } finally {
     console.warn = warn
   }
-})
-
-test('bypass + AppSync under vite dev: Heatmap III status line carries the same warning', async () => {
-  const s = emptyFeed()
-  const volumeFeed = {
-    enabled: true, version: 1, state: s, watch: new Set(WATCHING), phase: 'offline' as const, flaggedWatchCount: 0,
-    titleCount: 0, crossSeq: 0, lastCrossed: [], error: null, transportKind: 'appsync' as const,
-  }
-  const html = await renderHeatmap(volumeFeed)
-  assert.match(html, /class="vstripe-status">[^<]*· Local access bypass: volume uses AppSync/)
 })

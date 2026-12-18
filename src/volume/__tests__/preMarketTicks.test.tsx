@@ -265,7 +265,6 @@ test('Heatmap III before the open with pre ticks: pre-market price, change and b
     assert.match(nv, /Pre-market price \$121\.24 at 7:34 AM ET\./)
     assert.match(html, /<span class="vbp-lbl">pre-mkt 7:34<\/span>/)
     assert.match(nv, /Pre-market change \+1\.7%/)
-    assert.match(html, /Volume: warming up \(scored from 9:45 AM ET\) · prices are live pre-market/)
     assert.match(html, /▲ \+1\.7%/)
     const aapl = labels(html).find(l => l.startsWith('AAPL'))!
     assert.match(aapl, /Previous close \$101\.00, no pre-market trade yet\./)

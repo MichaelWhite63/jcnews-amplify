@@ -63,13 +63,6 @@
 .vstripe.stale { opacity: 0.55; }
 .vstripe.thin .vstripe-track { box-shadow: none; outline: 1px dashed var(--vstripe-outline); }
 
-/* Legend / status line */
-.vstripe-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; font-size: 0.8125rem; color: var(--text-secondary); }
-.vstripe-legend > span { display: inline-flex; align-items: center; gap: 0.5rem; }
-.vstripe-legend-below { padding: 0.75rem 1rem 0; }
-.vstripe-sample { position: relative; display: inline-block; flex: none; width: 18px; height: 26px; }
-.vstripe-status { font-weight: 600; }
-
 @media (prefers-reduced-motion: reduce) {
   .vstripe-fill { transition: none; }
 }

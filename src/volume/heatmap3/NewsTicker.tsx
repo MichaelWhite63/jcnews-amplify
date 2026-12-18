@@ -3,6 +3,7 @@ import { newLabel } from './lastSeen'
 import { fmtAge, FRESH_MS } from './newsVolume'
 import { arrivals, clipHeadline, type TickerItem } from './tickerNews'
 import type { TileModel } from './viewModel'
+import './newsTicker.css'
 
 /** How long the line takes to move over for a new story, ms. */
 export const ARRIVAL_MS = 700
@@ -20,7 +21,8 @@ const reducedMotion = () =>
 export function NewsTicker({ items, nowMs, tiles, sel, onSelect, displayTicker, span, resetKey }: {
   items: TickerItem[]
   nowMs: number
-  tiles: ReadonlyMap<string, TileModel>
+  /** Where the NEW counts come from; left out (Equity News), no item is marked NEW. */
+  tiles?: ReadonlyMap<string, Pick<TileModel, 'newN'>>
   sel: string | null
   onSelect: (ticker: string) => void
   displayTicker: (t: string) => string
@@ -60,7 +62,7 @@ export function NewsTicker({ items, nowMs, tiles, sel, onSelect, displayTicker, 
               const tk = displayTicker(it.ticker)
               const age = fmtAge(nowMs - it.ms)
               const fresh = nowMs - it.ms < FRESH_MS
-              const newN = tiles.get(it.ticker)?.newN ?? 0
+              const newN = tiles?.get(it.ticker)?.newN ?? 0
               const nl = newLabel(newN)
               const ago = age === '<1m' ? 'under 1m ago' : `${age} ago`
               return (

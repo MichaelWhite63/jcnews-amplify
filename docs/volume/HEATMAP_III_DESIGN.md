@@ -31,14 +31,15 @@ Apollo. The 'ALERTS' row is not necessary as all alerts are muted. The 'Needs at
 List row, the ALERTS row and the Needs attention strip are gone; the freed height goes to the map and the side panel.
 
 From top to bottom: pre-open banner (only before the open), legend, the map with the side column (Window 30 min /
-1 hour / Session, side panel), gauge legend and status line, "Volume, no news" row, and last the one-line
+1 hour / Session, side panel), "Volume, no news" row, and last the one-line
 **news ticker** (item 3). A visually hidden polite live region is kept. The map is always the whole Apollo watchlist,
 ungrouped, as one map. The quiet-names line ("No High or Medium news in the last 30 min: PANW, MS, ...") is removed
-too (Michael, Dec 17: it took too much screen space with a full watchlist; Heatmap I / II keep theirs).
+too (Michael, Dec 17: it took too much screen space with a full watchlist; Heatmap I / II keep theirs). The volume
+gauge legend and its status line under the map are removed as well (Dec 18); the map takes their height.
 
 Kept from Heatmap II, through its own models (not forked): box size = High + Medium story count, the volume gauge
 (`stripeModel`, `VolumeStripe`), the price in the count's slot (`boxPrice.planBox`), the day change in the badge
-(`heatmapBadge.badgePct`), the "Volume, no news" row (`volumeOnlyModel`, `VolumeOnlyTiles`), the status line.
+(`heatmapBadge.badgePct`), the "Volume, no news" row (`volumeOnlyModel`, `VolumeOnlyTiles`).
 
 ### Tile
 
@@ -124,6 +125,9 @@ urgency score (half-life, "Apply order", "How is this ranked?", all removed with
   on the selected name). Accessible name "High, PLD, <headline>, 12m ago". Region label "Latest High and Medium
   news". Ticker changes are not announced. Empty: "No High or Medium news in the last 30 min." (or the hour / this
   session) in the same one-line bar.
+- **Also on Equity News** (Dec 18, `EquityNewsTicker.tsx`, its own lazy chunk): the same bar pinned under the table, for
+  the whole session. A click loads that ticker; the open ticker is the pressed item; no NEW markers there. Its styles
+  are in `newsTicker.css`, which needs no `.hm3` parent.
 
 ## 4. Stable layout, NEW, live region, reduced motion
 

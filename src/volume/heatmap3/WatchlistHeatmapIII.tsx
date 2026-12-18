@@ -6,12 +6,9 @@ import { fmtDayChange } from '../../heatmapBadge'
 import type { VolumeFeed } from '../useVolumeFeed'
 import { normTicker, TIER_NAME, type FeedState } from '../volumeModel'
 import { VolumeSparkline } from '../volumeParts'
-import { VolumeStripe } from '../VolumeStripe'
-import { feedStatusLine, stripeFill, stripeTicks, type GaugeGeom, type StripeInfo } from '../stripeModel'
 import { selectVolumeOnly } from '../volumeOnlyModel'
 import { VolumeOnlyTiles } from '../VolumeOnlyRow'
 import { dayChangeDir } from '../boxDayChange'
-import { devSourceWarning } from '../volumeSource'
 import { sessionBasis, type SessionBasis } from './preMarket'
 import { fmtClock, type NewsLevel } from './newsVolume'
 import { loadSeen, LAST_SEEN_KEY, markSeen, newLabel, pruneSeen, saveSeen, type SeenMap, type StorageLike } from './lastSeen'
@@ -32,19 +29,8 @@ export interface WatchlistHeatmapIIIProps extends WatchlistVizProps {
   headlineTip: HeadlineTip
 }
 
-const SAMPLE: StripeInfo = {
-  state: 'ok', fill: stripeFill(1.5), tier: 1, capped: false, ratio: 1.5, thin: false, asOfMs: null, threshold: 1.2,
-  isWatch: true, firstCrossed: { at12: null, at2: null, at5: null }, ticks: stripeTicks(1.2), label: '', tooltip: '',
-}
-const SAMPLE_GEOM: GaugeGeom = { width: 10, right: 4, top: 1, bottom: 1, trackH: 24, labels: [], reserve: 0 }
 const storage = (): StorageLike | null => (typeof localStorage === 'undefined' ? null : localStorage)
 const usable = (r: number | null | undefined): number | null => (r != null && Number.isFinite(r) && r > 0 ? r : null)
-
-// LOCAL TESTING ONLY (vite dev): the status line also says why volume stays empty (as the Volume page).
-function withSourceWarning(line: typeof feedStatusLine): typeof feedStatusLine {
-  const w = devSourceWarning(import.meta.env)
-  return w ? (feed, nowMs) => `${line(feed, nowMs)} · ${w}` : line
-}
 
 /** Last-seen times per ticker, kept in localStorage and followed across tabs (storage event). */
 function useSeen(watching: string[]): [SeenMap, (tickers: string[]) => void] {
@@ -148,7 +134,6 @@ export default function WatchlistHeatmapIII({ volumeFeed, headlineTip, ...viz }:
 
   const sc = sel !== null ? counts.find(c => c.ticker === sel) ?? null : null
   const rowSel = !sc && sel !== null && tiled.has(sel) ? sel : null
-  const status = (import.meta.env.DEV ? withSourceWarning(feedStatusLine) : feedStatusLine)(volumeFeed, nowMs)
 
   return (
     <div className="viz hm3">
@@ -202,13 +187,6 @@ export default function WatchlistHeatmapIII({ volumeFeed, headlineTip, ...viz }:
       <p className="hm3-sr" aria-live="polite">{announce}</p>
       {/* Everything under the map, the ticker included, is kept free when the map fills the window (Hm3Map `below`). */}
       <div ref={belowRef}>
-        <div className="vstripe-legend vstripe-legend-below">
-          <span>
-            <span className="vstripe-sample" aria-hidden="true"><VolumeStripe info={SAMPLE} geom={SAMPLE_GEOM} /></span>
-            Volume gauge (inside each box) = today's volume vs normal for this time of day. The bold line is 1x (normal). Half full = 1x, three quarters = 2x, full = 4x or more.
-          </span>
-          <span className="vstripe-status">{status}{basis.prev ? ` · values shown are the ${basis.closeLabel}` : ''}{volumeFeed.error ? ` (${volumeFeed.error})` : ''}</span>
-        </div>
         {voTiles.length > 0 && <VolumeOnlyTiles tiles={voTiles} span={span} selected={sel} onSelect={select} displayTicker={displayTicker} />}
         <NewsTicker items={news} nowMs={nowMs} tiles={tiles} sel={sel} onSelect={select} displayTicker={displayTicker} span={span} resetKey={win} />
       </div>

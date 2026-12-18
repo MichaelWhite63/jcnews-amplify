@@ -1,12 +1,12 @@
 // Watchlist Heatmap III palette (HEATMAP_III_DESIGN.md, section 8): red / amber (Michael, Dec 16). Every
-// text / background pair meets WCAG 4.5:1, every graphic 3:1, in both themes and in the hover / selected states; heatmap3.css agrees with palette.ts, and the dark level colours equal watchlistViz.css.
+// text / background pair meets WCAG 4.5:1, every graphic 3:1, in both themes and in the hover / selected states; heatmap3.css and newsTicker.css agree with palette.ts, and the dark level colours equal watchlistViz.css.
 // HM3_CONTRAST_TABLE=1 prints the table (for the design doc).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { contrast, HM3, over } from '../heatmap3/palette'
 
-const css = readFileSync(new URL('../heatmap3/heatmap3.css', import.meta.url), 'utf8').toLowerCase()
+const css = ['heatmap3.css', 'newsTicker.css'].map(f => readFileSync(new URL(`../heatmap3/${f}`, import.meta.url), 'utf8')).join('\n').toLowerCase()
 const { high, mid, badge, newMark, ring, dark, light } = HM3
 const onBadge = (fill: string) => over(badge.bg, badge.alpha, fill)
 
@@ -87,7 +87,7 @@ test('every red / green value sits on the dark badge or meta pill', () => {
   assert.ok(!/\.viz-sec[^{]*hm3-(up|down)/.test(css), 'no day-change colour directly on a section')
 })
 
-test('heatmap3.css holds the palette.ts colours', () => {
+test('heatmap3.css and newsTicker.css hold the palette.ts colours', () => {
   for (const c of [high.fill, high.text, mid.fill, mid.text, badge.up, badge.down, badge.flat, newMark.bg, newMark.text,
     ring.dark, ring.light, dark.up, dark.down, light.up, light.down, dark.flagHigh, dark.flagMid, light.flagHigh, light.flagMid]) {
     assert.ok(css.includes(c.toLowerCase()), c)
@@ -106,7 +106,7 @@ test('hover and selected never change the fill (no brightness filter); reduced m
 
 test('legend and hints use the primary text colour (secondary is 4.44:1 on the light page)', () => {
   assert.ok(contrast('#6b7280', light.page) < 4.5)
-  assert.match(css, /\.hm3 \.viz-legend, \.hm3 \.viz-sub, \.hm3 \.viz-empty, \.hm3 \.vstripe-legend, \.hm3 \.viz-story small \{ color: var\(--text-primary\); \}/)
+  assert.match(css, /\.hm3 \.viz-legend, \.hm3 \.viz-sub, \.hm3 \.viz-empty, \.hm3 \.viz-story small \{ color: var\(--text-primary\); \}/)
 })
 
 test('every Heatmap III rule is scoped (no other view matches it)', () => {

@@ -88,12 +88,12 @@ test('compact layout: no List row, no ALERTS row, no Needs attention (Michael, D
   assert.match(html, /Click a box or a news ticker item to list its High and Medium stories here\. Opening a box marks its stories seen\./)
 })
 
-test('news ticker: last on the page, after the map and the status line; no quiet-names line (Michael, Dec 17)', async () => {
+test('news ticker: last on the page, after the map; no gauge legend, status line or quiet-names line', async () => {
   const html = await render(feedFor('2026-12-11', 640))
   const map = html.indexOf('aria-label="Watchlist news heatmap"')
-  const status = html.indexOf('class="vstripe-status"')
   const ticker = html.indexOf('class="hm3-ticker"')
-  assert.ok(map >= 0 && status > map && ticker > status, `${map} ${status} ${ticker}`)
+  assert.ok(map >= 0 && ticker > map, `${map} ${ticker}`)
+  assert.ok(!/Volume gauge \(inside each box\)|vstripe-legend|vstripe-status/.test(html), 'gauge legend and status line removed')
   assert.ok(!html.includes('viz-quiet') && !html.includes('No High or Medium news in the last 30 min:'), 'quiet-names line removed')
   assert.ok(!html.slice(ticker).includes('class="viz-'), 'nothing visible after the ticker')
   assert.match(html, /<span class="hm3-ticker-label">Latest news<\/span><div class="hm3-ticker-view">/)
@@ -196,21 +196,42 @@ test('news ticker: clicking an item selects that ticker like its tile (side pane
   } finally { delete (globalThis as any).localStorage }
 })
 
+test('Equity News ticker: the same bar for the whole session, the open ticker pressed, no NEW; a click passes the ticker on', async () => {
+  const { renderToStaticMarkup, createElement } = await load()
+  const { default: EquityNewsTicker } = await import('../heatmap3/EquityNewsTicker')
+  const { NewsTicker } = await import('../heatmap3/NewsTicker')
+  let picked: string | null = null
+  const props = { feed: FEED, nowMs: NOW_MS, sel: 'AAPL US', displayTicker, headlineOf, onSelect: (t: string) => { picked = t } }
+  const html = renderToStaticMarkup(createElement(EquityNewsTicker, props))
+  assert.match(html, /^<section class="hm3-ticker" role="region" aria-label="Latest High and Medium news"><span class="hm3-ticker-label">Latest news<\/span>/)
+  const items = [...html.matchAll(/aria-pressed="(true|false)"[^>]*aria-label="(\w+), (\w+), /g)]
+  assert.deepEqual(items.slice(0, 5).map(m => `${m[2]} ${m[3]}`), ['High NVDA', 'High MEI', 'High AAPL', 'High NVDA', 'Medium TSLA'], 'newest first')
+  for (const m of items) assert.equal(m[1], String(m[3] === 'AAPL'), m[3])
+  assert.match(html, /Coty story outside/, 'whole session, not the last 30 min')
+  assert.ok(!/Microsoft low-importance/.test(html), 'Low never appears')
+  assert.ok(!/hm3-new|new since you last/.test(html), 'no NEW without tiles')
+  const el = hooked(EquityNewsTicker as any, props)()
+  assert.equal(el.type, NewsTicker)
+  findAll(hooked(NewsTicker as any, el.props)(), e => e.type === 'button')[0].props.onClick()
+  assert.equal(picked, 'NVDA US')
+  assert.match(renderToStaticMarkup(createElement(EquityNewsTicker, { ...props, feed: [] })), /No High or Medium news this session\./)
+})
+
 test('news ticker style: 0.9rem text in a 36px line, red / amber item text by theme, neutral label and bullet (Michael, Dec 17)', () => {
-  const css = readFileSync(new URL('../heatmap3/heatmap3.css', import.meta.url), 'utf8')
+  const css = readFileSync(new URL('../heatmap3/newsTicker.css', import.meta.url), 'utf8')
   assert.match(css, /\.hm3-ticker \{[^}]*height: 36px;[^}]*font-size: 0\.9rem;/)
   assert.match(css, /\.hm3-ticker-item\.hm3-ticker-high \{ color: var\(--hm3-flag-high\); \}/)
   assert.match(css, /\.hm3-ticker-item\.hm3-ticker-mid \{ color: var\(--hm3-flag-mid\); \}/)
   // Dark: #f87171 / #fbbf24; light (class or system preference): #dc2626 / #b45309.
-  assert.match(css, /^\.hm3 \{[^}]*--hm3-flag-high: #f87171; --hm3-flag-mid: #fbbf24;/m)
-  assert.match(css, /:root\.light \.hm3 \{[^}]*--hm3-flag-high: #dc2626; --hm3-flag-mid: #b45309;/)
-  assert.match(css, /:root:not\(\.dark\) \.hm3 \{[^}]*--hm3-flag-high: #dc2626; --hm3-flag-mid: #b45309;/)
+  assert.match(css, /^\.hm3-ticker \{[^}]*--hm3-flag-high: #f87171; --hm3-flag-mid: #fbbf24;/m)
+  assert.match(css, /:root\.light \.hm3-ticker \{[^}]*--hm3-flag-high: #dc2626; --hm3-flag-mid: #b45309;/)
+  assert.match(css, /:root:not\(\.dark\) \.hm3-ticker \{[^}]*--hm3-flag-high: #dc2626; --hm3-flag-mid: #b45309;/)
   assert.match(css, /\.hm3-ticker \{[^}]*color: var\(--text-primary\);/, 'the "Latest news" label stays --text-primary')
   assert.match(css, /\.hm3-ticker-sep \{[^}]*color: var\(--text-muted\);/, 'neutral bullet')
 })
 
 test('news ticker: stands still; moves one slot only for a new story (no loop, nothing rerun)', () => {
-  const css = readFileSync(new URL('../heatmap3/heatmap3.css', import.meta.url), 'utf8')
+  const css = readFileSync(new URL('../heatmap3/newsTicker.css', import.meta.url), 'utf8')
   assert.ok(!/hm3-ticker-run|@keyframes hm3-ticker|animation: hm3-ticker|translateX\(-50%\)/.test(css), 'no looping animation')
   assert.match(css, /\.hm3-ticker-view \{[^}]*overflow-x: auto;/, 'older stories reachable by sideways scroll / Tab')
   const src = readFileSync(new URL('../heatmap3/NewsTicker.tsx', import.meta.url), 'utf8')

@@ -1,7 +1,7 @@
 /* Watchlist Heatmap III (docs/volume/HEATMAP_III_DESIGN.md). Imported only from the lazy Heatmap III chunk, and every
    rule is scoped under .hm3 (or uses hm3-* classes only Heatmap III sets), so no other view matches it and the
    flag-off main CSS does not change. Colours match HM3 in palette.ts (a test checks the two agree and checks WCAG
-   contrast). Importance = red / amber fills (Michael, Dec 16); red / green values (the price move) sit
+   contrast). The news ticker, NEW marker and headline age are in newsTicker.css. Importance = red / amber fills (Michael, Dec 16); red / green values (the price move) sit
    only on the dark badge / meta pill, never directly on a fill. */
 
 .hm3 {
@@ -27,13 +27,7 @@
 .hm3 .viz-badge-pct.hm3-down, .hm3-meta .hm3-down { color: #fda4af; opacity: 1; }
 .hm3 .viz-badge-pct.hm3-flat, .hm3-meta .hm3-flat { color: #f0f2f8; opacity: 1; }
 
-/* NEW marker: white with a dark outline wherever it sits (on a fill, strip chip, side panel); not yellow, which was
-   too close to the amber Medium fill. */
-.hm3-new {
-  display: inline-block; margin-left: 0.4em; padding: 0 3px; border: 1px solid #0d0f14; border-radius: 3px; background: #ffffff; color: #0d0f14;
-  font-size: 10px; font-weight: 700; line-height: 14px; letter-spacing: 0.02em; vertical-align: 0.2em; white-space: nowrap;
-}
-.hm3-newbox { position: absolute; left: 8px; z-index: 1; pointer-events: none; margin: 0; }
+.hm3-new.hm3-newbox { position: absolute; left: 8px; z-index: 1; pointer-events: none; margin: 0; }
 
 /* Headline age, vol since headline, last 15 min: a dark pill in the box's bottom-left corner. */
 .hm3-meta {
@@ -41,8 +35,6 @@
   background: rgba(13, 15, 20, 0.78); color: #f0f2f8; font-size: 11px; line-height: 18px; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; pointer-events: none; font-variant-numeric: tabular-nums;
 }
-.hm3-age { font-weight: 400; }
-.hm3-age.fresh { font-weight: 700; }
 /* Previous-session values: regular weight, never a lighter colour (that would break 4.5:1), plus "prev close". */
 .hm3-prev { font-weight: 400; }
 
@@ -63,7 +55,7 @@
 /* ── Banner, tags ──────────────────────────────────────────────────────────── */
 /* The shared legend / hint text is --text-secondary or --text-muted (e.g. #6b7280 on the light page
    #f4f5f9 = 4.44:1): in Heatmap III all text is --text-primary. */
-.hm3 .viz-legend, .hm3 .viz-sub, .hm3 .viz-empty, .hm3 .vstripe-legend, .hm3 .viz-story small { color: var(--text-primary); }
+.hm3 .viz-legend, .hm3 .viz-sub, .hm3 .viz-empty, .hm3 .viz-story small { color: var(--text-primary); }
 .hm3-banner { margin: 0 0 0.5rem; padding: 0.4rem 0.75rem; border: 1px solid var(--text-primary); border-radius: var(--radius-sm); background: var(--bg-card); color: var(--text-primary); font-size: 0.8125rem; }
 /* Previous-session values on screen: as bold as the Volume page's prior banner, but inverted neutral, not its amber
    (amber is the Medium fill on this map). Static. text-primary / bg-primary: the page's primary text pair. */
@@ -84,41 +76,6 @@
 .hm3 .vol-spark-flag.High line, .hm3 .vol-spark-flag.High path { stroke: var(--hm3-flag-high); fill: var(--hm3-flag-high); }
 .hm3 .vol-spark-flag.Medium line, .hm3 .vol-spark-flag.Medium path { stroke: var(--hm3-flag-mid); fill: var(--hm3-flag-mid); }
 .hm3 .vol-key.flag { background: var(--hm3-flag-high); }
-
-/* ── Bottom news ticker (Michael, Dec 17) ──────────────────────────────────── */
-/* One line, full width, last on the page; counted in the map's height (Hm3Map `below`). The label stays put; the
-   stories stand still, newest first, cut at the right edge. A new story moves the line over one slot to come in at
-   the front (NewsTicker.tsx, Web Animations; never under reduced motion). No loop, nothing shown twice. Older stories
-   past the edge can be reached by sideways scrolling or Tab (no scrollbar drawn in the 36 px line). No High / Medium pill:
-   the item text (ticker, headline, age) is the curve-flag red / amber for the theme (--hm3-flag-high / -mid, 4.5:1 on
-   --bg-card in both themes, palette.ts); the label stays --text-primary, the bullet --text-muted, NEW keeps its badge. */
-.hm3-ticker {
-  display: flex; align-items: center; height: 36px; margin: 6px 0 0; border: 1px solid var(--border); border-radius: var(--radius-sm);
-  background: var(--bg-card); color: var(--text-primary); font-size: 0.9rem; overflow: hidden;
-}
-.hm3-ticker-label {
-  flex: none; display: flex; align-items: center; height: 100%; padding: 0 0.6rem; border-right: 1px solid var(--border);
-  font-weight: 700; white-space: nowrap;
-}
-.hm3-ticker-view {
-  flex: 1 1 auto; min-width: 0; height: 100%; display: flex; align-items: center; overflow-x: auto; overflow-y: hidden;
-  scrollbar-width: none;
-}
-.hm3-ticker-view::-webkit-scrollbar { display: none; }
-.hm3-ticker-list { display: flex; flex: none; align-items: center; margin: 0; padding: 0 0 0 0.25rem; list-style: none; }
-.hm3-ticker-list li { display: flex; align-items: center; white-space: nowrap; }
-.hm3-ticker-item {
-  display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.1rem 0.4rem; border: 1px solid transparent;
-  border-radius: var(--radius-sm); background: transparent; color: var(--text-primary); font: inherit; white-space: nowrap; cursor: pointer;
-}
-.hm3-ticker-item:hover .hm3-ticker-hl { text-decoration: underline; }
-.hm3-ticker-item.hm3-ticker-high { color: var(--hm3-flag-high); }
-.hm3-ticker-item.hm3-ticker-mid { color: var(--hm3-flag-mid); }
-.hm3-ticker-item[aria-pressed='true'] { border-color: var(--text-primary); }
-.hm3-ticker-item:focus-visible { outline: 2px solid var(--text-primary); outline-offset: -2px; }
-.hm3-ticker-item .hm3-new { margin-left: 0; }
-.hm3-ticker-sep { padding: 0 0.35rem; color: var(--text-muted); }
-.hm3-ticker-empty { margin: 0 0 0 0.6rem; white-space: nowrap; }
 
 .hm3-sr { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
