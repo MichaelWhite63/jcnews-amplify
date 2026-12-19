@@ -181,3 +181,65 @@ export const ratingChangeSummary = (s: AnalystFields): { headline: string; detai
   const targetText = target && (prior && prior !== target ? `target ${prior} → ${target}` : `target ${target}`)
   return { headline: `${action}, ${date}`, detail: [s.lastRatingFirm, grade, targetText].filter(Boolean).join(' · ') }
 }
+
+// ── Highlights: what is close enough to draw the eye on the card ──
+
+const HIGHLIGHT_DAYS = 5
+
+export type HighlightTone = 'earnings' | 'exdiv' | 'upgrade' | 'downgrade' | 'rating'
+
+export interface Highlight {
+  tone: HighlightTone
+  badge: string
+  chipLabel: string
+}
+
+// Same calendar day as formatCalendarDate shows, as YYYY-MM-DD.
+export const calendarDay = (v?: string | null): string | null => {
+  if (!v) return null
+  const d = new Date(v)
+  return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10)
+}
+
+const ET_DAY = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+})
+
+export const todayET = (now: Date = new Date()): string => ET_DAY.format(now)
+
+// Whole calendar days from today in New York; negative once the date has passed.
+export const daysUntilCalendarDate = (v?: string | null, now: Date = new Date()): number | null => {
+  const day = calendarDay(v)
+  return day ? Math.round((Date.parse(day) - Date.parse(todayET(now))) / 86_400_000) : null
+}
+
+const upcoming = (tone: HighlightTone, name: string, v: string | null | undefined, now: Date): Highlight | null => {
+  const days = daysUntilCalendarDate(v, now)
+  if (days == null || days < 0 || days > HIGHLIGHT_DAYS) return null
+  const badge = days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : `in ${days}d`
+  return { tone, badge, chipLabel: `${name} ${badge}` }
+}
+
+export const earningsHighlight = (v?: string | null, now: Date = new Date()): Highlight | null =>
+  upcoming('earnings', 'Earnings', v, now)
+
+export const exDivHighlight = (v?: string | null, now: Date = new Date()): Highlight | null =>
+  upcoming('exdiv', 'Ex-Div', v, now)
+
+export const ratingHighlight = (s: AnalystFields, now: Date = new Date()): Highlight | null => {
+  if (daysUntilCalendarDate(s.lastRatingDate, now) !== 0) return null
+  const action = s.lastRatingAction?.trim().toLowerCase() ?? ''
+  const [tone, name]: [HighlightTone, string] =
+    ['up', 'upgrade'].includes(action) ? ['upgrade', 'Upgrade']
+      : ['down', 'downgrade'].includes(action) ? ['downgrade', 'Downgrade']
+        : ['rating', 'Rating']
+  return { tone, badge: 'Today', chipLabel: `${name} Today` }
+}
+
+// Active highlights in card order: earnings, ex-div, rating.
+export const securityHighlights = (
+  s: AnalystFields & { earningsDate?: string | null; exDivDate?: string | null },
+  now: Date = new Date(),
+): Highlight[] =>
+  [earningsHighlight(s.earningsDate, now), exDivHighlight(s.exDivDate, now), ratingHighlight(s, now)]
+    .filter((h): h is Highlight => h !== null)

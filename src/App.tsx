@@ -25,7 +25,7 @@ import { VOLUME_DEV_API, VOLUME_PAGE_ON } from './volume/flag'
 import { useBlockTrades } from './volume/timeline/useBlockTrades'
 import { useVolumeFeed } from './volume/useVolumeFeed'
 import { appsyncTransport, devTransport } from './volume/volumeTransport'
-import { consensusSummary, estimateRows, formatCalendarDate, formatMarketCap, priceTargetSummary, quoteCurrency, ratingChangeSummary, type AnalystFields } from './securityCard'
+import { consensusSummary, earningsHighlight, estimateRows, exDivHighlight, formatCalendarDate, formatMarketCap, priceTargetSummary, quoteCurrency, ratingChangeSummary, ratingHighlight, securityHighlights, type AnalystFields, type Highlight } from './securityCard'
 import './App.css'
 import './access/access.css'
 
@@ -47,14 +47,26 @@ interface Security extends AnalystFields {
   indexes: string
 }
 
-function CardRow({ label, value, note }: { label: string; value: string; note: string }) {
+function CardRow({ label, value, note, highlight }: { label: string; value: string; note?: string; highlight?: Highlight | null }) {
   return (
-    <div className="detail-item">
+    <div className={highlight ? `detail-item card-highlight tone-${highlight.tone}` : 'detail-item'}>
       <strong>{label}</strong>
       <span className="detail-item-value">
         {value}
+        {highlight && <> <span className="card-highlight-badge">{highlight.badge}</span></>}
         {note && <span className="detail-item-note">{note}</span>}
       </span>
+    </div>
+  )
+}
+
+// Chips under the company name; nothing at all when no highlight is active.
+function HighlightStrip({ security }: { security: Security }) {
+  const highlights = securityHighlights(security)
+  if (highlights.length === 0) return null
+  return (
+    <div className="card-highlight-strip">
+      {highlights.map(h => <span key={h.chipLabel} className={`card-highlight-chip tone-${h.tone}`}>{h.chipLabel}</span>)}
     </div>
   )
 }
@@ -70,7 +82,7 @@ function AnalystGroup({ security }: { security: Security }) {
       <h4>Analysts</h4>
       {consensus && <CardRow label="Consensus:" value={consensus.label} note={consensus.detail} />}
       {target && <CardRow label="Avg Price Target:" value={target.mean} note={target.detail} />}
-      {rating && <CardRow label="Latest Rating:" value={rating.headline} note={rating.detail} />}
+      {rating && <CardRow label="Latest Rating:" value={rating.headline} note={rating.detail} highlight={ratingHighlight(security)} />}
     </div>
   )
 }
@@ -1329,6 +1341,7 @@ function App() {
           {department !== 'options' && data?.security ? (
             <>
               <h2>{data.security.companyName}</h2>
+              {data.security.ticker !== 'ZXYZ US' && <HighlightStrip security={data.security} />}
               <div className="security-info-grid">
                 <div className="info-group">
                   {data.security.ticker === 'ZXYZ US' ? (
@@ -1356,14 +1369,16 @@ function App() {
                         <strong>Avg Daily Volume:</strong>
                         <span className="detail-item-value">{data.security.avgDailyVolume ? parseInt(data.security.avgDailyVolume).toLocaleString() : 'N/A'}</span>
                       </div>
-                      <div className="detail-item">
-                        <strong>Earnings Date:</strong>
-                        <span className="detail-item-value">{formatCalendarDate(data.security.earningsDate) ?? 'N/A'}</span>
-                      </div>
-                      <div className="detail-item">
-                        <strong>Ex-Div Date:</strong>
-                        <span className="detail-item-value">{formatCalendarDate(data.security.exDivDate) ?? 'N/A'}</span>
-                      </div>
+                      <CardRow
+                        label="Earnings Date:"
+                        value={formatCalendarDate(data.security.earningsDate) ?? 'N/A'}
+                        highlight={earningsHighlight(data.security.earningsDate)}
+                      />
+                      <CardRow
+                        label="Ex-Div Date:"
+                        value={formatCalendarDate(data.security.exDivDate) ?? 'N/A'}
+                        highlight={exDivHighlight(data.security.exDivDate)}
+                      />
                       {data.security.exDivAmount && (
                         <div className="detail-item">
                           <strong>Div Amount:</strong>

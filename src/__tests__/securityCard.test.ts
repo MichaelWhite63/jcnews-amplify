@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { consensusSummary, estimateRows, formatCalendarDate, formatEps, formatMarketCap, formatPrice, formatRevenue, priceTargetSummary, quoteCurrency, ratingChangeSummary } from '../securityCard'
+import { consensusSummary, daysUntilCalendarDate, earningsHighlight, estimateRows, exDivHighlight, formatCalendarDate, formatEps, formatMarketCap, formatPrice, formatRevenue, priceTargetSummary, quoteCurrency, ratingChangeSummary, ratingHighlight, securityHighlights, todayET } from '../securityCard'
 
 test('calendar dates keep their day whatever the browser time zone', () => {
   assert.equal(formatCalendarDate('2026-10-30T00:00:00.000Z'), 'Oct 30, 2026')
@@ -103,4 +103,63 @@ test('rating change: downgrade, new coverage, unchanged target, none', () => {
   assert.equal(ratingChangeSummary({ ...base, lastRatingAction: 'init', lastRatingTo: 'Neutral', lastRatingTarget: '190' })?.detail, 'BMO Capital · Neutral · target $190.00')
   assert.match(ratingChangeSummary({ ...base, lastRatingAction: 'up', lastRatingTarget: '205', lastRatingPriorTarget: '205' })!.detail, /target \$205\.00$/)
   assert.equal(ratingChangeSummary({}), null)
+})
+
+const NOON_ET = new Date('2026-12-19T17:00:00Z')
+
+test('earnings and ex-div highlight from today to five days out', () => {
+  for (const [highlight, tone, name] of [[earningsHighlight, 'earnings', 'Earnings'], [exDivHighlight, 'exdiv', 'Ex-Div']] as const) {
+    const at = (day: string) => highlight(`${day}T00:00:00.000Z`, NOON_ET)
+    assert.deepEqual(at('2026-12-19'), { tone, badge: 'Today', chipLabel: `${name} Today` })
+    assert.deepEqual(at('2026-12-20'), { tone, badge: 'Tomorrow', chipLabel: `${name} Tomorrow` })
+    assert.deepEqual(at('2026-12-21'), { tone, badge: 'in 2d', chipLabel: `${name} in 2d` })
+    assert.deepEqual(at('2026-12-24'), { tone, badge: 'in 5d', chipLabel: `${name} in 5d` })
+    assert.equal(at('2026-12-25'), null)
+    assert.equal(at('2026-12-18'), null)
+    assert.equal(highlight('2026-12-19', NOON_ET)?.badge, 'Today')
+    for (const missing of ['', null, undefined, 'nonsense']) assert.equal(highlight(missing, NOON_ET), null)
+  }
+})
+
+test('today is the New York day, not the UTC one', () => {
+  const lateEvening = new Date('2026-12-20T02:00:00Z')
+  assert.equal(todayET(lateEvening), '2026-12-19')
+  assert.equal(earningsHighlight('2026-12-19T00:00:00.000Z', lateEvening)?.badge, 'Today')
+  assert.equal(exDivHighlight('2026-12-24T00:00:00.000Z', lateEvening)?.badge, 'in 5d')
+  assert.equal(todayET(new Date('2026-12-20T05:00:00Z')), '2026-12-20')
+})
+
+test('days are whole across year end and the clock changes', () => {
+  assert.equal(daysUntilCalendarDate('2027-01-02T00:00:00.000Z', new Date('2026-12-30T17:00:00Z')), 3)
+  assert.equal(daysUntilCalendarDate('2026-11-02T00:00:00.000Z', new Date('2026-10-31T16:00:00Z')), 2)
+  assert.equal(daysUntilCalendarDate('2027-03-15T00:00:00.000Z', new Date('2027-03-13T17:00:00Z')), 2)
+})
+
+test('a rating highlights on its day only, in the tone of the action', () => {
+  const on = (day: string, lastRatingAction: string | null) =>
+    ratingHighlight({ lastRatingDate: `${day}T00:00:00.000Z`, lastRatingAction }, NOON_ET)
+  for (const action of ['up', 'upgrade', 'Upgrade']) {
+    assert.deepEqual(on('2026-12-19', action), { tone: 'upgrade', badge: 'Today', chipLabel: 'Upgrade Today' })
+  }
+  for (const action of ['down', 'downgrade']) {
+    assert.deepEqual(on('2026-12-19', action), { tone: 'downgrade', badge: 'Today', chipLabel: 'Downgrade Today' })
+  }
+  for (const action of ['maintain', 'init', 'reiterate', '', null]) {
+    assert.deepEqual(on('2026-12-19', action), { tone: 'rating', badge: 'Today', chipLabel: 'Rating Today' })
+  }
+  assert.equal(on('2026-12-18', 'up'), null)
+  assert.equal(on('2026-12-20', 'up'), null)
+  assert.equal(ratingHighlight({ lastRatingAction: 'up' }, NOON_ET), null)
+})
+
+test('chips come in card order, and none when nothing is close', () => {
+  assert.deepEqual(securityHighlights({
+    earningsDate: '2026-12-22T00:00:00.000Z', exDivDate: '2026-12-20T00:00:00.000Z',
+    lastRatingDate: '2026-12-19T00:00:00.000Z', lastRatingAction: 'down',
+  }, NOON_ET).map(h => h.chipLabel), ['Earnings in 3d', 'Ex-Div Tomorrow', 'Downgrade Today'])
+  assert.deepEqual(securityHighlights({
+    earningsDate: '2027-01-26T00:00:00.000Z', exDivDate: '2020-02-13T00:00:00.000Z',
+    lastRatingDate: '2026-10-30T00:00:00.000Z', lastRatingAction: 'up',
+  }, NOON_ET), [])
+  assert.deepEqual(securityHighlights({}, NOON_ET), [])
 })

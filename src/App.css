@@ -706,6 +706,60 @@
   font-weight: 500;
 }
 
+/* Highlights: earnings / ex-div close by, analyst rating today. --tone is the accent, --tone-text its readable shade. */
+.tone-earnings { --tone: 245, 158, 11; --tone-text: #fbbf24; }
+.tone-exdiv { --tone: 6, 182, 212; --tone-text: #22d3ee; }
+.tone-upgrade { --tone: 34, 197, 94; --tone-text: #4ade80; }
+.tone-downgrade { --tone: 239, 68, 68; --tone-text: #f87171; }
+.tone-rating { --tone: 99, 102, 241; --tone-text: #a5b4fc; }
+
+:root.light .tone-earnings { --tone-text: #92400e; }
+:root.light .tone-exdiv { --tone-text: #155e75; }
+:root.light .tone-upgrade { --tone-text: #166534; }
+:root.light .tone-downgrade { --tone-text: #991b1b; }
+:root.light .tone-rating { --tone-text: #3730a3; }
+
+.card-highlight-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.35rem 0 0.85rem;
+}
+
+.card-highlight-chip,
+.card-highlight-badge {
+  color: var(--tone-text);
+  background-color: rgba(var(--tone), 0.14);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.card-highlight-chip {
+  border: 1px solid rgba(var(--tone), 0.35);
+  border-radius: var(--radius-sm);
+  padding: 0.1rem 0.45rem;
+  font-size: 0.7rem;
+}
+
+/* The tint reaches into the panel's side padding, so the text stays in line with the other rows. */
+.detail-item.card-highlight {
+  margin: 0 -0.5rem 0 calc(-0.5rem - 3px);
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+  gap: 0.35rem;
+  border-left: 3px solid rgb(var(--tone));
+  background-color: rgba(var(--tone), 0.12);
+}
+
+.card-highlight-badge {
+  display: inline-block;
+  vertical-align: 1px;
+  border-radius: 999px;
+  padding: 0 0.35rem;
+  font-size: 0.65rem;
+  line-height: 1.5;
+}
+
 /* ── Industry Dropdown ─────────────────────────────── */
 .industry-selector {
   display: flex;
