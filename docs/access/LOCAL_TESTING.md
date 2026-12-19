@@ -84,7 +84,7 @@ Walk through the flows. In DevTools, watch Application → Local Storage → `jc
 
 | Flow | How | Expected |
 |---|---|---|
-| First visit | Open the minted link | The address bar loses `token=` (keeps `ticker`), the UI loads, the header shows `alice.equity@example.com` + **Sign out** |
+| First visit | Open the minted link | The address bar loses `token=` (keeps `ticker`), the UI loads, the view menu shows at the top right |
 | New tab | Open `http://localhost:5173/?ticker=MSFT%20US` in a new tab | Loads straight away, with no call in terminal A |
 | Renewal | Leave the tab open for more than 1 minute | About 2 min before the 3-min session expires, terminal A logs an `/exchangeToken`; `session` in storage changes |
 | Rotation | Mint with `--issued` 61 days ago (e.g. `--issued $(date -u -v-61d +%F)` on macOS) and open it | Terminal A shows `rotated:true`; `linkToken` in storage changes to today's token |
@@ -92,7 +92,6 @@ Walk through the flows. In DevTools, watch Application → Local Storage → `jc
 | Tampered | Change one character of the token in a minted link | Same screen; terminal A logs `invalid` (no DB query) |
 | Revocation | `npx tsx scripts/access/access-admin.ts revoke --email alice.equity@example.com`, then wait for the next renewal (or clear the session in storage and reload) | Reopen-from-vendor screen. Today's link is dead too; `revoke --keep-today` kills only older links. In AWS, existing sessions keep working until they expire (≤ 10 h; no DB check in the authorizer) |
 | Legacy link | `http://localhost:5173/?ticker=AAPL%20US&email=user%40example.com` | "This link format is no longer supported" + reopen-from-vendor text, `email=` removed from the URL, no exchange call |
-| Sign out | Click **Sign out** in one tab | All tabs show the reopen-from-vendor screen; watchlist and history keys are cleared |
 | No sources | Mint for `nora.nosources@example.com` | The UI loads but the news tables stay empty |
 
 Inspect a person's revocation and throttle state:

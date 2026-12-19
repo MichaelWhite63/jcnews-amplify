@@ -1,4 +1,4 @@
-// The view menu beside Sign out (src/NavMenu.tsx). There is no DOM library in this repo, so mount() runs the component
+// The view menu (src/NavMenu.tsx). There is no DOM library in this repo, so mount() runs the component
 // with a small stand-in for React's hook dispatcher and reads handlers and text from the returned element tree.
 // Outside clicks and Escape go through a real EventTarget installed as `document`.
 import { test, beforeEach, afterEach } from 'node:test'
@@ -188,10 +188,10 @@ test('a click on a menu opened by hover keeps it open, a second closes it; a tap
   assert.equal(tap.focused(), 1, 'click and keyboard move focus into the menu')
 })
 
-test('App: one menu-and-Sign-out group for every view, right column only on Equity News, lazy count', () => {
+test('App: one menu for every view, no Sign out button, right column only on Equity News, lazy count', () => {
   const app = readFileSync(new URL('../../App.tsx', import.meta.url), 'utf8')
   assert.equal((app.match(/<NavMenu/g) ?? []).length, 1)
-  assert.equal((app.match(/className="access-bar-signout"/g) ?? []).length, 1)
+  assert.ok(!/signout|>Sign out</i.test(app))
   assert.match(app, /\{activeView === 'db' && \(\s*<div className="right-column">/)
   assert.match(app, /const VolumeNavCount = VOLUME_PAGE_ON \? lazy\(/)
 })

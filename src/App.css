@@ -836,11 +836,9 @@
   background-color: var(--accent-hover);
 }
 
-/* ── View Menu & Sign Out ───────────────────────────── */
+/* ── View Menu ───────────────────────────── */
 .top-actions {
   display: flex;
-  align-items: stretch;
-  gap: 0.5rem;
   margin-left: auto;
 }
 
@@ -872,7 +870,7 @@
   border-radius: var(--radius-sm);
 }
 
-/* Keeps the trigger as tall as Sign out when it shows the count */
+/* Keeps the trigger the same height when it shows the count */
 .nav-menu-trigger .vol-nav-count {
   line-height: 1.2;
 }

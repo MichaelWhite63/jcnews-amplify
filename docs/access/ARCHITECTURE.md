@@ -225,7 +225,7 @@ Details, alarms and WAF rules are in `SUBSCRIPTION_SERVER_CHANGES.md`. Vendor AP
 - **Gen 2 generic IAM**: the generated resolvers allow IAM principals outside the identity pool, which is how the publisher's IAM user calls `publishNewArticle` today. Phase 1 does not change this.
 - **Sandbox `amplify_outputs.json`**: `npx ampx sandbox` overwrites the production file. It is untracked and gitignored (since `f0229cf`), so back it up first and restore the backup afterwards (see CLAUDE.md); or start the sandbox with `--outputs-out-dir <other dir>`.
 - **DB types**: the seed uses guessed column types (production schema not readable). The migration only adds a nullable column, so no FK is involved.
-- **Sign out** is browser-only; the vendor's links keep working until it expires or is revoked. A "sign out everywhere" option could call revoke.
+- **Sign out** has no button in the UI (removed Dec 19, 2026); `signOut()` stays in `accessSession.ts`. It is browser-only; the vendor's links keep working until it expires or is revoked. A "sign out everywhere" option could call revoke.
 
 ## What remains open (phase 2)
 

@@ -68,7 +68,7 @@ const EquityNewsTicker = lazy(() => import('./volume/heatmap3/EquityNewsTicker')
 const VolumeChip = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip')) : null
 const VolumeNavCount = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip').then(m => ({ default: m.VolumeNavCount }))) : null
 
-/** Views with no title or search bar above them, only the view menu and Sign out: Watchlist, Timeline, Heatmap and Volume. */
+/** Views with no title or search bar above them, only the view menu: Watchlist, Timeline, Heatmap and Volume. */
 const WATCHLIST_VIEWS = new Set(['interest_list', 'watchlist_timeline', 'watchlist_heatmap3', 'volume'])
 
 const VIEW_TO_SCREEN_KEY: Record<string, string> = {
@@ -820,7 +820,7 @@ function App() {
     )
   }
 
-  // The view menu and Sign out, at the top right of every view.
+  // The view menu, at the top right of every view.
   const topActions = (
     <div className="top-actions">
       <NavMenu
@@ -833,7 +833,6 @@ function App() {
           <Suspense fallback={null}><VolumeNavCount count={volumeFeed.flaggedWatchCount} /></Suspense>
         )}
       />
-      <button className="access-bar-signout" onClick={access.signOut}>Sign out</button>
     </div>
   )
 

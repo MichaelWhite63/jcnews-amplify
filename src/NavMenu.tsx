@@ -50,7 +50,7 @@ const unreadDot = <span className="unread-dot" role="img" aria-label="unread" />
 /** Time to cross the gap under the trigger, or to slip off the menu briefly, before it closes. */
 const HOVER_CLOSE_MS = 200
 
-/** The view menu beside Sign out. Opens on mouse hover, or on click / tap / keyboard. */
+/** The view menu at the top right of every view. Opens on mouse hover, or on click / tap / keyboard. */
 export default function NavMenu({ activeView, setActiveView, unreadScreens, clearUnread, volumeOn, volumeCount }: Props) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
