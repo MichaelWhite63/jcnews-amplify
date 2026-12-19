@@ -25,10 +25,11 @@ import { VOLUME_DEV_API, VOLUME_PAGE_ON } from './volume/flag'
 import { useBlockTrades } from './volume/timeline/useBlockTrades'
 import { useVolumeFeed } from './volume/useVolumeFeed'
 import { appsyncTransport, devTransport } from './volume/volumeTransport'
+import { consensusSummary, estimateRows, formatCalendarDate, formatMarketCap, priceTargetSummary, quoteCurrency, ratingChangeSummary, type AnalystFields } from './securityCard'
 import './App.css'
 import './access/access.css'
 
-interface Security {
+interface Security extends AnalystFields {
   ticker: string
   companyName: string
   sector: string
@@ -44,6 +45,45 @@ interface Security {
   cusip: string
   isin: string
   indexes: string
+}
+
+function CardRow({ label, value, note }: { label: string; value: string; note: string }) {
+  return (
+    <div className="detail-item">
+      <strong>{label}</strong>
+      <span className="detail-item-value">
+        {value}
+        {note && <span className="detail-item-note">{note}</span>}
+      </span>
+    </div>
+  )
+}
+
+// Analyst rows of the security card; nothing at all when no analyst data exists.
+function AnalystGroup({ security }: { security: Security }) {
+  const consensus = consensusSummary(security)
+  const target = priceTargetSummary(security)
+  const rating = ratingChangeSummary(security)
+  if (!consensus && !target && !rating) return null
+  return (
+    <div className="info-group">
+      <h4>Analysts</h4>
+      {consensus && <CardRow label="Consensus:" value={consensus.label} note={consensus.detail} />}
+      {target && <CardRow label="Avg Price Target:" value={target.mean} note={target.detail} />}
+      {rating && <CardRow label="Latest Rating:" value={rating.headline} note={rating.detail} />}
+    </div>
+  )
+}
+
+function EstimatesGroup({ security }: { security: Security }) {
+  const rows = estimateRows(security)
+  if (rows.length === 0) return null
+  return (
+    <div className="info-group">
+      <h4>Estimates</h4>
+      {rows.map(r => <CardRow key={r.label} {...r} />)}
+    </div>
+  )
 }
 
 interface TickerNewsData {
@@ -792,14 +832,6 @@ function App() {
     })
   }
 
-  const formatDateOnly = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric'
-    })
-  }
-
   if (loading) {
     return (
       <div className="container">
@@ -1326,11 +1358,11 @@ function App() {
                       </div>
                       <div className="detail-item">
                         <strong>Earnings Date:</strong>
-                        <span className="detail-item-value">{data.security.earningsDate ? formatDateOnly(data.security.earningsDate) : 'N/A'}</span>
+                        <span className="detail-item-value">{formatCalendarDate(data.security.earningsDate) ?? 'N/A'}</span>
                       </div>
                       <div className="detail-item">
                         <strong>Ex-Div Date:</strong>
-                        <span className="detail-item-value">{data.security.exDivDate ? formatDateOnly(data.security.exDivDate) : 'N/A'}</span>
+                        <span className="detail-item-value">{formatCalendarDate(data.security.exDivDate) ?? 'N/A'}</span>
                       </div>
                       {data.security.exDivAmount && (
                         <div className="detail-item">
@@ -1338,17 +1370,35 @@ function App() {
                           <span className="detail-item-value">${parseFloat(data.security.exDivAmount).toFixed(2)}</span>
                         </div>
                       )}
-                      <div className="detail-item">
-                        <strong>Short Interest:</strong>
-                        <span className="detail-item-value">{data.security.shortInterest ? parseInt(data.security.shortInterest).toLocaleString() : 'N/A'}</span>
-                      </div>
-                      <div className="detail-item">
-                        <strong>Short Ratio:</strong>
-                        <span className="detail-item-value">{data.security.shortRatio ? parseFloat(data.security.shortRatio).toFixed(2) : 'N/A'}</span>
-                      </div>
+                      {formatMarketCap(data.security.marketCap, quoteCurrency(data.security)) && (
+                        <div className="detail-item">
+                          <strong>Market Cap:</strong>
+                          <span className="detail-item-value">{formatMarketCap(data.security.marketCap, quoteCurrency(data.security))}</span>
+                        </div>
+                      )}
+                      {data.security.shortInterest && (
+                        <div className="detail-item">
+                          <strong>Short Interest:</strong>
+                          <span className="detail-item-value">
+                            {parseInt(data.security.shortInterest).toLocaleString()}
+                            {formatCalendarDate(data.security.shortInterestDate) && (
+                              <span className="detail-item-note">as of {formatCalendarDate(data.security.shortInterestDate)}</span>
+                            )}
+                          </span>
+                        </div>
+                      )}
+                      {data.security.shortRatio && (
+                        <div className="detail-item">
+                          <strong>Short Ratio:</strong>
+                          <span className="detail-item-value">{parseFloat(data.security.shortRatio).toFixed(2)} days</span>
+                        </div>
+                      )}
                     </>
                   )}
                 </div>
+
+                {data.security.ticker !== 'ZXYZ US' && <AnalystGroup security={data.security} />}
+                {data.security.ticker !== 'ZXYZ US' && <EstimatesGroup security={data.security} />}
 
                 <div className="info-group">
                   {data.security.ticker === 'ZXYZ US' ? (

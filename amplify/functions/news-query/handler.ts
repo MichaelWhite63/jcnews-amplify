@@ -215,6 +215,10 @@ const handleGetUserProfile = async (event: any, dbConfig: object) => {
   }
 };
 
+// Keeps 0 (a real rating count), which `|| ''` would blank out.
+const text = (v: unknown): string =>
+  v == null ? '' : v instanceof Date ? v.toISOString() : String(v)
+
 const handleGetTickerNews = async (event: any, dbConfig: object) => {
   const { ticker, limit = 10, allowedSources } = event.arguments;
   console.log('Fetching news for ticker:', ticker, 'with limit:', limit);
@@ -230,7 +234,13 @@ const handleGetTickerNews = async (event: any, dbConfig: object) => {
       `SELECT ticker, name, exchange, sector, industry,
               earningsDate, exDivDate, exDivAmount, shortInterest, shortRatio,
               primaryExchange, avgDailyVolume,
-              cusip, isin, indexes
+              cusip, isin, indexes,
+              marketCap, price_currency, short_interest_date, consensus_strong_buy, consensus_buy,
+              consensus_hold, consensus_sell, consensus_strong_sell, price_target_mean, price_target_low,
+              price_target_high, price_target_analysts, last_rating_date, last_rating_firm, last_rating_action,
+              last_rating_from, last_rating_to, last_rating_target, last_rating_prior_target,
+              eps_estimate_current_q, eps_estimate_next_q, eps_estimate_full_year, eps_estimate_analysts,
+              revenue_estimate_current_q, revenue_estimate_next_q, revenue_estimate_full_year
        FROM securities
        WHERE ticker = ?
        LIMIT 1`,
@@ -300,6 +310,32 @@ const handleGetTickerNews = async (event: any, dbConfig: object) => {
         cusip: securityRow.cusip || '',
         isin: securityRow.isin || '',
         indexes: securityRow.indexes || '',
+        marketCap: text(securityRow.marketCap),
+        priceCurrency: text(securityRow.price_currency),
+        shortInterestDate: text(securityRow.short_interest_date),
+        consensusStrongBuy: text(securityRow.consensus_strong_buy),
+        consensusBuy: text(securityRow.consensus_buy),
+        consensusHold: text(securityRow.consensus_hold),
+        consensusSell: text(securityRow.consensus_sell),
+        consensusStrongSell: text(securityRow.consensus_strong_sell),
+        priceTargetMean: text(securityRow.price_target_mean),
+        priceTargetLow: text(securityRow.price_target_low),
+        priceTargetHigh: text(securityRow.price_target_high),
+        priceTargetAnalysts: text(securityRow.price_target_analysts),
+        lastRatingDate: text(securityRow.last_rating_date),
+        lastRatingFirm: text(securityRow.last_rating_firm),
+        lastRatingAction: text(securityRow.last_rating_action),
+        lastRatingFrom: text(securityRow.last_rating_from),
+        lastRatingTo: text(securityRow.last_rating_to),
+        lastRatingTarget: text(securityRow.last_rating_target),
+        lastRatingPriorTarget: text(securityRow.last_rating_prior_target),
+        epsEstimateCurrentQ: text(securityRow.eps_estimate_current_q),
+        epsEstimateNextQ: text(securityRow.eps_estimate_next_q),
+        epsEstimateFullYear: text(securityRow.eps_estimate_full_year),
+        epsEstimateAnalysts: text(securityRow.eps_estimate_analysts),
+        revenueEstimateCurrentQ: text(securityRow.revenue_estimate_current_q),
+        revenueEstimateNextQ: text(securityRow.revenue_estimate_next_q),
+        revenueEstimateFullYear: text(securityRow.revenue_estimate_full_year),
       } : null,
       newsArticles: newsRows.map((article: any) => ({
         id: article.id || 0,

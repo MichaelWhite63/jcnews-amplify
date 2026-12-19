@@ -699,6 +699,13 @@
   word-break: break-word;
 }
 
+.detail-item-note {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
 /* ── Industry Dropdown ─────────────────────────────── */
 .industry-selector {
   display: flex;
