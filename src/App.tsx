@@ -961,6 +961,7 @@ function App() {
               displayTicker={displayTicker}
               renderStory={renderInterestStory}
               blocks={blockTrades}
+              volumeFeed={volumeFeed}
             />
           ) : activeView === 'interest_list' ? (
             <>

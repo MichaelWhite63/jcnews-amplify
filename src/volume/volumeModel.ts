@@ -84,6 +84,8 @@ export const PRIOR_COLORS = {
 // ── Formatting ───────────────────────────────────────────────────────────────
 
 export const fmtRatio = (r: number | null) => (r === null ? '–' : `${r >= 10 ? r.toFixed(0) : r.toFixed(1)}x`)
+/** Shares, short: "1.2M", "340k". */
+export const fmtVol = (n: number | null) => (n === null ? '–' : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)}k` : String(Math.round(n)))
 export const fmtTimeEtMs = (ms: number) =>
   new Date(ms).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })
 export const fmtClockEt = (iso: string) =>

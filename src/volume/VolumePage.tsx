@@ -6,7 +6,7 @@ import { fmtTimeET, Segmented } from '../WatchlistTimeline'
 import type { VolumeFeed } from './useVolumeFeed'
 import { useSavedSetting } from './useSavedSetting'
 import {
-  barFraction, BAR_CAP, buildRow, fmtClockEt, fmtRatio, MARKET_KEEP, MARKET_PAGE, RESORT_MS,
+  barFraction, BAR_CAP, buildRow, fmtClockEt, fmtRatio, fmtVol, MARKET_KEEP, MARKET_PAGE, RESORT_MS,
   selectRows, spikeLabel, spikesByTicker, stableOrder, TIER_MARK, TIER_NAME,
   type FeedState, type NewsFilter, type Phase, type RowQuery, type Scope, type ShowFilter, type SortKey, type SpikeFilter, type VolRow,
 } from './volumeModel'
@@ -42,7 +42,6 @@ const SORTS: [SortKey, string][] = [['ratio', 'Ratio'], ['crossed', 'Crossed'], 
 const ids = <T extends string>(o: [T, string][]) => o.map(([v]) => v)
 
 const fmtAge = (ms: number) => (ms < 60000 ? `${Math.round(ms / 1000)}s ago` : `${Math.round(ms / 60000)}m ago`)
-const fmtVol = (n: number | null) => (n === null ? '–' : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)}k` : String(Math.round(n)))
 
 /**
  * The previous session's values are on screen: before the open (except the detector's own 'pre' session, which is

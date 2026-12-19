@@ -6,12 +6,17 @@ import { groupStories } from './watchlistGroups'
 import { buildLanes, levelOf, shownMs, timeTicks, type LevelFilter } from './watchlistViz'
 import { EmptyFeed, FILTERS, fmtTimeET, LEVEL_CLASS, Segmented, useSavedWindow, WINDOWS, type WatchlistVizProps } from './timelineParts'
 import BlockTimeline from './volume/timeline/BlockTimeline'
+import { LaneMetrics } from './volume/timeline/LaneMetrics'
 import { useBlockTrades } from './volume/timeline/useBlockTrades'
+import type { VolumeFeed } from './volume/useVolumeFeed'
 import './watchlistViz.css'
 
 export * from './timelineParts'
 
-export interface WatchlistTimelineProps extends WatchlistVizProps {
+/** The App-level volume feed, for the volume and day change beside each ticker. Left out or off: tickers alone. */
+interface TimelineProps extends WatchlistVizProps { volumeFeed?: VolumeFeed }
+
+export interface WatchlistTimelineProps extends TimelineProps {
   /** Block trades the parent keeps loaded (null: none yet, or not available). Left out: the Timeline loads its own. */
   blocks?: BlockTrade[] | null
 }
@@ -25,16 +30,16 @@ export default function WatchlistTimeline({ blocks, ...props }: WatchlistTimelin
 }
 
 /** Its own component, so the hook (a second load and subscription) does not run when the parent passes the blocks. */
-function SelfLoadingTimeline(props: WatchlistVizProps) {
+function SelfLoadingTimeline(props: TimelineProps) {
   return <TimelineView {...props} blocks={useBlockTrades(props.watching, props.nowMs)} />
 }
 
-function TimelineView({ blocks, ...props }: WatchlistVizProps & { blocks: BlockTrade[] | null }) {
+function TimelineView({ blocks, ...props }: TimelineProps & { blocks: BlockTrade[] | null }) {
   return blocks ? <BlockTimeline {...props} blocks={blocks} /> : <NewsTimeline {...props} />
 }
 
 /** One lane per ticker on a shared time axis; each story is a dot sized and colored by importance. */
-export function NewsTimeline({ feed, nowMs, watching, displayTicker, renderStory }: WatchlistVizProps) {
+export function NewsTimeline({ feed, nowMs, watching, displayTicker, renderStory, volumeFeed }: TimelineProps) {
   const [win, setWin] = useSavedWindow('watchlistTimelineWindow')
   const [filter, setFilter] = useState<LevelFilter>('all')
   const [selectedId, setSelectedId] = useState<number | null>(null)
@@ -82,7 +87,7 @@ export function NewsTimeline({ feed, nowMs, watching, displayTicker, renderStory
       </div>
 
       <div className="viz-lanes-box">
-        <div className="viz-lanes">
+        <div className={`viz-lanes${volumeFeed?.enabled ? ' has-metrics' : ''}`}>
           <div className="viz-lane viz-lane-head">
             <div>Ticker</div>
             <div className="viz-axis">
@@ -98,7 +103,10 @@ export function NewsTimeline({ feed, nowMs, watching, displayTicker, renderStory
             const hasSel = !!selGroup && lane.dots.some(d => d.storyKey === selGroup.key)
             return (
               <div key={lane.ticker} className={`viz-lane${hasSel ? ' has-sel' : ''}`}>
-                <div className="viz-tk">{displayTicker(lane.ticker)}</div>
+                <div className="viz-tk">
+                  <span className="viz-tk-name">{displayTicker(lane.ticker)}</span>
+                  <LaneMetrics feed={volumeFeed} ticker={lane.ticker} nowMs={nowMs} />
+                </div>
                 <div className="viz-track">
                   {ticks.map(t => <span key={t} className="viz-grid" style={{ left: xOf(t) }} aria-hidden="true" />)}
                   <span className="viz-now" style={{ left: xOf(nowMs) }} aria-hidden="true" />

@@ -9,11 +9,13 @@ import { EmptyFeed, FILTERS, fmtTimeET, LEVEL_CLASS, Segmented, useSavedWindow, 
 import { groupStories, type StoryGroup } from '../../watchlistGroups'
 import { shownMs, timeTicks, type LevelFilter } from '../../watchlistViz'
 import { useSavedSetting } from '../useSavedSetting'
+import type { VolumeFeed } from '../useVolumeFeed'
 import { BlockX } from './BlockX'
 import {
   blockKey, blockLabel, blockMs, buildTimelineLanes, clusterOf, DEFAULT_LAYERS, DEFAULT_MIN_BLOCK, DEFAULT_ROWS, firstMarkMs, LAYERS,
   MIN_BLOCKS, newsKey, ROWS, type TimelineLane,
 } from './blockModel'
+import { LaneMetrics } from './LaneMetrics'
 import { TipEntry } from './MarkDetails'
 import { TimelinePanel, type PanelState } from './TimelinePanel'
 import './timelineBlocks.css'
@@ -36,7 +38,7 @@ function tipPlace(r: DOMRect): Pick<Tip, 'left' | 'top' | 'bottom' | 'maxHeight'
     : { left, bottom: window.innerHeight - r.top + 4, maxHeight: r.top - 12 }
 }
 
-export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTicker, renderStory }: WatchlistVizProps & { blocks: BlockTrade[] }) {
+export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTicker, renderStory, volumeFeed }: WatchlistVizProps & { blocks: BlockTrade[]; volumeFeed?: VolumeFeed }) {
   const [win, setWin] = useSavedWindow('watchlistTimelineWindow')
   const [filter, setFilter] = useState<LevelFilter>('all')
   const [layers, setLayers] = useSavedSetting('watchlistTimelineLayers', values(LAYERS), DEFAULT_LAYERS)
@@ -137,7 +139,7 @@ export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTi
 
       <div className="tlb-layout">
         <div className="viz-lanes-box">
-          <div className="viz-lanes">
+          <div className={`viz-lanes${volumeFeed?.enabled ? ' has-metrics' : ''}`}>
             <div className="viz-lane viz-lane-head">
               <div>Ticker</div>
               <div className="viz-axis">
@@ -157,6 +159,7 @@ export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTi
                   <div className="viz-tk">
                     <button className="tlb-tk" aria-expanded={panel?.lane === lane.key} title={`Show ${displayTicker(lane.ticker)}'s headlines and blocks`}
                       onClick={() => select(lane.key, null)}>{displayTicker(lane.ticker)}</button>
+                    <LaneMetrics feed={volumeFeed} ticker={lane.ticker} nowMs={nowMs} />
                   </div>
                   <div className="viz-track">
                     {ticks.map(t => <span key={t} className="viz-grid" style={{ left: xOf(t) }} aria-hidden="true" />)}

@@ -40,6 +40,24 @@
 .viz-axis { position: relative; height: 40px; margin: 0 12px 0 1rem; }
 .viz-axis span { position: absolute; top: 13px; transform: translateX(-50%); white-space: nowrap; letter-spacing: 0; text-transform: none; }
 .viz-tk { font-weight: 600; }
+/* With the volume feed on: a wider ticker column (header and lanes alike) for "3.2x +2.4%" after the ticker. The two
+   numbers have their own fixed columns, so they line up across lanes. Same up / down colours as heatmap3.css. */
+.viz-lanes { --viz-up: #4ade80; --viz-down: #fb7185; }
+:root.light .viz-lanes { --viz-up: #15803d; --viz-down: #be123c; }
+@media (prefers-color-scheme: light) {
+  :root:not(.dark) .viz-lanes { --viz-up: #15803d; --viz-down: #be123c; }
+}
+.viz-lanes.has-metrics { min-width: 1032px; }
+.viz-lanes.has-metrics .viz-lane { grid-template-columns: 220px minmax(0, 1fr) minmax(0, 1fr); }
+.viz-lanes.has-metrics .viz-tk { display: flex; align-items: center; gap: 0.5rem; padding-right: 0; }
+.viz-lanes.has-metrics .viz-tk > :first-child { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.viz-metrics { display: grid; grid-template-columns: 50px 60px; gap: 6px; flex: none; font-size: 0.8125rem; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; cursor: default; }
+.viz-vol { grid-column: 1; color: var(--text-primary); }
+.viz-vol.dim { color: var(--text-secondary); font-weight: 500; }
+.viz-pct { grid-column: 2; }
+.viz-up { color: var(--viz-up); }
+.viz-down { color: var(--viz-down); }
+.viz-flat { color: var(--text-secondary); }
 /* 12px right margin: room for half of the largest dot (+ ring) at the now-line, which is the track's right edge. */
 .viz-track { position: relative; height: 46px; margin: 0 12px 0 1rem; }
 .viz-grid { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--border); }
