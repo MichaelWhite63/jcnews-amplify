@@ -121,6 +121,9 @@ export const schema = a.schema({
     revenueEstimateCurrentQ: a.string(),
     revenueEstimateNextQ: a.string(),
     revenueEstimateFullYear: a.string(),
+    financialCurrency: a.string(),
+    epsEstimateCurrency: a.string(),
+    country: a.string(),
   }),
 
   TickerNewsData: a.customType({

@@ -42,7 +42,7 @@ test('EPS keeps its sign and zero; revenue drops zero', () => {
 
 test('estimate rows name only the periods that have a value', () => {
   assert.deepEqual(estimateRows({
-    ticker: 'BA US', epsEstimateCurrentQ: '-0.7723', epsEstimateNextQ: '0.00', epsEstimateFullYear: '-2.0494', epsEstimateAnalysts: '18',
+    ticker: 'BA US', country: 'United States', financialCurrency: null, epsEstimateCurrentQ: '-0.7723', epsEstimateNextQ: '0.00', epsEstimateFullYear: '-2.0494', epsEstimateAnalysts: '18',
     revenueEstimateCurrentQ: '25518220680', revenueEstimateNextQ: '0', revenueEstimateFullYear: '97800878280',
   }), [
     { label: 'EPS Est (Cur Q / Next Q):', value: '-$0.77 / $0.00', note: '18 analysts' },
@@ -52,10 +52,32 @@ test('estimate rows name only the periods that have a value', () => {
   ])
 })
 
+test('estimates carry the reporting currency, not the trading one', () => {
+  const values = (s: Parameters<typeof estimateRows>[0]) => estimateRows(s).map(r => r.value)
+  const tsm = { ticker: 'TSM US', priceCurrency: 'USD', country: 'Taiwan', epsEstimateCurrentQ: '5.1641', revenueEstimateCurrentQ: '1710372945580' }
+  assert.deepEqual(values({ ...tsm, financialCurrency: 'TWD', epsEstimateCurrency: 'USD' }), ['$5.16', 'NT$1.7T'])
+  assert.deepEqual(values({ ...tsm, financialCurrency: null }), [])
+  assert.deepEqual(values({ ...tsm, country: null }), [])
+
+  const vod = { ticker: 'VOD LN', priceCurrency: 'GBp', country: 'United Kingdom', epsEstimateFullYear: '0.0636', revenueEstimateFullYear: '45097285480' }
+  assert.deepEqual(values({ ...vod, financialCurrency: 'EUR' }), ['€0.06', '€45.1B'])
+  assert.deepEqual(values({ ...vod, financialCurrency: null }), [])
+  assert.deepEqual(values({ ...vod, country: 'United States' }), [])
+})
+
+test('reporting currency symbols', () => {
+  const shown = (c: string) => formatRevenue('25500000000', c)
+  assert.deepEqual(['EUR', 'GBP', 'GBp', 'JPY', 'CNY', 'RMB', 'HKD', 'CAD', 'AUD', 'KRW', 'INR'].map(shown),
+    ['€25.5B', '£25.5B', '£25.5B', '¥25.5B', 'CN¥25.5B', 'CN¥25.5B', 'HK$25.5B', 'CA$25.5B', 'A$25.5B', '₩25.5B', '₹25.5B'])
+  assert.deepEqual(['CHF', 'DKK', 'SEK', 'NOK', 'BRL'].map(shown),
+    ['CHF 25.5B', 'DKK 25.5B', 'SEK 25.5B', 'NOK 25.5B', 'BRL 25.5B'])
+  assert.equal(formatEps('-4.9', 'DKK'), '-DKK 4.90')
+})
+
 test('no estimates, no rows', () => {
-  assert.deepEqual(estimateRows({ ticker: 'BA US' }), [])
+  assert.deepEqual(estimateRows({ ticker: 'BA US', country: 'United States' }), [])
   assert.deepEqual(estimateRows({
-    ticker: 'BA US', epsEstimateCurrentQ: '', epsEstimateNextQ: null, epsEstimateAnalysts: '3',
+    ticker: 'BA US', country: 'United States', epsEstimateCurrentQ: '', epsEstimateNextQ: null, epsEstimateAnalysts: '3',
     revenueEstimateCurrentQ: '0', revenueEstimateNextQ: '0', revenueEstimateFullYear: '0',
   }), [])
 })

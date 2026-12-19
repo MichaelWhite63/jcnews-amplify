@@ -29,6 +29,9 @@ export interface AnalystFields {
   revenueEstimateCurrentQ?: string | null
   revenueEstimateNextQ?: string | null
   revenueEstimateFullYear?: string | null
+  financialCurrency?: string | null
+  epsEstimateCurrency?: string | null
+  country?: string | null
 }
 
 const num = (v?: string | null): number | null => {
@@ -37,13 +40,22 @@ const num = (v?: string | null): number | null => {
   return Number.isFinite(n) ? n : null
 }
 
-// Most rows have no price_currency yet. A US listing ("BA US", or no exchange suffix) is then in dollars;
-// any other listing stays unlabelled.
-export const quoteCurrency = (s: AnalystFields): string | null => {
-  if (s.priceCurrency) return s.priceCurrency
+// "BA US", or no exchange suffix.
+const isUsListing = (s: AnalystFields): boolean => {
   const ticker = s.ticker?.trim()
-  return ticker && (!ticker.includes(' ') || ticker.endsWith(' US')) ? 'USD' : null
+  return !!ticker && (!ticker.includes(' ') || ticker.endsWith(' US'))
 }
+
+// Trading currency, for prices and market cap. Most rows have no price_currency yet: a US listing is
+// then in dollars; any other listing stays unlabelled.
+export const quoteCurrency = (s: AnalystFields): string | null =>
+  s.priceCurrency || (isUsListing(s) ? 'USD' : null)
+
+// Currency the company reports in, for estimates. Often not the trading currency (TSM US: TWD), so
+// when it is unknown only a US company on a US exchange is assumed to use dollars.
+export const reportingCurrency = (s: AnalystFields): string | null =>
+  s.financialCurrency?.trim() ||
+  (isUsListing(s) && ['United States', 'USA', 'US'].includes(s.country?.trim() ?? '') ? 'USD' : null)
 
 // Calendar dates are stored as midnight UTC; formatting them in local time shows the day before in the US.
 export const formatCalendarDate = (v?: string | null): string | null => {
@@ -63,7 +75,7 @@ export const formatPrice = (v?: string | null, currency?: string | null): string
   return currency ? `${text} ${currency}` : text
 }
 
-// Yahoo quotes London prices in pence, but market cap and estimates in pounds.
+// Yahoo quotes London prices in pence, but market cap in pounds.
 const withCurrency = (text: string, currency?: string | null): string => {
   if (currency === 'USD') return `$${text}`
   if (currency === 'GBp') return `£${text}`
@@ -80,17 +92,25 @@ export const formatMarketCap = (v?: string | null, currency?: string | null): st
   return n == null || n <= 0 ? null : withCurrency(compact(n), currency)
 }
 
+// Estimates are in pounds even where the currency says pence (GBp).
+const SYMBOLS: Record<string, string> = {
+  USD: '$', EUR: '€', GBP: '£', GBp: '£', JPY: '¥', CNY: 'CN¥', RMB: 'CN¥', TWD: 'NT$',
+  HKD: 'HK$', CAD: 'CA$', AUD: 'A$', KRW: '₩', INR: '₹',
+}
+const symbol = (currency: string): string => SYMBOLS[currency] ?? `${currency} `
+
+// Estimates are hidden, not shown bare, when their currency is unknown.
 // Yahoo stores 0 for a missing revenue estimate.
 export const formatRevenue = (v?: string | null, currency?: string | null): string | null => {
   const n = num(v)
-  return n == null || n <= 0 ? null : withCurrency(compact(n).replace('.0', ''), currency)
+  return n == null || n <= 0 || !currency ? null : `${symbol(currency)}${compact(n).replace('.0', '')}`
 }
 
 export const formatEps = (v?: string | null, currency?: string | null): string | null => {
   const n = num(v)
-  if (n == null) return null
+  if (n == null || !currency) return null
   const text = Math.abs(n).toFixed(2)
-  return `${n < 0 && Number(text) !== 0 ? '-' : ''}${withCurrency(text, currency)}`
+  return `${n < 0 && Number(text) !== 0 ? '-' : ''}${symbol(currency)}${text}`
 }
 
 const analystCount = (v?: string | null): string | null => {
@@ -100,9 +120,12 @@ const analystCount = (v?: string | null): string | null => {
 
 // One row for the quarters and one for the year, naming only the periods that have a value.
 export const estimateRows = (s: AnalystFields): { label: string; value: string; note: string }[] => {
-  const currency = quoteCurrency(s)
+  const revenueCurrency = reportingCurrency(s)
+  // EPS can be in another currency than revenue (TSM US: USD, revenue TWD).
+  const epsCurrency = s.epsEstimateCurrency?.trim() || revenueCurrency
   const rows = (
     name: string,
+    currency: string | null,
     format: typeof formatEps,
     [currentQ, nextQ, fullYear]: (string | null | undefined)[],
   ) =>
@@ -118,9 +141,9 @@ export const estimateRows = (s: AnalystFields): { label: string; value: string; 
         ? [{ label: `${name} (${shown.map(p => p.period).join(' / ')}):`, value: shown.map(p => p.value).join(' / '), note: '' }]
         : []
     })
-  const eps = rows('EPS Est', formatEps, [s.epsEstimateCurrentQ, s.epsEstimateNextQ, s.epsEstimateFullYear])
+  const eps = rows('EPS Est', epsCurrency, formatEps, [s.epsEstimateCurrentQ, s.epsEstimateNextQ, s.epsEstimateFullYear])
   if (eps.length) eps[0].note = analystCount(s.epsEstimateAnalysts) ?? ''
-  return [...eps, ...rows('Rev Est', formatRevenue, [s.revenueEstimateCurrentQ, s.revenueEstimateNextQ, s.revenueEstimateFullYear])]
+  return [...eps, ...rows('Rev Est', revenueCurrency, formatRevenue, [s.revenueEstimateCurrentQ, s.revenueEstimateNextQ, s.revenueEstimateFullYear])]
 }
 
 export const consensusSummary = (s: AnalystFields): { label: string; detail: string } | null => {

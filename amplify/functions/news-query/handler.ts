@@ -240,7 +240,8 @@ const handleGetTickerNews = async (event: any, dbConfig: object) => {
               price_target_high, price_target_analysts, last_rating_date, last_rating_firm, last_rating_action,
               last_rating_from, last_rating_to, last_rating_target, last_rating_prior_target,
               eps_estimate_current_q, eps_estimate_next_q, eps_estimate_full_year, eps_estimate_analysts,
-              revenue_estimate_current_q, revenue_estimate_next_q, revenue_estimate_full_year
+              revenue_estimate_current_q, revenue_estimate_next_q, revenue_estimate_full_year,
+              financial_currency, eps_estimate_currency, country
        FROM securities
        WHERE ticker = ?
        LIMIT 1`,
@@ -336,6 +337,9 @@ const handleGetTickerNews = async (event: any, dbConfig: object) => {
         revenueEstimateCurrentQ: text(securityRow.revenue_estimate_current_q),
         revenueEstimateNextQ: text(securityRow.revenue_estimate_next_q),
         revenueEstimateFullYear: text(securityRow.revenue_estimate_full_year),
+        financialCurrency: text(securityRow.financial_currency),
+        epsEstimateCurrency: text(securityRow.eps_estimate_currency),
+        country: text(securityRow.country),
       } : null,
       newsArticles: newsRows.map((article: any) => ({
         id: article.id || 0,
