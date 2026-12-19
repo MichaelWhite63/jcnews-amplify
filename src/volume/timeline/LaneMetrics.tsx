@@ -1,4 +1,5 @@
 import type { VolumeFeed } from '../useVolumeFeed'
+import '../volume.css'
 import { laneMetrics } from './metricsModel'
 
 /**
@@ -10,7 +11,7 @@ export function LaneMetrics({ feed, ticker, nowMs }: { feed?: VolumeFeed; ticker
   if (!m) return null
   return (
     <span className="viz-metrics" role="img" title={m.title} aria-label={m.title}>
-      {m.vol !== null && <span className={`viz-vol${m.volDim ? ' dim' : ''}`}>{m.vol}</span>}
+      {m.vol !== null && <span className={`viz-vol vol-t${m.volTier}${m.volDim ? ' dim' : ''}`}>{m.vol}</span>}
       {m.pct !== null && <span className={`viz-pct viz-${m.dir}`}>{m.pct}</span>}
     </span>
   )

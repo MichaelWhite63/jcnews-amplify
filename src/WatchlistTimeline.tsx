@@ -58,7 +58,7 @@ export function NewsTimeline({ feed, nowMs, watching, displayTicker, renderStory
   const firstMs = Math.min(...times)
   const rawStart = win === 'session' ? firstMs : nowMs - Number(win) * 60000
   const pad = Math.max((latestMs - rawStart) * 0.03, 60000)
-  const startMs = win === 'session' ? rawStart - pad : rawStart
+  const startMs = win === 'session' ? Math.min(rawStart - pad, latestMs - 30 * 60000) : rawStart
   // The now-line sits at the right edge of the track, right next to the headline column. A time-based pad here
   // became a big empty stretch when the session is short; the room for the newest dot is a fixed CSS margin instead.
   const endMs = latestMs

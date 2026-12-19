@@ -8,11 +8,13 @@ import { sessionBasis } from '../heatmap3/preMarket'
 import { changeLabel, pctFor, stripeFor, type ViewCtx } from '../heatmap3/viewModel'
 import { preMarketPriceFor } from '../preMarketPrice'
 import type { VolumeFeed } from '../useVolumeFeed'
-import { fmtRatio, fmtVol, normTicker, type FeedState } from '../volumeModel'
+import { fmtRatio, fmtVol, normTicker, tierOf, type FeedState, type Tier } from '../volumeModel'
 
 export interface LaneMetrics {
   /** "3.2x", or the shares traded ("1.2M") while there is no usable ratio; null: no volume. */
   vol: string | null
+  /** Volume tier (0..3) for the oval pill colour; 0 when dimmed/below threshold. */
+  volTier: Tier
   /** The volume is delayed or the previous session's: drawn muted. */
   volDim: boolean
   /** "+2.4%" / "−1.1%" / "0.0%"; null: not known. */
@@ -59,8 +61,9 @@ export function laneMetrics(feed: VolumeFeed | undefined, ticker: string, nowMs:
     priceSentence(boxPriceFor(feed, key, nowMs)),
     pct !== null ? `${changeLabel({ quote })} ${fmtDayChange(pct).num}.` : '',
   ].filter(Boolean).join(' ')
+  const volDim = ctx.basis.prev || info.state === 'stale' || feed.phase === 'stale'
   return {
-    vol, volDim: ctx.basis.prev || info.state === 'stale' || feed.phase === 'stale',
+    vol, volTier: volDim ? 0 : tierOf(info.ratio), volDim,
     pct: pct === null ? null : fmtDayChange(pct).num, dir: pct === null ? 'flat' : dayChangeDir(pct), title,
   }
 }

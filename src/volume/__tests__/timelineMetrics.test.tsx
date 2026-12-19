@@ -60,8 +60,8 @@ for (const [name, blocks] of VIEWS) {
   test(`${name}: volume and signed day change beside the ticker, with the direction's class`, () => {
     const html = render(blocks, feedOf([alert('NVDA US'), alert('AMD US', { cumRatio: 0.8, pctChange: -1.1 })]))
     assert.match(html, /<div class="viz-lanes has-metrics">/)
-    assert.deepEqual(shown(cell(html, 'NVDA')), [['viz-vol', '3.2x'], ['viz-pct viz-up', '+2.4%']])
-    assert.deepEqual(shown(cell(html, 'AMD')), [['viz-vol', '0.8x'], ['viz-pct viz-down', '−1.1%']])
+    assert.deepEqual(shown(cell(html, 'NVDA')), [['viz-vol vol-t2', '3.2x'], ['viz-pct viz-up', '+2.4%']])
+    assert.deepEqual(shown(cell(html, 'AMD')), [['viz-vol vol-t0', '0.8x'], ['viz-pct viz-down', '−1.1%']])
     const title = cell(html, 'NVDA').match(/class="viz-metrics"[^>]* title="([^"]*)"/)![1]
     for (const t of ['Volume 3.2x normal', '12,345,678 shares (normal by then: 3,858,024)', 'Price $180.40.', 'Day change +2.4%.']) assert.ok(title.includes(t), `${t} in ${title}`)
   })
@@ -82,7 +82,7 @@ for (const [name, blocks] of VIEWS) {
     assert.deepEqual(shown(cell(render(blocks, vf), 'NVDA')).map(s => s[1]), ['3.2x', '+2.4%'])
     // As the hook does: the same state object, changed in place, under a new version.
     applyBatch(vf.state, batch(5, [alert('NVDA US', { detectedAt: iso(5), cumRatio: 4.7, pctChange: -0.6 })]), NOW)
-    assert.deepEqual(shown(cell(render(blocks, { ...vf, version: 2 }), 'NVDA')), [['viz-vol', '4.7x'], ['viz-pct viz-down', '−0.6%']])
+    assert.deepEqual(shown(cell(render(blocks, { ...vf, version: 2 }), 'NVDA')), [['viz-vol vol-t2', '4.7x'], ['viz-pct viz-down', '−0.6%']])
   })
 
   test(`${name}: "NVDA" and "NVDA US" match each other`, () => {

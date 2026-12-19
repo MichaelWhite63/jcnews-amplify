@@ -77,7 +77,7 @@ export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTi
   const firstMs = firstMarkMs(feed, blocks, layers, minShares)
   const latestMs = Math.max(nowMs, ...feed.map(shownMs).filter(Number.isFinite), ...(layers === 'news' ? [] : blocks.filter(b => b.size >= minShares).map(blockMs)))
   const rawStart = win !== 'session' ? windowStartMs(win, nowMs) : Number.isFinite(firstMs) ? firstMs : nowMs - 30 * 60000
-  const startMs = win === 'session' ? rawStart - Math.max((latestMs - rawStart) * 0.03, 60000) : rawStart
+  const startMs = win === 'session' ? Math.min(rawStart - Math.max((latestMs - rawStart) * 0.03, 60000), latestMs - 30 * 60000) : rawStart
   const endMs = latestMs
   const xOf = (ms: number) => `${(((ms - startMs) / (endMs - startMs)) * 100).toFixed(2)}%`
   const ticks = timeTicks(startMs, endMs)
