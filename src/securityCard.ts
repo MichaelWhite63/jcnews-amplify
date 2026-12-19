@@ -227,7 +227,7 @@ export const exDivHighlight = (v?: string | null, now: Date = new Date()): Highl
   upcoming('exdiv', 'Ex-Div', v, now)
 
 export const ratingHighlight = (s: AnalystFields, now: Date = new Date()): Highlight | null => {
-  if (daysUntilCalendarDate(s.lastRatingDate, now) !== 0) return null
+  if (!ratingChangeSummary(s) || daysUntilCalendarDate(s.lastRatingDate, now) !== 0) return null
   const action = s.lastRatingAction?.trim().toLowerCase() ?? ''
   const [tone, name]: [HighlightTone, string] =
     ['up', 'upgrade'].includes(action) ? ['upgrade', 'Upgrade']

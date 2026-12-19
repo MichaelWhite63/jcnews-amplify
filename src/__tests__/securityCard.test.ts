@@ -135,27 +135,26 @@ test('days are whole across year end and the clock changes', () => {
   assert.equal(daysUntilCalendarDate('2027-03-15T00:00:00.000Z', new Date('2027-03-13T17:00:00Z')), 2)
 })
 
-test('a rating highlights on its day only, in the tone of the action', () => {
-  const on = (day: string, lastRatingAction: string | null) =>
-    ratingHighlight({ lastRatingDate: `${day}T00:00:00.000Z`, lastRatingAction }, NOON_ET)
-  for (const action of ['up', 'upgrade', 'Upgrade']) {
-    assert.deepEqual(on('2026-12-19', action), { tone: 'upgrade', badge: 'Today', chipLabel: 'Upgrade Today' })
+test('a rating highlights on its day only when the Latest Rating row is shown', () => {
+  const on = (day: string, lastRatingAction: string | null, lastRatingFirm: string | null = 'BMO Capital') =>
+    ratingHighlight({ lastRatingDate: `${day}T00:00:00.000Z`, lastRatingAction, lastRatingFirm }, NOON_ET)
+  assert.deepEqual(on('2026-12-19', 'up'), { tone: 'upgrade', badge: 'Today', chipLabel: 'Upgrade Today' })
+  assert.deepEqual(on('2026-12-19', 'down'), { tone: 'downgrade', badge: 'Today', chipLabel: 'Downgrade Today' })
+  assert.deepEqual(on('2026-12-19', 'init'), { tone: 'rating', badge: 'Today', chipLabel: 'Rating Today' })
+  // Hidden actions or missing firm never show a chip without a row.
+  for (const action of ['maintain', 'reiterate', '', null]) {
+    assert.equal(on('2026-12-19', action), null)
   }
-  for (const action of ['down', 'downgrade']) {
-    assert.deepEqual(on('2026-12-19', action), { tone: 'downgrade', badge: 'Today', chipLabel: 'Downgrade Today' })
-  }
-  for (const action of ['maintain', 'init', 'reiterate', '', null]) {
-    assert.deepEqual(on('2026-12-19', action), { tone: 'rating', badge: 'Today', chipLabel: 'Rating Today' })
-  }
+  assert.equal(on('2026-12-19', 'up', null), null)
   assert.equal(on('2026-12-18', 'up'), null)
   assert.equal(on('2026-12-20', 'up'), null)
-  assert.equal(ratingHighlight({ lastRatingAction: 'up' }, NOON_ET), null)
+  assert.equal(ratingHighlight({ lastRatingAction: 'up', lastRatingFirm: 'BMO Capital' }, NOON_ET), null)
 })
 
 test('chips come in card order, and none when nothing is close', () => {
   assert.deepEqual(securityHighlights({
     earningsDate: '2026-12-22T00:00:00.000Z', exDivDate: '2026-12-20T00:00:00.000Z',
-    lastRatingDate: '2026-12-19T00:00:00.000Z', lastRatingAction: 'down',
+    lastRatingDate: '2026-12-19T00:00:00.000Z', lastRatingAction: 'down', lastRatingFirm: 'BMO Capital',
   }, NOON_ET).map(h => h.chipLabel), ['Earnings in 3d', 'Ex-Div Tomorrow', 'Downgrade Today'])
   assert.deepEqual(securityHighlights({
     earningsDate: '2027-01-26T00:00:00.000Z', exDivDate: '2020-02-13T00:00:00.000Z',
