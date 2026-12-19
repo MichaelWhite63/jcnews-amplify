@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 
 export type NavView =
   | 'db' | 'interest_list' | 'watchlist_timeline' | 'watchlist_heatmap3' | 'volume'
@@ -47,11 +47,19 @@ interface Props {
 
 const unreadDot = <span className="unread-dot" role="img" aria-label="unread" />
 
-/** The view menu beside Sign out. */
+/** Time to cross the gap under the trigger, or to slip off the menu briefly, before it closes. */
+const HOVER_CLOSE_MS = 200
+
+/** The view menu beside Sign out. Opens on mouse hover, or on click / tap / keyboard. */
 export default function NavMenu({ activeView, setActiveView, unreadScreens, clearUnread, volumeOn, volumeCount }: Props) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
+
+  /** Open because of hover: focus stays where it is, and a click on the trigger keeps the menu open. */
+  const byHover = useRef(false)
+  const closeTimer = useRef<ReturnType<typeof setTimeout>>()
+  useEffect(() => () => clearTimeout(closeTimer.current), [])
 
   const groups = navGroups(volumeOn)
   const items = groups.flat()
@@ -60,14 +68,14 @@ export default function NavMenu({ activeView, setActiveView, unreadScreens, clea
 
   useEffect(() => {
     if (!open) return
-    rootRef.current?.querySelector<HTMLElement>('[aria-current]')?.focus()
+    if (!byHover.current) rootRef.current?.querySelector<HTMLElement>('[aria-current]')?.focus()
     const onPointerDown = (e: Event) => {
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false)
     }
     const onKeyDown = (e: Event) => {
       if ((e as globalThis.KeyboardEvent).key !== 'Escape') return
       setOpen(false)
-      triggerRef.current?.focus()
+      if (rootRef.current?.contains(document.activeElement)) triggerRef.current?.focus()
     }
     // Capture: a view that stops propagation must not keep the menu open.
     document.addEventListener('pointerdown', onPointerDown, true)
@@ -82,6 +90,25 @@ export default function NavMenu({ activeView, setActiveView, unreadScreens, clea
     if (item.unreadKey) clearUnread(item.unreadKey)
     setActiveView(item.view)
     setOpen(false)
+  }
+
+  // Mouse only: a tap also sends pointerenter, and would open the menu just before its click closes it.
+  const onPointerEnter = (e: PointerEvent) => {
+    if (e.pointerType !== 'mouse') return
+    clearTimeout(closeTimer.current)
+    if (open) return
+    byHover.current = true
+    setOpen(true)
+  }
+  const onPointerLeave = (e: PointerEvent) => {
+    if (e.pointerType !== 'mouse') return
+    clearTimeout(closeTimer.current)
+    closeTimer.current = setTimeout(() => setOpen(false), HOVER_CLOSE_MS)
+  }
+  const onTriggerClick = () => {
+    const keepOpen = open && byHover.current
+    byHover.current = false
+    if (!keepOpen) setOpen(!open)
   }
 
   const onMenuKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -99,14 +126,14 @@ export default function NavMenu({ activeView, setActiveView, unreadScreens, clea
   }
 
   return (
-    <div className="nav-menu" ref={rootRef}>
+    <div className="nav-menu" ref={rootRef} onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
       <button
         ref={triggerRef}
         type="button"
         className="nav-menu-trigger"
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen(o => !o)}
+        onClick={onTriggerClick}
       >
         {items.find(i => i.view === activeView)?.label}
         {activeView === 'volume' && volumeCount}

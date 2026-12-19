@@ -22,6 +22,7 @@ function mount(over: Partial<Props> = {}) {
     activeView: 'db', unreadScreens: {}, volumeOn: true,
     setActiveView: v => calls.push(`view ${v}`), clearUnread: k => calls.push(`clear ${k}`), ...over,
   }
+  let focused = 0
   const slots: any[] = []
   let tree!: ReactElement
   const render = () => {
@@ -47,7 +48,7 @@ function mount(over: Partial<Props> = {}) {
     }
     try { tree = NavMenu(props) } finally { dispatcher.current = prev }
     // The root element's ref: contains() is what the outside-click check uses.
-    ;(tree as any).ref.current = { contains: (t: unknown) => t === INSIDE, querySelector: () => null }
+    ;(tree as any).ref.current = { contains: (t: unknown) => t === INSIDE, querySelector: () => ({ focus: () => { focused++ } }) }
     effects.forEach(f => f())
   }
   render()
@@ -64,6 +65,9 @@ function mount(over: Partial<Props> = {}) {
     isOpen: () => all(tree).some(e => e.props.role === 'menu'),
     has: (type: string) => all(tree).some(e => e.props.role === type),
     toggle: () => trigger().props.onClick(),
+    enter: (pointerType = 'mouse') => (tree.props as any).onPointerEnter({ pointerType }),
+    leave: (pointerType = 'mouse') => (tree.props as any).onPointerLeave({ pointerType }),
+    focused: () => focused,
   }
 }
 const html = (e: ReactElement) => renderToStaticMarkup(e)
@@ -151,6 +155,37 @@ test('Escape and an outside press close the menu; other keys and presses inside 
   fire('pointerdown', { target: new EventTarget() })
   assert.equal(m.isOpen(), false)
   assert.deepEqual(m.calls, [])
+})
+
+test('mouse hover opens the menu without taking focus; leaving closes it after a short delay', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const m = mount()
+  m.enter()
+  assert.equal(m.isOpen(), true)
+  assert.equal(m.focused(), 0, 'typing elsewhere is not interrupted')
+  m.leave()
+  t.mock.timers.tick(100)
+  m.enter()
+  t.mock.timers.tick(1000)
+  assert.equal(m.isOpen(), true, 'back in time')
+  m.leave()
+  t.mock.timers.tick(200)
+  assert.equal(m.isOpen(), false)
+})
+
+test('a click on a menu opened by hover keeps it open, a second closes it; a tap only toggles', () => {
+  const m = mount()
+  m.enter()
+  m.toggle()
+  assert.equal(m.isOpen(), true)
+  m.toggle()
+  assert.equal(m.isOpen(), false)
+  const tap = mount()
+  tap.enter('touch')
+  assert.equal(tap.isOpen(), false)
+  tap.toggle()
+  assert.equal(tap.isOpen(), true)
+  assert.equal(tap.focused(), 1, 'click and keyboard move focus into the menu')
 })
 
 test('App: one menu-and-Sign-out group for every view, right column only on Equity News, lazy count', () => {
