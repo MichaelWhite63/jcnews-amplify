@@ -8,6 +8,9 @@
   --vol-on-t2: #04222b;
   --vol-spike: #818cf8;
   --vol-track: rgba(255, 255, 255, 0.06);
+  --vol-bar-up: #22c55e;
+  --vol-bar-down: #ef4444;
+  --vol-bar-flat: #94a3b8;
 }
 :root.light {
   --vol-t1: #0e7490;
@@ -16,6 +19,9 @@
   --vol-on-t2: #ffffff;
   --vol-spike: #6366f1;
   --vol-track: rgba(0, 0, 0, 0.06);
+  --vol-bar-up: #16a34a;
+  --vol-bar-down: #dc2626;
+  --vol-bar-flat: #64748b;
 }
 @media (prefers-color-scheme: light) {
   :root:not(.dark) {
@@ -25,6 +31,9 @@
     --vol-on-t2: #ffffff;
     --vol-spike: #6366f1;
     --vol-track: rgba(0, 0, 0, 0.06);
+  --vol-bar-up: #16a34a;
+  --vol-bar-down: #dc2626;
+  --vol-bar-flat: #64748b;
   }
 }
 
@@ -36,6 +45,9 @@
 .vol-bg1 { background: var(--vol-t1); }
 .vol-bg2 { background: var(--vol-t2); }
 .vol-bg3 { background: var(--vol-t3); }
+.vol-bar-up { background: var(--vol-bar-up); }
+.vol-bar-down { background: var(--vol-bar-down); }
+.vol-bar-flat { background: var(--vol-bar-flat); }
 
 /* Chip beside tickers elsewhere in the app */
 .vol-chip { margin-left: 0.25rem; padding: 0.05rem 0.45rem; border: 1px solid currentColor; border-radius: 999px; background: transparent; font: inherit; font-size: 0.75rem; font-weight: 700; line-height: 1.4; white-space: nowrap; cursor: pointer; }

@@ -51,6 +51,16 @@ export const TIER_MARK: Record<Tier, string> = { 0: '', 1: '▲', 2: '▲▲', 3
 
 export const BAR_CAP = 6
 /** Bar length on a square-root scale from 0 to 6x (clipped), so 1.2x and 5x are both readable. 0..1. */
+/**
+ * CSS fill class for a Volume page bullet bar: grey when below the row's flag threshold,
+ * otherwise green for up, red for down, or neutral slate when flat / unknown.
+ */
+export function barFillClass(flagged: boolean, pctChange: number | null | undefined): string {
+  if (!flagged) return 'vol-bg0'
+  if (pctChange == null || !Number.isFinite(pctChange) || Math.abs(pctChange) < 0.05) return 'vol-bar-flat'
+  return pctChange > 0 ? 'vol-bar-up' : 'vol-bar-down'
+}
+
 export function barFraction(ratio: number | null): number {
   if (ratio === null || !(ratio > 0)) return 0
   return Math.sqrt(Math.min(ratio, BAR_CAP)) / Math.sqrt(BAR_CAP)

@@ -6,7 +6,7 @@ import { fmtTimeET, Segmented } from '../WatchlistTimeline'
 import type { VolumeFeed } from './useVolumeFeed'
 import { useSavedSetting } from './useSavedSetting'
 import {
-  barFraction, BAR_CAP, buildRow, fmtClockEt, fmtRatio, fmtVol, MARKET_KEEP, MARKET_PAGE, RESORT_MS,
+  barFillClass, barFraction, BAR_CAP, buildRow, fmtClockEt, fmtRatio, fmtVol, MARKET_KEEP, MARKET_PAGE, RESORT_MS,
   selectRows, spikeLabel, spikesByTicker, stableOrder, TIER_MARK, TIER_NAME,
   type FeedState, type NewsFilter, type Phase, type RowQuery, type Scope, type ShowFilter, type SortKey, type SpikeFilter, type VolRow,
 } from './volumeModel'
@@ -107,11 +107,12 @@ function sourceWarnedBanner(phase: Phase, feed: VolumeFeed): ReactNode {
   }
 }
 
-function Bar({ row }: { row: VolRow }) {
+function Bar({ row, pctChange }: { row: VolRow; pctChange: number | null }) {
   const pct = (r: number) => `${(barFraction(r) * 100).toFixed(1)}%`
+  const fillClass = barFillClass(row.flagged, pctChange)
   return (
     <span className="vol-bar" aria-hidden="true">
-      {row.ratio !== null && <span className={`vol-fill vol-bg${row.tier}`} style={{ width: pct(row.ratio) }} />}
+      {row.ratio !== null && <span className={`vol-fill ${fillClass}`} style={{ width: pct(row.ratio) }} />}
       <i className="vol-mark one" style={{ left: pct(1) }} title="1.0x normal" />
       <i className="vol-mark thr" style={{ left: pct(row.threshold) }} title={`${row.threshold.toFixed(1)}x threshold`} />
       {row.ratio !== null && row.ratio > BAR_CAP && <span className="vol-cap">6x+</span>}
@@ -236,7 +237,7 @@ export default function VolumePage(p: VolumePageProps) {
               {r.relative !== null && <span className="vol-rel">{r.relative.toFixed(1)} rel</span>}
             </>}
           </span>
-          <Bar row={r} />
+          <Bar row={r} pctChange={dayChangeNow(feed, r.ticker, nowMs)} />
           <span className="vol-crossed">{r.crossedAtMs !== null ? fmtTimeET(r.crossedAtMs) : '--'}{age && <small> · {age}</small>}</span>
           <span className="vol-newscol" title={r.alert?.newsHeadline ?? undefined}>
             {r.thin && <span className="vol-tag">thin</span>}
@@ -271,11 +272,11 @@ export default function VolumePage(p: VolumePageProps) {
       <div className="viz-legend">
         <span><i className="vol-mark-key one" />1.0x normal</span>
         <span><i className="vol-mark-key thr" />threshold (1.2x watchlist / 2.0x others)</span>
-        <span><i className="vol-swatch vol-bg1" />▲ 1.2-2x</span>
-        <span><i className="vol-swatch vol-bg2" />▲▲ 2-5x</span>
-        <span><i className="vol-swatch vol-bg3" />▲▲▲ 5x+</span>
+        <span><i className="vol-swatch vol-bar-up" />price up</span>
+        <span><i className="vol-swatch vol-bar-down" />price down</span>
+        <span><i className="vol-swatch vol-bg0" />below threshold</span>
+        <span>▲ 1.2-2x · ▲▲ 2-5x · ▲▲▲ 5x+</span>
         <span><i className="vol-diamond" />5-min spike</span>
-        <span>grey = below its threshold</span>
       </div>
 
       <Banner phase={phase} feed={feed} nowMs={nowMs} />
