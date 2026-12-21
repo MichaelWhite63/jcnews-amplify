@@ -59,6 +59,7 @@
 :root.light .vol-nav-count { color: #fff; }
 
 /* Page */
+.vol { padding-bottom: 4rem; }
 .vol .viz-controls { row-gap: 0.5rem; }
 .vol-search { width: 6.5rem; min-height: 32px; padding: 0 0.5rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-secondary); color: var(--text-primary); font: inherit; font-size: 0.8125rem; text-transform: uppercase; }
 .vol-banner { margin: 0; padding: 0.6rem 1rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); color: var(--text-secondary); font-size: 0.875rem; }

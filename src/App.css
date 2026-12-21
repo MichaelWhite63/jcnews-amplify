@@ -609,6 +609,17 @@
   margin: 0;
 }
 
+/* Volume page scrolls the document, so pin the ticker to the bottom of the viewport. */
+.equity-news-ticker--fixed {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  padding: 0.5rem 2rem 0.75rem;
+  background: var(--bg-primary);
+}
+
 /* ── Security Panel ─────────────────────────────────── */
 .security-panel {
   width: 100%;
@@ -1111,11 +1122,20 @@
     bottom: 0;
     z-index: 5;
   }
+
+  .equity-news-ticker--fixed {
+    position: fixed;
+    z-index: 20;
+  }
 }
 
 @media (max-width: 768px) {
   #root {
     padding: 1rem;
+  }
+
+  .equity-news-ticker--fixed {
+    padding: 0.5rem 1rem 0.75rem;
   }
 
   .split-container {
