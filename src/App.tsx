@@ -691,7 +691,6 @@ function App() {
 
   const fetchRelatedCompanies = async (industry: string) => {
     try {
-      console.log('Fetching related companies for industry:', industry)
       const { data: companies, errors } = await client.queries.getCompaniesByIndustry({
         industry: industry
       }, authOpts())
@@ -701,7 +700,6 @@ function App() {
         return
       }
 
-      console.log('Related companies received:', companies)
       setRelatedCompanies((companies || []) as RelatedCompany[])
     } catch (err) {
       console.error('Error fetching related companies:', err)
