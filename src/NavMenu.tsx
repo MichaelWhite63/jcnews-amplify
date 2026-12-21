@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 
 export type NavView =
-  | 'db' | 'interest_list' | 'watchlist_timeline' | 'watchlist_heatmap3' | 'volume'
+  | 'db' | 'interest_list' | 'watchlist_timeline' | 'watchlist_heatmap3' | 'volume' | 'sector_map'
   | 'oil_news' | 'rates_news' | 'fx_news' | 'inflation_news' | 'employment_news' | 'trade_news'
 
 export interface NavItem {
@@ -16,6 +16,7 @@ export function navGroups(volumeOn: boolean): NavItem[][] {
   const volumeItems: NavItem[] = [
     { view: 'watchlist_heatmap3', label: 'Heatmap', unreadKey: 'watchlist_heatmap3' },
     { view: 'volume', label: 'Volume', unreadKey: 'volume' },
+    { view: 'sector_map', label: 'Sector Map' },
   ]
   return [
     [

@@ -117,12 +117,13 @@ const client = generateClient<Schema>()
 // Volume page (VITE_VOLUME_PAGE, default off): page, chips and nav count load only when the flag is on.
 const VolumePage = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumePage')) : null
 const WatchlistHeatmapIII = VOLUME_PAGE_ON ? lazy(() => import('./volume/heatmap3/WatchlistHeatmapIII')) : null
+const SectorMapPage = VOLUME_PAGE_ON ? lazy(() => import('./volume/sectorMap/SectorMapPage')) : null
 const EquityNewsTicker = lazy(() => import('./volume/heatmap3/EquityNewsTicker'))
 const VolumeChip = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip')) : null
 const VolumeNavCount = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip').then(m => ({ default: m.VolumeNavCount }))) : null
 
 /** Views with no title or search bar above them, only the view menu: Watchlist, Timeline, Heatmap and Volume. */
-const WATCHLIST_VIEWS = new Set(['interest_list', 'watchlist_timeline', 'watchlist_heatmap3', 'volume'])
+const WATCHLIST_VIEWS = new Set(['interest_list', 'watchlist_timeline', 'watchlist_heatmap3', 'volume', 'sector_map'])
 
 const VIEW_TO_SCREEN_KEY: Record<string, string> = {
   oil_news:        'oil',
@@ -690,7 +691,7 @@ function App() {
   }
 
   useEffect(() => {
-    if (activeView !== 'db' && activeView !== 'interest_list' && activeView !== 'watchlist_timeline' && activeView !== 'watchlist_heatmap3' && activeView !== 'volume') {
+    if (activeView !== 'db' && activeView !== 'interest_list' && activeView !== 'watchlist_timeline' && activeView !== 'watchlist_heatmap3' && activeView !== 'volume' && activeView !== 'sector_map') {
       // Wait for permissions to resolve before fetching when a userEmail is present
       if (!userEmail || allowedSources !== undefined) {
         fetchMacroNews(activeView)
@@ -756,12 +757,26 @@ function App() {
     watchlist_timeline: 'Timeline',
     watchlist_heatmap3: 'Heatmap',
     volume: 'Volume',
+    sector_map: 'Sector Map',
   }
   const viewTitle = (view: string) =>
     VIEW_TITLES[view] ??
     view.replace(/_news$/, '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
 
   const displayTicker = (t: string) => t.replace(/ US$/, '')
+
+  const fetchSecurityMeta = async (tickers: string[]) => {
+    if (!tickers.length) return []
+    try {
+      const fn = (client.queries as Record<string, any>).getSecurityMeta
+      if (typeof fn !== 'function') return []
+      const { data: rows, errors } = await fn({ tickers }, authOpts())
+      if (errors || !Array.isArray(rows)) return []
+      return rows.filter(Boolean)
+    } catch {
+      return []
+    }
+  }
 
   // Volume page helpers (only used when VITE_VOLUME_PAGE is on).
   const openVolume = (t: string) => {
@@ -948,6 +963,18 @@ function App() {
                 onOpenNews={(t) => runSearch(t)}
                 focusTicker={volumeFocus}
                 onFocusHandled={() => setVolumeFocus(null)}
+              />
+            </Suspense>
+          ) : activeView === 'sector_map' && SectorMapPage ? (
+            <Suspense fallback={<p className="viz-empty">Loading…</p>}>
+              <SectorMapPage
+                volumeFeed={volumeFeed}
+                interestFeed={interestFeed}
+                watching={interestTickers}
+                nowMs={nowMs}
+                displayTicker={displayTicker}
+                onSelectTicker={(t) => runSearch(t)}
+                fetchSecurityMeta={fetchSecurityMeta}
               />
             </Suspense>
           ) : activeView === 'watchlist_heatmap3' && WatchlistHeatmapIII ? (

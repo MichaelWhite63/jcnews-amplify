@@ -131,6 +131,7 @@ export const handler = async (event: any) => {
     case 'getCompanyProfile':        return handleGetCompanyProfile(event, dbConfig);
     case 'getUserProfile':           return handleGetUserProfile(event, dbConfig);
     case 'getCompaniesByIndustry':   return handleGetCompaniesByIndustry(event, dbConfig);
+    case 'getSecurityMeta':          return handleGetSecurityMeta(event, dbConfig);
     case 'getMacroNews':             return handleGetMacroNews(event, dbConfig);
     case 'publishNewArticle':        return handlePublishNewArticle(event);
     case 'notifyTickerOfInterest':   return handleNotifyTickerOfInterest(event);
@@ -427,6 +428,88 @@ const handleGetStoryTakes = async (event: any, dbConfig: object) => {
     throw new Error(`Failed to fetch story takes: ${error instanceof Error ? error.message : 'Unknown error'}`);
   } finally {
     if (connection) await connection.end();
+  }
+};
+
+export const MAX_SECURITY_META_TICKERS = 250;
+
+/**
+ * Normalize a batch of requested tickers for getSecurityMeta: trim, uppercase, deduplicate, cap at
+ * MAX_SECURITY_META_TICKERS, and expand bare / " US" spellings so lookups match whichever form is stored in
+ * in4mdatabase.securities.
+ */
+export function expandMetaTickers(
+  tickers: readonly (string | null | undefined)[] | null | undefined,
+  max = MAX_SECURITY_META_TICKERS,
+): { requested: string[]; lookupKeys: string[] } {
+  const requested: string[] = [];
+  const seenReq = new Set<string>();
+  const lookupKeys: string[] = [];
+  const seenLookup = new Set<string>();
+
+  for (const raw of tickers ?? []) {
+    if (typeof raw !== 'string') continue;
+    const clean = raw.trim().replace(/\s+/g, ' ').toUpperCase();
+    if (!clean || seenReq.has(clean)) continue;
+    seenReq.add(clean);
+    requested.push(clean);
+
+    const addKey = (k: string) => {
+      if (!seenLookup.has(k)) {
+        seenLookup.add(k);
+        lookupKeys.push(k);
+      }
+    };
+    addKey(clean);
+    if (clean.endsWith(' US')) {
+      const bare = clean.slice(0, -3).trim();
+      if (bare) addKey(bare);
+    } else if (!clean.includes(' ')) {
+      addKey(clean + ' US');
+    }
+
+    if (requested.length >= max) break;
+  }
+
+  return { requested, lookupKeys };
+}
+
+const handleGetSecurityMeta = async (event: any, dbConfig: object) => {
+  const { lookupKeys } = expandMetaTickers(event.arguments?.tickers);
+  if (lookupKeys.length === 0) return [];
+
+  let connection;
+  try {
+    connection = await mysql.createConnection(dbConfig);
+    const placeholders = lookupKeys.map(() => '?').join(', ');
+    const [rows] = await connection.query<any[]>(
+      'SELECT ticker, name, sector, marketCap FROM securities WHERE ticker IN (' + placeholders + ')',
+      lookupKeys
+    );
+
+    const seen = new Set<string>();
+    const out: { ticker: string; companyName: string; sector: string; marketCap: string }[] = [];
+    for (const row of rows) {
+      const tk = String(row.ticker || '').trim();
+      if (!tk) continue;
+      const key = tk.toUpperCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        ticker: tk,
+        companyName: row.name || '',
+        sector: row.sector || '',
+        marketCap: text(row.marketCap),
+      });
+    }
+    return out;
+  } catch (error) {
+    console.error('Database error:', error);
+    throw new Error('Failed to fetch security metadata: ' + (error instanceof Error ? error.message : 'Unknown error'));
+  } finally {
+    if (connection) {
+      await connection.end();
+    }
   }
 };
 

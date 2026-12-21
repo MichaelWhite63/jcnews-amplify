@@ -88,7 +88,7 @@ test('opens to every view in one menu; Heatmap and Volume only with the Volume p
   assert.equal(m.trigger().props['aria-expanded'], false)
   m.toggle()
   assert.equal(m.trigger().props['aria-expanded'], true)
-  assert.deepEqual(m.labels(), ['Equity News', 'Watchlist', 'Timeline', 'Heatmap', 'Volume', ...MACRO])
+  assert.deepEqual(m.labels(), ['Equity News', 'Watchlist', 'Timeline', 'Heatmap', 'Volume', 'Sector Map', ...MACRO])
   assert.ok(m.has('separator'), 'divider before the macro group')
   const off = mount({ volumeOn: false })
   off.toggle()

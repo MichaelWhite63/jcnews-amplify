@@ -209,6 +209,24 @@ export const schema = a.schema({
       a.handler.function(newsQuery)
     ),
 
+  SecurityMeta: a.customType({
+    ticker:      a.string(),
+    companyName: a.string(),
+    sector:      a.string(),
+    marketCap:   a.string(),
+  }),
+
+  getSecurityMeta: a
+    .query()
+    .arguments({
+      tickers: a.string().array().required(),
+    })
+    .returns(a.ref('SecurityMeta').array())
+    .authorization((allow) => [allow.guest(), allow.custom()])
+    .handler(
+      a.handler.function(newsQuery)
+    ),
+
   getMacroNews: a
     .query()
     .arguments({
