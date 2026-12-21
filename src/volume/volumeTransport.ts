@@ -43,7 +43,9 @@ export function normalizeBatch(raw: unknown): VolumeBatch | null {
 export function normalizeSnapshot(raw: any): VolumeSnapshot {
   const status = raw?.status ?? null
   let counts = status?.countAtOrAbove ?? null
-  if (typeof counts === 'string') { try { counts = JSON.parse(counts) } catch { counts = null } }
+  for (let i = 0; i < 2 && typeof counts === 'string'; i++) {
+    try { counts = JSON.parse(counts) } catch { counts = null }
+  }
   return {
     sessionDate: raw?.sessionDate ?? status?.sessionDate ?? null,
     status: status ? { ...status, countAtOrAbove: counts } : null,

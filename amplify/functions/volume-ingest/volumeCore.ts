@@ -118,13 +118,14 @@ function oneOf<T extends string>(v: unknown, allowed: readonly T[], path: string
   return null
 }
 
-/** AWSJSON arrives as a JSON string through AppSync and as an object through the local dev server. */
+/** AWSJSON arrives as a JSON string through AppSync (and double-encoded when a Lambda returns a JSON string). */
 function counts(v: unknown, path: string, e: Errors): Record<string, number> | null {
   if (blank(v)) return null
   let obj: unknown = v
-  if (typeof v === 'string') {
-    try { obj = JSON.parse(v) } catch { e.add(`${path}: invalid JSON`); return null }
+  for (let i = 0; i < 2 && typeof obj === 'string'; i++) {
+    try { obj = JSON.parse(obj) } catch { e.add(`${path}: invalid JSON`); return null }
   }
+  if (obj === null) return null
   if (!isObj(obj)) { e.add(`${path}: expected an object of threshold -> count`); return null }
   const out: Record<string, number> = {}
   for (const [k, n] of Object.entries(obj)) {

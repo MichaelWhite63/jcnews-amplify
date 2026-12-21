@@ -1,7 +1,7 @@
 /** appsyncTransport against a fake Gen 2 client (same call shapes as generateClient<Schema>()). */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { appsyncTransport, type TransportHandlers } from '../volumeTransport'
+import { appsyncTransport, normalizeBatch, normalizeSnapshot, type TransportHandlers } from '../volumeTransport'
 
 const DATE = '2026-12-11'
 const AUTH = { authMode: 'lambda', authToken: 'session-jwt-for-tests' }
@@ -172,4 +172,16 @@ test('connection state: Connected after a disruption asks for a reload; a plain 
   stop()
   assert.equal(hub.count(), 0, 'listener removed on unsubscribe')
   assert.equal(sub.unsubscribed(), 1)
+})
+
+test('normalizeBatch & normalizeSnapshot accept double-encoded AWSJSON countAtOrAbove and "null"', () => {
+  const dbl = JSON.stringify(JSON.stringify({ '1.2': 407, '2.0': 261 }))
+  const b = normalizeBatch({ status: { ...status(`${DATE}T15:42:15Z`), countAtOrAbove: dbl }, alerts: [] })
+  assert.ok(b)
+  assert.deepEqual(b!.status.countAtOrAbove, { '1.2': 407, '2.0': 261 })
+  const bNull = normalizeBatch({ status: { ...status(`${DATE}T15:42:15Z`), countAtOrAbove: 'null' }, alerts: [] })
+  assert.ok(bNull)
+  assert.equal(bNull!.status.countAtOrAbove, null)
+  const snap = normalizeSnapshot({ status: { ...status(`${DATE}T15:42:15Z`), countAtOrAbove: dbl } })
+  assert.deepEqual(snap.status?.countAtOrAbove, { '1.2': 407, '2.0': 261 })
 })
