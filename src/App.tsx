@@ -18,6 +18,7 @@ import { type NewsArticle, displayTimeOf, formatET, pickDj, prependTake } from '
 import { isNewArticle, NEW_ARTICLE_TICK_MS } from './newArticle'
 import { groupStories } from './watchlistGroups'
 import { parseStaticWatchlist } from './staticWatchlist'
+import { BACKFILL_BATCH_SIZE, BACKFILL_MAX_TICKERS, BACKFILL_WINDOW_MS, mergeBackfillArticles } from './watchlistBackfill'
 import { levelOf, passesLevel, type LevelFilter } from './watchlistViz'
 import WatchlistTimeline, { LEVEL_CLASS, Segmented } from './WatchlistTimeline'
 import { headlineOf, sectionTip } from './heatmapHeadlineTip'
@@ -215,6 +216,7 @@ function App() {
   // Watchlist: All / High + Med / High.
   const [interestLevelFilter, setInterestLevelFilter] = useState<LevelFilter>('all')
   const interestTickersRef = useRef<string[]>([])
+  const backfilledTickersRef = useRef<Set<string>>(new Set())
   // Watchlist: Escape closes the open story.
   const interestStoryOpen = activeView === 'interest_list' && selectedInterestArticle !== null
   useEffect(() => {
@@ -302,6 +304,45 @@ function App() {
   useEffect(() => {
     interestTickersRef.current = interestTickers
   }, [interestTickers])
+
+  // Backfill recent (last 24h) news for watchlist tickers so stories published before the tab
+  // opened appear immediately in Watchlist, Timeline, Heatmap, Sector Map, and Volume ("News + Vol").
+  useEffect(() => {
+    if (!access.session || interestTickers.length === 0) return
+    const missing = interestTickers
+      .filter(t => !backfilledTickersRef.current.has(t))
+      .slice(0, BACKFILL_MAX_TICKERS)
+    if (missing.length === 0) return
+    for (const t of missing) backfilledTickersRef.current.add(t)
+    let cancelled = false
+    ;(async () => {
+      const cutoffMs = Date.now() - BACKFILL_WINDOW_MS
+      for (let i = 0; i < missing.length; i += BACKFILL_BATCH_SIZE) {
+        if (cancelled) return
+        const batch = missing.slice(i, i + BACKFILL_BATCH_SIZE)
+        const results = await Promise.allSettled(
+          batch.map(async (t) => {
+            const { data: result, errors } = await client.queries.getTickerNews({
+              ticker: t,
+              limit: 5,
+              ...(allowedSources !== undefined && { allowedSources }),
+            }, authOpts())
+            if (errors) throw new Error(errors[0].message)
+            return ((result as TickerNewsData | null)?.newsArticles ?? []).filter(Boolean)
+          })
+        )
+        if (cancelled) return
+        const fetched: NewsArticle[] = []
+        for (const r of results) {
+          if (r.status === 'fulfilled') fetched.push(...r.value)
+        }
+        if (fetched.length > 0) {
+          setInterestFeed(prev => mergeBackfillArticles(prev, fetched, cutoffMs))
+        }
+      }
+    })()
+    return () => { cancelled = true }
+  }, [interestTickers, access.session, allowedSources])
 
   useEffect(() => {
     if (!userEmail) return

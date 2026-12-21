@@ -6,7 +6,7 @@ import { fmtTimeET, Segmented } from '../WatchlistTimeline'
 import type { VolumeFeed } from './useVolumeFeed'
 import { useSavedSetting } from './useSavedSetting'
 import {
-  barFillClass, barFraction, BAR_CAP, buildRow, fmtClockEt, fmtRatio, fmtVol, MARKET_KEEP, MARKET_PAGE, RESORT_MS,
+  barFillClass, barFraction, BAR_CAP, buildRow, normTicker, fmtClockEt, fmtRatio, fmtVol, MARKET_KEEP, MARKET_PAGE, RESORT_MS,
   selectRows, spikeLabel, spikesByTicker, stableOrder, TIER_NAME,
   type FeedState, type NewsFilter, type Phase, type RowQuery, type Scope, type ShowFilter, type SortKey, type SpikeFilter, type VolRow,
 } from './volumeModel'
@@ -212,7 +212,7 @@ export default function VolumePage(p: VolumePageProps) {
   const dim = phase === 'stale' || phase === 'premarket' || phase === 'offline'
   const count20 = st?.countAtOrAbove?.['2.0'] ?? null
   const select = (t: string) => setSelected(prev => (prev === t ? null : t))
-  const recentNews = useMemo(() => recentStories(p.interestFeed.map(a => ({ ticker: a.ticker, level: levelOf(a.importance), ms: shownMs(a) })), nowMs),
+  const recentNews = useMemo(() => recentStories(p.interestFeed.map(a => ({ ticker: normTicker(a.ticker), level: levelOf(a.importance), ms: shownMs(a) })), nowMs),
     [p.interestFeed, nowMs])
 
   const renderRow = (r: VolRow) => {
@@ -342,7 +342,7 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
   const a = row.alert
   // Before the open: today's pre-market price and change, or the previous close with no change (preMarketPrice.ts).
   const q = preMarketPriceFor(feed, ticker, nowMs)
-  const stories = interestFeed.filter(s => s.ticker === ticker && levelOf(s.importance) !== 'Low')
+  const stories = interestFeed.filter(s => normTicker(s.ticker) === normTicker(ticker) && levelOf(s.importance) !== 'Low')
   const [fetched, setFetched] = useState<NewsArticle[] | null>(null)
   const [openId, setOpenId] = useState<number | null>(null)
   useEffect(() => {
