@@ -7,7 +7,7 @@ import type { VolumeFeed } from './useVolumeFeed'
 import { useSavedSetting } from './useSavedSetting'
 import {
   barFillClass, barFraction, BAR_CAP, buildRow, fmtClockEt, fmtRatio, fmtVol, MARKET_KEEP, MARKET_PAGE, RESORT_MS,
-  selectRows, spikeLabel, spikesByTicker, stableOrder, TIER_MARK, TIER_NAME,
+  selectRows, spikeLabel, spikesByTicker, stableOrder, TIER_NAME,
   type FeedState, type NewsFilter, type Phase, type RowQuery, type Scope, type ShowFilter, type SortKey, type SpikeFilter, type VolRow,
 } from './volumeModel'
 import { SpikeFeed, VolumeHeatmap, VolumeSparkline } from './volumeParts'
@@ -230,7 +230,7 @@ export default function VolumePage(p: VolumePageProps) {
           <span className="vol-tk">{displayTicker(r.ticker)}{r.isWatch && scope === 'market' && <span className="vol-star" aria-hidden="true">★</span>}</span>
           <span className={`vol-ratio vol-t${r.flagged ? r.tier : 0}`}>
             {r.noData ? <span className="vol-nodata">no volume data</span> : <>
-              {fmtRatio(r.ratio)}<span className="vol-tier">{TIER_MARK[r.tier]}</span>
+              {fmtRatio(r.ratio)}
               {r.spikes.length > 0 && <span className="vol-spike-mark" title={r.spikes.map(spikeLabel).join('\n')}>
                 <i className={`vol-diamond${r.spikes.some(s => s.strict10) ? ' strict' : ''}`} />{r.spikes.length > 1 ? r.spikes.length : ''}
               </span>}
@@ -275,7 +275,6 @@ export default function VolumePage(p: VolumePageProps) {
         <span><i className="vol-swatch vol-bar-up" />price up</span>
         <span><i className="vol-swatch vol-bar-down" />price down</span>
         <span><i className="vol-swatch vol-bg0" />below threshold</span>
-        <span>▲ 1.2-2x · ▲▲ 2-5x · ▲▲▲ 5x+</span>
         <span><i className="vol-diamond" />5-min spike</span>
       </div>
 
@@ -361,7 +360,7 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
     <div className="vol-detail">
       <div className="viz-detail-meta">
         <h3>{displayTicker(ticker)}</h3>
-        <span className={`vol-ratio vol-t${row.flagged ? row.tier : 0}`}>{row.noData ? 'no volume data' : `${fmtRatio(row.ratio)} ${TIER_MARK[row.tier]}`}</span>
+        <span className={`vol-ratio vol-t${row.flagged ? row.tier : 0}`}>{row.noData ? 'no volume data' : fmtRatio(row.ratio)}</span>
         {q ? <>
           {q.price !== null && <span title={q.long}>${q.price.toFixed(2)} <small>{q.short}{q.noTradeYet ? ' · no pre-market trade yet' : ''}</small></span>}
           {q.pct !== null && <span className={q.pct >= 0 ? 'vol-up' : 'vol-down'} aria-label={`Pre-market change ${q.pct >= 0 ? '+' : ''}${q.pct.toFixed(1)}%`}>{q.pct >= 0 ? '+' : ''}{q.pct.toFixed(1)}%</span>}
