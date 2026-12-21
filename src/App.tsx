@@ -17,6 +17,7 @@ import StoryDetail, { DjMarkers } from './StoryDetail'
 import { type NewsArticle, displayTimeOf, formatET, pickDj, prependTake } from './djStory'
 import { isNewArticle, NEW_ARTICLE_TICK_MS } from './newArticle'
 import { groupStories } from './watchlistGroups'
+import { parseStaticWatchlist } from './staticWatchlist'
 import { levelOf, passesLevel, type LevelFilter } from './watchlistViz'
 import WatchlistTimeline, { LEVEL_CLASS, Segmented } from './WatchlistTimeline'
 import { headlineOf, sectionTip } from './heatmapHeadlineTip'
@@ -190,6 +191,14 @@ function App() {
   const [selectedDjArticle, setSelectedDjArticle] = useState<DowJonesArticle | null>(null)
   const [activeView, setActiveView] = useState<NavView>('db')
   const [interestTickers, setInterestTickers] = useState<string[]>(() => {
+    const fromUrl = parseStaticWatchlist(params.get('watchlist'), initialCountryCode)
+    if (fromUrl) {
+      try {
+        const now = Date.now()
+        localStorage.setItem('interestTickers', JSON.stringify(fromUrl.map(ticker => ({ ticker, ts: now }))))
+      } catch {}
+      return fromUrl
+    }
     try {
       const stored = JSON.parse(localStorage.getItem('interestTickers') || '[]')
       const cutoff = Date.now() - 72 * 60 * 60 * 1000
