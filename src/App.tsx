@@ -1576,10 +1576,10 @@ function App() {
         )}
       </div>
 
-      {activeView === 'db' && (
+      {(activeView === 'db' || activeView === 'volume') && (
         <div className="equity-news-ticker">
           <Suspense fallback={null}>
-            <EquityNewsTicker feed={interestFeed} nowMs={nowMs} sel={searchTicker} onSelect={selectCompany}
+            <EquityNewsTicker feed={interestFeed} nowMs={nowMs} sel={activeView === 'db' ? searchTicker : (volumeFocus ?? '')} onSelect={selectCompany}
               displayTicker={displayTicker} headlineOf={headlineOf} />
           </Suspense>
         </div>
