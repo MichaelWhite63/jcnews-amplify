@@ -9,11 +9,11 @@ const app = readFileSync(new URL('../../App.tsx', import.meta.url), 'utf8')
 
 const navLabels = (volume: boolean) => navGroups(volume).flat().map(i => i.label)
 
-test('one heatmap item, Heatmap, between Timeline and Volume; none with the flag off', () => {
+test('one heatmap item, Heatmap, after Watchlist before the macro group; none with the flag off', () => {
   const on = navLabels(true)
   assert.deepEqual(on.filter(l => l.includes('Heatmap')), ['Heatmap'])
   const i = on.indexOf('Heatmap')
-  assert.deepEqual([on[i - 1], on[i + 1]], ['Timeline', 'Volume'])
+  assert.deepEqual([on[i - 1], on[i + 1]], ['Watchlist', 'Oil'])
   assert.deepEqual(navLabels(false).filter(l => l.includes('Heatmap')), [])
 })
 

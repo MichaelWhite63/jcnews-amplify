@@ -13,17 +13,18 @@ export interface NavItem {
 
 /** The menu's groups, in order. Heatmap and Volume are present only with the Volume page on. */
 export function navGroups(volumeOn: boolean): NavItem[][] {
-  const volumeItems: NavItem[] = [
-    { view: 'watchlist_heatmap3', label: 'Heatmap', unreadKey: 'watchlist_heatmap3' },
-    { view: 'volume', label: 'Volume', unreadKey: 'volume' },
-    { view: 'sector_map', label: 'Sector Map' },
-  ]
   return [
     [
       { view: 'db', label: 'Equity News' },
-      { view: 'interest_list', label: 'Watchlist', unreadKey: 'interest_list' },
       { view: 'watchlist_timeline', label: 'Timeline', unreadKey: 'watchlist_timeline' },
-      ...(volumeOn ? volumeItems : []),
+      ...(volumeOn ? [
+        { view: 'volume' as const, label: 'Volume', unreadKey: 'volume' },
+        { view: 'sector_map' as const, label: 'Sector Map' },
+      ] : []),
+      { view: 'interest_list', label: 'Watchlist', unreadKey: 'interest_list' },
+      ...(volumeOn ? [
+        { view: 'watchlist_heatmap3' as const, label: 'Heatmap', unreadKey: 'watchlist_heatmap3' },
+      ] : []),
     ],
     [
       { view: 'oil_news', label: 'Oil', unreadKey: 'oil' },
