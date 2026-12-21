@@ -7,9 +7,7 @@ export interface DjFields {
   djTakeId?: string | null
   djHot?: boolean | null
   djCorrected?: boolean | null
-  djTemp?: boolean | null
   djDisplayTime?: string | null
-  djCodes?: string | null
 }
 
 type Take = DjFields & { id: number; publishedDate: string; ticker?: string }
@@ -119,7 +117,5 @@ export const pickDj = (a: any): DjFields => ({
   djTakeId:          a?.djTakeId ?? null,
   djHot:             a?.djHot ?? null,
   djCorrected:       a?.djCorrected ?? null,
-  djTemp:            a?.djTemp ?? null,
   djDisplayTime:     a?.djDisplayTime ?? null,
-  djCodes:           a?.djCodes ?? null,
 })

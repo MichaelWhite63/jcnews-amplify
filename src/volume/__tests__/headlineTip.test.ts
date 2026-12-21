@@ -14,8 +14,8 @@ const at = (minAgo: number) => new Date(NOW_MS - minAgo * 60000).toISOString()
 const row = (id: number, ticker: string, importance: string, minAgo: number, headline: string, over: Partial<NewsArticle> = {}): NewsArticle => ({
   id, ticker, headline, summary: '', article: '', publishedDate: at(minAgo), source: 'Reuters', url: '',
   importance, category: 'MKTS',
-  djAccessionNumber: null, djSeq: null, djTakeId: null, djHot: null, djCorrected: null, djTemp: null,
-  djDisplayTime: null, djCodes: null, ...over,
+  djAccessionNumber: null, djSeq: null, djTakeId: null, djHot: null, djCorrected: null,
+  djDisplayTime: null, ...over,
 })
 const WIN30 = NOW_MS - 30 * 60000
 const tips = (rows: NewsArticle[], ticker: string, since = WIN30) => {

@@ -54,8 +54,8 @@ const at = (minAgo: number) => new Date(NOW_MS - minAgo * 60000).toISOString()
 const row = (id: number, ticker: string, importance: string, minAgo: number, headline: string): NewsArticle => ({
   id, ticker, headline, summary: '', article: '', publishedDate: at(minAgo), source: 'Dow Jones', url: '',
   importance, category: 'MKTS',
-  djAccessionNumber: null, djSeq: null, djTakeId: null, djHot: null, djCorrected: null, djTemp: null,
-  djDisplayTime: null, djCodes: null,
+  djAccessionNumber: null, djSeq: null, djTakeId: null, djHot: null, djCorrected: null,
+  djDisplayTime: null,
 })
 
 export const FEED: NewsArticle[] = [

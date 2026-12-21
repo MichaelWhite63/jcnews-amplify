@@ -125,7 +125,7 @@ test('"News + Vol" from the page\'s own stories: a flagged name with a High/Medi
   const story = (id: number, minAgo: number, importance: string) => ({
     id, ticker: flagged, headline: `Story ${id}`, summary: '', article: '', source: 'Dow Jones', url: '', importance, category: '',
     publishedDate: new Date(p.nowMs - minAgo * 60000).toISOString(), djAccessionNumber: null, djSeq: null, djTakeId: null,
-    djHot: null, djCorrected: null, djTemp: null, djDisplayTime: null, djCodes: null,
+    djHot: null, djCorrected: null, djDisplayTime: null,
   })
   const withNews = renderToStaticMarkup(<VolumePage {...p} interestFeed={[story(1, 45, '2')]} />)
   assert.match(withNews, /<span class="vol-signal solid" title="High story at \d+:\d\d (AM|PM) ET\. Vol (\d+(\.\d)?x since \d+:\d\d (AM|PM) headline|since headline: no baseline)\.">News<\/span>/)

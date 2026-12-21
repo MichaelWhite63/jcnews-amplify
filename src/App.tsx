@@ -15,6 +15,7 @@ import { applyTickerSearch } from './viewer/tickerSearch'
 import NavMenu, { type NavView } from './NavMenu'
 import StoryDetail, { DjMarkers } from './StoryDetail'
 import { type NewsArticle, displayTimeOf, formatET, pickDj, prependTake } from './djStory'
+import { getTickerNews, getStoryTakes, onNewArticle } from './newsQueries'
 import { isNewArticle, NEW_ARTICLE_TICK_MS } from './newArticle'
 import { groupStories } from './watchlistGroups'
 import { parseStaticWatchlist } from './staticWatchlist'
@@ -322,7 +323,7 @@ function App() {
         const batch = missing.slice(i, i + BACKFILL_BATCH_SIZE)
         const results = await Promise.allSettled(
           batch.map(async (t) => {
-            const { data: result, errors } = await client.queries.getTickerNews({
+            const { data: result, errors } = await getTickerNews({
               ticker: t,
               limit: 5,
               ...(allowedSources !== undefined && { allowedSources }),
@@ -382,17 +383,10 @@ function App() {
   useEffect(() => {
     let sub: any
     try {
-      const observable = (client as any).subscriptions?.onNewArticle?.(authOpts())
-      console.log('[sub] observable:', observable)
-      if (!observable) {
-        console.warn('[sub] onNewArticle not available on client.subscriptions')
-        return
-      }
+      const observable = onNewArticle(authOpts())
       sub = observable.subscribe({
         next: (raw: any) => {
-          console.log('[sub] raw payload:', JSON.stringify(raw))
           const article = raw?.data?.onNewArticle ?? raw?.onNewArticle ?? raw
-          console.log('[sub] article:', article)
           if (!article || typeof article !== 'object') return
           if (allowedSources !== undefined && article.source &&
               !allowedSources.includes(article.source)) return
@@ -416,7 +410,6 @@ function App() {
 
           const key: string = article.screen || article.ticker
           if (!key) return
-          console.log('[sub] key:', key, '| active:', activeScreenKeyRef.current)
 
           const macroScreens = Object.values(VIEW_TO_SCREEN_KEY)
           if (article.screen && macroScreens.includes(article.screen)) {
@@ -464,7 +457,6 @@ function App() {
         },
         error: (err: any) => console.error('[sub] error:', JSON.stringify(err, null, 2), err),
       })
-      console.log('[sub] subscribed:', sub)
     } catch (e) {
       console.error('[sub] setup error:', e)
     }
@@ -669,7 +661,7 @@ function App() {
       return
     }
     try {
-      const { data: result, errors } = await client.queries.getTickerNews({
+      const { data: result, errors } = await getTickerNews({
         ticker: tickerValue,
         limit: 10,
         ...(sources !== undefined && { allowedSources: sources }),
@@ -752,7 +744,7 @@ function App() {
   }
 
   const loadChain = async (accessionNumber: string, takeId?: string | null): Promise<NewsArticle[]> => {
-    const { data: rows, errors } = await client.queries.getStoryTakes({
+    const { data: rows, errors } = await getStoryTakes({
       accessionNumber,
       ...(takeId ? { takeId } : {}),
       ...(allowedSources !== undefined && { allowedSources }),
@@ -826,7 +818,7 @@ function App() {
     setActiveView('volume')
   }
   const loadTickerNewsForVolume = async (t: string): Promise<NewsArticle[]> => {
-    const { data: result, errors } = await client.queries.getTickerNews({
+    const { data: result, errors } = await getTickerNews({
       ticker: t,
       limit: 10,
       ...(allowedSources !== undefined && { allowedSources }),
