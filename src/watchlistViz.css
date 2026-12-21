@@ -49,16 +49,16 @@
 }
 .viz-lanes.has-metrics { min-width: 1032px; }
 .viz-lanes.has-metrics .viz-lane { grid-template-columns: 220px minmax(0, 1fr) minmax(0, 1fr); }
-.viz-lanes.has-metrics .viz-tk { display: flex; align-items: center; gap: 0.5rem; padding-right: 0.5rem; }
-.viz-lanes.has-metrics .viz-tk > :first-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-.viz-metrics { display: inline-flex; align-items: center; gap: 0.45rem; flex: none; font-size: 0.875rem; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default; }
-.viz-vol { display: inline-flex; align-items: center; justify-content: center; padding: 0.08rem 0.55rem; border: 1.5px solid currentColor; border-radius: 999px; background: transparent; font-size: 0.8125rem; font-weight: 700; line-height: 1.35; white-space: nowrap; }
+.viz-lanes.has-metrics .viz-tk { display: grid; grid-template-columns: 3.8rem minmax(0, 1fr); align-items: center; column-gap: 0.45rem; padding-right: 0.5rem; }
+.viz-lanes.has-metrics .viz-tk > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.viz-metrics { display: grid; grid-template-columns: 3.6rem 3.8rem; align-items: center; column-gap: 0.45rem; font-size: 0.875rem; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default; }
+.viz-vol { grid-column: 1; justify-self: center; min-width: 3.3rem; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; padding: 0.08rem 0.5rem; border: 1.5px solid currentColor; border-radius: 999px; background: transparent; font-size: 0.8125rem; font-weight: 700; line-height: 1.35; white-space: nowrap; }
 .viz-vol.vol-t0 { color: var(--text-primary); border-color: rgba(148, 163, 184, 0.7); background: rgba(148, 163, 184, 0.08); }
 .viz-vol.vol-t0.dim { color: var(--text-primary); border-color: rgba(148, 163, 184, 0.6); background: rgba(148, 163, 184, 0.06); }
 .viz-vol.vol-t1 { color: var(--vol-t1); }
 .viz-vol.vol-t2 { background: var(--vol-t2); border-color: var(--vol-t2); color: var(--vol-on-t2); }
 .viz-vol.vol-t3 { background: transparent; color: var(--vol-t3); }
-.viz-pct { font-size: 0.875rem; font-weight: 600; }
+.viz-pct { grid-column: 2; text-align: right; font-size: 0.875rem; font-weight: 600; }
 .viz-up { color: var(--viz-up); }
 .viz-down { color: var(--viz-down); }
 .viz-flat { color: var(--text-secondary); }
