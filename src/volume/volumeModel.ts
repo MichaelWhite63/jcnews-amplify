@@ -5,7 +5,7 @@ import type {
   CurvePoint, VolumeAlert, VolumeBatch, VolumeSnapshot, VolumeStatus,
 } from '../../amplify/functions/volume-ingest/types'
 import {
-  addCurvePoint, CLOSE_MIN, etParts, mergeLatest, newerStatus, OPEN_MIN, SCORING_START_MIN,
+  addCurvePoint, CLOSE_MIN, etParts, etToUtcMs, mergeLatest, newerStatus, OPEN_MIN, SCORING_START_MIN,
 } from '../../amplify/functions/volume-ingest/volumeCore'
 
 export type { CurvePoint, VolumeAlert, VolumeBatch, VolumeSnapshot, VolumeStatus }
@@ -442,6 +442,8 @@ export interface RowQuery {
   marketLimit: number
   /** "% Chg" sort: the change to sort by (before the open today's pre-market change, preMarketPrice.dayChangeNow). Absent: alert.pctChange. */
   pctOf?: (ticker: string) => number | null
+  /** Start of the analysis window (SINCE control). Absent or 'open': the 09:30 open, the original behaviour. */
+  since?: VolumeSince
 }
 
 export interface VolRow {
@@ -465,6 +467,15 @@ export interface VolRow {
   relative: number | null
   /** Combined news + volume label for flagged rows (section 3.3). */
   signal: 'newsvol' | 'unexplained' | null
+  /**
+   * SINCE window (null / absent: since the open). When set, ratio, flagged, tier, thin, crossedAtMs, dollarVol and
+   * spikes describe the window from sinceMin to now, and window* hold the window's volumes.
+   */
+  sinceMin?: number | null
+  /** Volume traded since sinceMin (null: since the open, or no data in the window). */
+  windowCumVol?: number | null
+  /** Normal (20-day baseline) volume for the same window. */
+  windowBaseCumVol?: number | null
 }
 
 export const marketTilt = (st: VolumeStatus | null) => {
@@ -482,7 +493,8 @@ export function spikesByTicker(spikes: VolumeAlert[]): Map<string, VolumeAlert[]
   return m
 }
 
-export function buildRow(s: FeedState, ticker: string, watch: Set<string>, spikeMap: Map<string, VolumeAlert[]>): VolRow {
+export function buildRow(s: FeedState, ticker: string, watch: Set<string>, spikeMap: Map<string, VolumeAlert[]>, sinceMin: number | null = null): VolRow {
+  if (sinceMin !== null) return buildSinceRow(s, ticker, watch, spikeMap, sinceMin)
   const alert = s.latest.get(ticker) ?? null
   const ratio = alert?.cumRatio ?? null
   const isWatch = watch.has(ticker)
@@ -501,6 +513,132 @@ export function buildRow(s: FeedState, ticker: string, watch: Set<string>, spike
     crossedAtMs, dollarVol, news,
     relative: relativeMode && ratio !== null && median ? ratio / median : null,
     signal: flagged ? (news ? 'newsvol' : 'unexplained') : null,
+  }
+}
+
+// ── SINCE: volume analysis from a time other than the open ───────────────────
+
+/**
+ * SINCE control: 'open' (09:30, default), 'last1h' (rolling hour before the latest data), or a fixed start as minutes
+ * since 00:00 ET in 5-minute steps (600 = 10:00 AM, 660 = 11:00 AM, ...).
+ */
+export type VolumeSince = 'open' | 'last1h' | number
+
+/** Selectable fixed starts: 09:35 through 15:55 ET. */
+export const SINCE_FIRST_MIN = OPEN_MIN + 5
+export const SINCE_LAST_MIN = CLOSE_MIN - 5
+export const SINCE_CHOICES: number[] = Array.from({ length: (SINCE_LAST_MIN - SINCE_FIRST_MIN) / 5 + 1 }, (_, i) => SINCE_FIRST_MIN + i * 5)
+
+/** "11:00 AM" for minutes since 00:00 ET. */
+export function fmtMinEt(m: number): string {
+  const h = Math.floor(m / 60), mm = m % 60
+  return `${h % 12 || 12}:${String(mm).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`
+}
+
+/** Minute of day (ET) of the latest data: the detector status clock, else the newest latest-event minute. */
+export function latestDataMin(s: FeedState): number | null {
+  const asOf = s.status ? Date.parse(s.status.asOf) : NaN
+  if (Number.isFinite(asOf)) return etParts(asOf).minute
+  let m: number | null = null
+  for (const a of s.latest.values()) if (a.minuteEt !== null && (m === null || a.minuteEt > m)) m = a.minuteEt
+  return m
+}
+
+/**
+ * The window start a SINCE choice means, or null for "since the open" (the original behaviour). 'last1h' is 60 minutes
+ * before the latest data, snapped down to a 5-minute mark and never before 09:30; within the first hour after the open
+ * it is the open itself (null).
+ */
+export function effectiveSinceMin(since: VolumeSince | undefined, latestMin: number | null): number | null {
+  if (since === undefined || since === 'open') return null
+  if (since === 'last1h') {
+    if (latestMin === null || latestMin <= OPEN_MIN + 60) return null
+    const m = Math.max(OPEN_MIN, Math.floor((latestMin - 60) / 5) * 5)
+    return m <= OPEN_MIN ? null : m
+  }
+  return Number.isFinite(since) ? since : null
+}
+
+/** Short label for a SINCE choice: "open", "11:00 AM", or "Last 1h · 2:55 PM" (the resolved start). */
+export function sinceLabel(since: VolumeSince, sinceMin: number | null): string {
+  if (since === 'open' || sinceMin === null) return since === 'last1h' ? 'Last 1h' : 'open'
+  if (since === 'last1h') return `Last 1h · ${fmtMinEt(sinceMin)}`
+  return fmtMinEt(sinceMin)
+}
+
+/** Last curve point at or before minute (points sorted by m), or null. */
+function anchorAt(points: CurvePoint[], minute: number): CurvePoint | null {
+  let a: CurvePoint | null = null
+  for (const p of points) { if (p.m <= minute) a = p; else break }
+  return a
+}
+
+/**
+ * Curve rebased to a SINCE start: the original points when sinceMin is null; otherwise (sinceMin, 0, 0) followed by
+ * every later point minus the anchor (the last point at or before sinceMin). No anchor: no points.
+ */
+export function rebaseCurve(points: CurvePoint[], sinceMin: number | null): { points: CurvePoint[]; anchor: CurvePoint | null } {
+  if (sinceMin === null) return { points, anchor: null }
+  const anchor = anchorAt(points, sinceMin)
+  if (!anchor) return { points: [], anchor: null }
+  return {
+    anchor,
+    points: [
+      { m: sinceMin, cum: 0, base: 0 },
+      ...points.filter(p => p.m > sinceMin).map(p => ({ m: p.m, cum: Math.max(0, p.cum - anchor.cum), base: Math.max(0, p.base - anchor.base) })),
+    ],
+  }
+}
+
+const spikeMinute = (sp: VolumeAlert): number | null =>
+  sp.minuteEt ?? (Number.isFinite(Date.parse(sp.detectedAt)) ? etParts(Date.parse(sp.detectedAt)).minute : null)
+
+/** buildRow for a SINCE window: volumes and ratio measured from the anchor at sinceMin. */
+function buildSinceRow(s: FeedState, ticker: string, watch: Set<string>, spikeMap: Map<string, VolumeAlert[]>, sinceMin: number): VolRow {
+  const alert = s.latest.get(ticker) ?? null
+  const isWatch = watch.has(ticker)
+  const threshold = thresholdFor(isWatch).on
+  const news = alert?.newsPrior120m === true
+  const curve = s.curves.get(ticker) ?? []
+  const spikes = (spikeMap.get(ticker) ?? []).filter(sp => { const m = spikeMinute(sp); return m !== null && m >= sinceMin })
+  const anchor = anchorAt(curve, sinceMin)
+  const lastPt = curve.length ? curve[curve.length - 1] : null
+  const latestMin = alert?.minuteEt ?? lastPt?.m ?? null
+  const latestCum = alert?.cumVol ?? lastPt?.cum ?? null
+  const latestBase = alert?.baseCumVol ?? lastPt?.base ?? null
+  const none = (): VolRow => ({
+    ticker, alert, ratio: null, isWatch, flagged: false, tier: 0, threshold, noData: true, thin: false, spikes,
+    crossedAtMs: null, dollarVol: null, news, relative: null, signal: null,
+    sinceMin, windowCumVol: null, windowBaseCumVol: null,
+  })
+  // No anchor before the start (never subtract 0: that would report the whole day as window volume), nothing after the
+  // start yet, or no baseline growth in the window.
+  if (!anchor || latestMin === null || latestMin <= sinceMin || latestCum === null || latestBase === null) return none()
+  const deltaBase = latestBase - anchor.base
+  if (!(deltaBase > 0)) return none()
+  const deltaCum = Math.max(0, latestCum - anchor.cum)
+  const ratio = deltaCum / deltaBase
+  const flagged = ratio >= threshold
+  let crossedAtMs: number | null = null
+  const date = s.sessionDate ?? (alert ? etParts(Date.parse(alert.detectedAt)).date : null)
+  for (const p of curve) {
+    if (p.m <= sinceMin) continue
+    const db = p.base - anchor.base
+    if (db > 0 && Math.max(0, p.cum - anchor.cum) / db >= threshold) {
+      crossedAtMs = date ? etToUtcMs(date, p.m) : null
+      break
+    }
+  }
+  if (crossedAtMs === null && flagged && alert) crossedAtMs = Date.parse(alert.detectedAt)
+  const { median, relativeMode } = marketTilt(s.status)
+  return {
+    ticker, alert, ratio, isWatch, flagged, tier: tierOf(ratio), threshold, noData: false,
+    thin: deltaBase < THIN_BASE, spikes, crossedAtMs,
+    dollarVol: alert?.price != null ? alert.price * deltaCum : null,
+    news,
+    relative: relativeMode && median ? ratio / median : null,
+    signal: flagged ? (news ? 'newsvol' : 'unexplained') : null,
+    sinceMin, windowCumVol: deltaCum, windowBaseCumVol: deltaBase,
   }
 }
 
@@ -546,14 +684,15 @@ export function selectRows(s: FeedState, watch: Set<string>, q: RowQuery): RowSe
   const spikeMap = q.spikes === 'on' ? spikesByTicker(s.spikes) : new Map<string, VolumeAlert[]>()
   const cmp = compareRows(q.sort, q.pctOf)
   const keep = (r: VolRow) => passesNews(r, q.news) && matchesSearch(r, q.search)
+  const sinceMin = effectiveSinceMin(q.since, latestDataMin(s))
   if (q.scope === 'watchlist') {
-    const all = [...watch].map(t => buildRow(s, t, watch, spikeMap)).filter(keep)
+    const all = [...watch].map(t => buildRow(s, t, watch, spikeMap, sinceMin)).filter(keep)
     const main = all.filter(r => r.flagged || r.spikes.length > 0)
       .sort((a, b) => (Number(b.flagged) - Number(a.flagged)) || cmp(a, b))
     const quiet = q.show === 'flagged' ? [] : all.filter(r => !r.flagged && r.spikes.length === 0).sort(cmp)
     return { rows: q.show === 'flagged' ? main.filter(r => r.flagged) : main, quiet, marketTotal: 0 }
   }
-  const all = [...s.latest.keys()].map(t => buildRow(s, t, watch, spikeMap))
+  const all = [...s.latest.keys()].map(t => buildRow(s, t, watch, spikeMap, sinceMin))
     .filter(r => keep(r) && (q.show === 'all' || r.flagged))
     .sort(cmp)
   return { rows: all.slice(0, Math.max(0, Math.min(q.marketLimit, MARKET_KEEP))), quiet: [], marketTotal: all.length }

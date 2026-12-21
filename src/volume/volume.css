@@ -62,6 +62,12 @@
 .vol { padding-bottom: 4rem; }
 .vol .viz-controls { row-gap: 0.5rem; }
 .vol-search { width: 6.5rem; min-height: 32px; padding: 0 0.5rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-secondary); color: var(--text-primary); font: inherit; font-size: 0.8125rem; text-transform: uppercase; }
+/* SINCE control: start time for the volume analysis (Open = 09:30 ET) */
+.vol-since .viz-seg button { padding: 0 0.6rem; }
+.vol-since-select { min-height: 32px; padding: 0 0.4rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-secondary); color: var(--text-primary); font: inherit; font-size: 0.8125rem; color-scheme: dark; }
+:root.light .vol-since-select { color-scheme: light; }
+@media (prefers-color-scheme: light) { :root:not(.dark) .vol-since-select { color-scheme: light; } }
+.vol-since-note { margin: 0; color: var(--text-secondary); font-size: 0.8125rem; }
 .vol-banner { margin: 0; padding: 0.6rem 1rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); color: var(--text-secondary); font-size: 0.875rem; }
 .vol-banner--stale { border-color: #f59e0b; color: #fbbf24; }
 :root.light .vol-banner--stale { color: #92400e; }

@@ -6,9 +6,9 @@ import { fmtTimeET, Segmented } from '../WatchlistTimeline'
 import type { VolumeFeed } from './useVolumeFeed'
 import { useSavedSetting } from './useSavedSetting'
 import {
-  barFillClass, barFraction, BAR_CAP, buildRow, normTicker, fmtClockEt, fmtRatio, fmtVol, MARKET_KEEP, MARKET_PAGE, RESORT_MS,
-  selectRows, spikeLabel, spikesByTicker, stableOrder, TIER_NAME,
-  type FeedState, type NewsFilter, type Phase, type RowQuery, type Scope, type ShowFilter, type SortKey, type SpikeFilter, type VolRow,
+  barFillClass, barFraction, BAR_CAP, buildRow, effectiveSinceMin, fmtMinEt, latestDataMin, normTicker, fmtClockEt, fmtRatio, fmtVol, MARKET_KEEP, MARKET_PAGE,
+  rebaseCurve, RESORT_MS, selectRows, SINCE_CHOICES, sinceLabel, spikeLabel, spikesByTicker, stableOrder, TIER_NAME,
+  type FeedState, type NewsFilter, type Phase, type RowQuery, type Scope, type ShowFilter, type SortKey, type SpikeFilter, type VolRow, type VolumeSince,
 } from './volumeModel'
 import { SpikeFeed, VolumeHeatmap, VolumeSparkline } from './volumeParts'
 import { devSourceWarning } from './volumeSource'
@@ -40,6 +40,32 @@ const SPIKES: [SpikeFilter, string][] = [['on', 'On'], ['off', 'Off']]
 const NEWS: [NewsFilter, string][] = [['any', 'Any'], ['with', 'With news'], ['without', 'No news']]
 const SORTS: [SortKey, string][] = [['ratio', 'Ratio'], ['crossed', 'Crossed'], ['dollar', '$ Vol'], ['pct', '% Chg'], ['az', 'A-Z'], ['news', 'News first']]
 const ids = <T extends string>(o: [T, string][]) => o.map(([v]) => v)
+
+/** SINCE presets: Open (09:30), fixed starts, and the rolling last hour. Any other 5-minute start comes from the select. */
+const SINCE_PRESETS: [string, string][] = [['open', 'Open'], ['600', '10:00'], ['660', '11:00'], ['720', '12:00'], ['780', '1:00'], ['last1h', 'Last 1h']]
+const sinceFromKey = (k: string): VolumeSince => (k === 'open' || k === 'last1h' ? k : Number(k))
+
+/** SINCE control: preset buttons plus a compact select with every 5-minute start from 09:35 to 15:55 ET. */
+export function SinceControl({ value, onChange }: { value: VolumeSince; onChange: (v: VolumeSince) => void }) {
+  const key = String(value)
+  return (
+    <div className="viz-ctl vol-since" role="group" aria-label="Since">
+      <span className="viz-ctl-label">Since</span>
+      <div className="viz-seg">
+        {SINCE_PRESETS.map(([v, label]) => (
+          <button key={v} type="button" aria-pressed={key === v} onClick={() => onChange(sinceFromKey(v))}
+            title={v === 'open' ? 'Volume since the 09:30 ET open' : v === 'last1h' ? 'Volume over the last hour' : 'Volume since ' + label + ' ET'}>{label}</button>
+        ))}
+      </div>
+      <select className="vol-since-select" aria-label="Since time (ET)" title="Start time (ET), 5-minute steps"
+        value={typeof value === 'number' ? String(value) : ''}
+        onChange={(e) => { if (e.target.value) onChange(Number(e.target.value)) }}>
+        <option value="" disabled>{value === 'last1h' ? 'Last 1h' : 'Time…'}</option>
+        {SINCE_CHOICES.map(m => <option key={m} value={m}>{fmtMinEt(m)}</option>)}
+      </select>
+    </div>
+  )
+}
 
 const fmtAge = (ms: number) => (ms < 60000 ? `${Math.round(ms / 1000)}s ago` : `${Math.round(ms / 60000)}m ago`)
 
@@ -158,6 +184,7 @@ export default function VolumePage(p: VolumePageProps) {
   const [news, setNews] = useSavedSetting<NewsFilter>('volume.news', ids(NEWS), 'any')
   const [sort, setSort] = useSavedSetting<SortKey>('volume.sort', ids(SORTS), 'ratio')
   const [search, setSearch] = useState('')
+  const [since, setSince] = useState<VolumeSince>('open')
   const [marketLimit, setMarketLimit] = useState(MARKET_PAGE)
   const [selected, setSelected] = useState<string | null>(null)
   const [hovering, setHovering] = useState(false)
@@ -165,7 +192,9 @@ export default function VolumePage(p: VolumePageProps) {
   const listRef = useRef<HTMLUListElement>(null)
 
   // "% Chg": before the open today's pre-market change (or none), never yesterday's (preMarketPrice.ts).
-  const query: RowQuery = { scope, show, spikes, news, sort, search, marketLimit, pctOf: t => dayChangeNow(feed, t, nowMs) }
+  const query: RowQuery = { scope, show, spikes, news, sort, search, marketLimit, pctOf: t => dayChangeNow(feed, t, nowMs), since }
+  const sinceMin = effectiveSinceMin(since, latestDataMin(feed.state))
+  const sinceText = sinceLabel(since, sinceMin)
   const queryKey = JSON.stringify(query)
   const sel = useMemo(() => selectRows(feed.state, feed.watch, query), [feed.version, feed.watch, queryKey])
 
@@ -263,6 +292,7 @@ export default function VolumePage(p: VolumePageProps) {
         <Segmented label="Spikes" options={SPIKES} value={spikes} onChange={setSpikes} />
         <Segmented label="News" options={NEWS} value={news} onChange={setNews} />
         <Segmented label="Sort" options={SORTS} value={sort} onChange={setSort} />
+        <SinceControl value={since} onChange={setSince} />
         <label className="viz-ctl">
           <span className="viz-ctl-label">Find</span>
           <input className="vol-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Ticker" aria-label="Find ticker" />
@@ -279,6 +309,13 @@ export default function VolumePage(p: VolumePageProps) {
       </div>
 
       <Banner phase={phase} feed={feed} nowMs={nowMs} />
+      {since !== 'open' && (
+        <p className="vol-since-note">
+          {sinceMin !== null
+            ? 'Ratios, flags, crossing times and spikes measured since ' + sinceText + ' ET, not the 09:30 open.'
+            : 'Last 1h starts at the open this early in the session: showing volume since the 09:30 open.'}
+        </p>
+      )}
       <p className="vol-sr" aria-live="polite">{announce}</p>
 
       <div className="vol-layout">
@@ -314,7 +351,7 @@ export default function VolumePage(p: VolumePageProps) {
         </div>
 
         <aside className="viz-side vol-side">
-          {selected ? <Detail key={selected} ticker={selected} {...p} onClose={() => setSelected(null)} spikesOn={spikes === 'on'} recentNews={recentNews} />
+          {selected ? <Detail key={selected} ticker={selected} {...p} onClose={() => setSelected(null)} spikesOn={spikes === 'on'} recentNews={recentNews} since={since} />
             : <><h3>Details</h3><p className="viz-sub">Select a row for its volume curve, crossing times and news. Use the arrow keys to move between rows.</p></>}
         </aside>
       </div>
@@ -334,10 +371,15 @@ export default function VolumePage(p: VolumePageProps) {
 }
 
 /** Detail pane for one ticker (exported for the render test). */
-export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, renderStory, loadTickerNews, onOpenNews, onClose, spikesOn, recentNews }: VolumePageProps & {
-  ticker: string; onClose: () => void; spikesOn: boolean; recentNews?: NewsByTicker
+export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, renderStory, loadTickerNews, onOpenNews, onClose, spikesOn, recentNews, since: sinceProp }: VolumePageProps & {
+  ticker: string; onClose: () => void; spikesOn: boolean; recentNews?: NewsByTicker; since?: VolumeSince
 }) {
-  const row = buildRow(feed.state, ticker, feed.watch, spikesOn ? spikesByTicker(feed.state.spikes) : new Map())
+  const since = sinceProp ?? 'open'
+  const sinceMin = effectiveSinceMin(since, latestDataMin(feed.state))
+  const sinceText = sinceLabel(since, sinceMin)
+  const row = buildRow(feed.state, ticker, feed.watch, spikesOn ? spikesByTicker(feed.state.spikes) : new Map(), sinceMin)
+  const curve = feed.state.curves.get(ticker) ?? []
+  const shown = sinceMin !== null ? rebaseCurve(curve, sinceMin) : { points: curve, anchor: null }
   const sig = recentNews ? newsVolSignal(row, recentNews, feed, nowMs) : null
   const a = row.alert
   // Before the open: today's pre-market price and change, or the previous close with no change (preMarketPrice.ts).
@@ -376,11 +418,19 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
         {sig && <> {sig.title}</>}
         {row.thin && <> <span className="vol-tag">thin</span> small baseline, ratio is noisy.</>}
       </p>
-      <h4>Cumulative volume vs normal (today)</h4>
-      <VolumeSparkline points={feed.state.curves.get(ticker) ?? []} spikes={row.spikes} sessionDate={feed.state.sessionDate} ticker={displayTicker(ticker)} />
+      <h4>{sinceMin !== null ? 'Cumulative volume vs normal (since ' + sinceText + ')' : 'Cumulative volume vs normal (today)'}</h4>
+      <VolumeSparkline points={shown.points} spikes={row.spikes} sessionDate={feed.state.sessionDate} ticker={displayTicker(ticker)} />
       <p className="viz-sub">
-        {crossed.length ? `Crossed ${crossed.join(', ')} ET.` : 'Has not crossed 1.2x today.'}
-        {a && <> Volume {fmtVol(a.cumVol)} vs normal {fmtVol(a.baseCumVol)} by {fmtTimeET(Date.parse(a.detectedAt))}.</>}
+        {sinceMin === null ? <>
+          {crossed.length ? `Crossed ${crossed.join(', ')} ET.` : 'Has not crossed 1.2x today.'}
+          {a && <> Volume {fmtVol(a.cumVol)} vs normal {fmtVol(a.baseCumVol)} by {fmtTimeET(Date.parse(a.detectedAt))}.</>}
+        </> : row.noData ? 'No volume data since ' + sinceText + '.' : <>
+          {row.crossedAtMs !== null
+            ? 'Crossed ' + row.threshold.toFixed(1) + 'x at ' + fmtTimeET(row.crossedAtMs) + ' ET.'
+            : 'Has not crossed ' + row.threshold.toFixed(1) + 'x since ' + sinceText + '.'}
+          {' Volume ' + fmtVol(row.windowCumVol ?? null) + ' vs normal ' + fmtVol(row.windowBaseCumVol ?? null) + ' since ' + sinceText}
+          {a ? ' (by ' + fmtTimeET(Date.parse(a.detectedAt)) + ').' : '.'}
+        </>}
       </p>
       {row.spikes.length > 0 && (
         <ul className="vol-detail-spikes">
