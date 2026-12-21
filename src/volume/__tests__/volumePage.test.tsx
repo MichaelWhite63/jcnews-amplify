@@ -128,18 +128,18 @@ test('"News + Vol" from the page\'s own stories: a flagged name with a High/Medi
     djHot: null, djCorrected: null, djTemp: null, djDisplayTime: null, djCodes: null,
   })
   const withNews = renderToStaticMarkup(<VolumePage {...p} interestFeed={[story(1, 45, '2')]} />)
-  assert.match(withNews, /<span class="vol-signal solid" title="High story at \d+:\d\d (AM|PM) ET\. Vol (\d+(\.\d)?x since \d+:\d\d (AM|PM) headline|since headline: no baseline)\.">News \+ Vol<\/span>/)
+  assert.match(withNews, /<span class="vol-signal solid" title="High story at \d+:\d\d (AM|PM) ET\. Vol (\d+(\.\d)?x since \d+:\d\d (AM|PM) headline|since headline: no baseline)\.">News<\/span>/)
   assert.match(withNews, new RegExp(`aria-label="${flagged.replace(/ US$/, '')}, [^"]*High story at`))
   // (The fake detector sets its own news flag on some other rows: look at this name's row only.)
   const rowOf = (html: string) => html.match(new RegExp(`aria-label="${flagged.replace(/ US$/, '')},.*?</button>`, 's'))![0]
-  assert.match(rowOf(withNews), /News \+ Vol/)
+  assert.match(rowOf(withNews), /<span class="vol-signal solid"[^>]*>News<\/span>/)
   const old = renderToStaticMarkup(<VolumePage {...p} interestFeed={[story(2, 121, '2')]} />)
-  assert.ok(!rowOf(old).includes('News + Vol'), 'older than 120 min')
+  assert.ok(!rowOf(old).includes('vol-signal solid'), 'older than 120 min')
   const low = renderToStaticMarkup(<VolumePage {...p} interestFeed={[story(3, 10, '8')]} />)
-  assert.ok(!rowOf(low).includes('News + Vol'), 'Low stories do not count')
+  assert.ok(!rowOf(low).includes('vol-signal solid'), 'Low stories do not count')
   const detail = renderToStaticMarkup(<Detail {...p} interestFeed={[story(1, 45, '2')]} ticker={flagged} onClose={() => {}} spikesOn
     recentNews={recentStories([{ ticker: flagged, level: 'High', ms: p.nowMs - 45 * 60000 }], p.nowMs)} />)
-  assert.match(detail, /News \+ Vol/)
+  assert.match(detail, /<span class="vol-signal solid"[^>]*>News<\/span>/)
   assert.ok(!/caused|because of|driven by/i.test(withNews + detail))
   delete (globalThis as any).localStorage
   assert.deepEqual([...recentStories([

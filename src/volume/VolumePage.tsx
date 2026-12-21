@@ -243,8 +243,8 @@ export default function VolumePage(p: VolumePageProps) {
             {r.thin && <span className="vol-tag">thin</span>}
             {/* No "Unexplained vol": the detector never sets the news flag on cumulative-volume events (only spikes
                 carry it), so every flagged row would read "unexplained" even with a High story. Hidden (Dec 15). */}
-            {sig ? <span className="vol-signal solid" title={sig.title}>News + Vol</span>
-              : r.signal === 'newsvol' ? <span className="vol-signal solid">News + Vol</span>
+            {sig ? <span className="vol-signal solid" title={sig.title}>News</span>
+              : r.signal === 'newsvol' ? <span className="vol-signal solid">News</span>
               : r.news ? <span className="vol-news">News</span> : null}
           </span>
         </button>
@@ -372,7 +372,7 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
       </div>
       <p className="viz-sub">
         {row.isWatch ? 'On your watchlist: flagged at 1.2x.' : 'Not on your watchlist: flagged at 2.0x.'}
-        {(sig || row.signal === 'newsvol') && <> <span className="vol-signal solid" title={sig?.title}>News + Vol</span></>}
+        {(sig || row.signal === 'newsvol') && <> <span className="vol-signal solid" title={sig?.title}>News</span></>}
         {sig && <> {sig.title}</>}
         {row.thin && <> <span className="vol-tag">thin</span> small baseline, ratio is noisy.</>}
       </p>
