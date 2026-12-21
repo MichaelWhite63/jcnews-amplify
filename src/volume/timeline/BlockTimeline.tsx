@@ -12,8 +12,8 @@ import { useSavedSetting } from '../useSavedSetting'
 import type { VolumeFeed } from '../useVolumeFeed'
 import { BlockX } from './BlockX'
 import {
-  blockKey, blockLabel, blockMs, buildTimelineLanes, clusterOf, DEFAULT_LAYERS, DEFAULT_MIN_BLOCK, DEFAULT_ROWS, firstMarkMs, LAYERS,
-  MIN_BLOCKS, newsKey, ROWS, type TimelineLane,
+  blockKey, blockLabel, blockMs, buildTimelineLanes, clusterOf, DEFAULT_LAYERS, DEFAULT_MIN_BLOCK, firstMarkMs, LAYERS,
+  MIN_BLOCKS, newsKey, type TimelineLane,
 } from './blockModel'
 import { LaneMetrics } from './LaneMetrics'
 import { hasBlocksForDay } from './metricsModel'
@@ -44,7 +44,6 @@ export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTi
   const [filter, setFilter] = useState<LevelFilter>('all')
   const [layers, setLayers] = useSavedSetting('watchlistTimelineLayers', values(LAYERS), DEFAULT_LAYERS)
   const [minBlock, setMinBlock] = useSavedSetting('watchlistTimelineMinBlock', values(MIN_BLOCKS), DEFAULT_MIN_BLOCK)
-  const [rows, setRows] = useSavedSetting('watchlistTimelineBlockRows', values(ROWS), DEFAULT_ROWS)
   const [panel, setPanel] = useState<PanelState | null>(null)
   const [tip, setTip] = useState<Tip | null>(null)
   const closing = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -83,7 +82,7 @@ export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTi
   const xOf = (ms: number) => `${(((ms - startMs) / (endMs - startMs)) * 100).toFixed(2)}%`
   const ticks = timeTicks(startMs, endMs)
   const hidePrevVol = useMemo(() => hasBlocksForDay(blocks, nowMs), [blocks, nowMs])
-  const lanes = buildTimelineLanes(feed, blocks, { startMs, filter, layers, minShares, blockOnlyRows: rows === 'show' })
+  const lanes = buildTimelineLanes(feed, blocks, { startMs, filter, layers, minShares, blockOnlyRows: true })
 
   const selGroup = panel?.mark ? groupOf.get(panel.mark) : undefined
   const select = (lane: string, mark: string | null) => {
@@ -123,7 +122,6 @@ export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTi
           <Segmented label="Show" options={FILTERS} value={filter} onChange={setFilter} />
           <Segmented label="Layers" options={LAYERS} value={layers} onChange={setLayers} />
           <Segmented label="Min block" options={MIN_BLOCKS} value={minBlock} onChange={setMinBlock} />
-          <Segmented label="Block-only rows" options={ROWS} value={rows} onChange={setRows} />
         </div>
       </div>
       <div className="viz-legend">

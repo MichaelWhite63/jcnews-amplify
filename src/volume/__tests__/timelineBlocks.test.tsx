@@ -59,12 +59,12 @@ test('news dots are the same as in the news-only Timeline: classes, labels, late
 
 test('controls: defaults, options and saved choices', () => {
   const html = render()
-  assert.deepEqual(['Window', 'Show', 'Layers', 'Min block', 'Block-only rows'].map(l => pressed(html, l)), ['30 min', 'All', 'All', '≥ 50k sh', 'Show'])
+  assert.deepEqual(['Window', 'Show', 'Layers', 'Min block'].map(l => pressed(html, l)), ['30 min', 'All', 'All', '≥ 50k sh'])
   assert.ok(!html.includes('aria-label="Sort"'), 'lanes are always newest first')
-  const saved = render({ watchlistTimelineLayers: 'blocks', watchlistTimelineMinBlock: '25000', watchlistTimelineBlockRows: 'hide', watchlistTimelineWindow: 'session' })
-  assert.deepEqual(['Window', 'Layers', 'Min block', 'Block-only rows'].map(l => pressed(saved, l)), ['Session', 'Blocks only', '≥ 25k sh', 'Hide'])
-  assert.deepEqual(lanes(saved), ['AMD', 'NVDA'])
-  assert.equal(xs(saved).length, 4)
+  const saved = render({ watchlistTimelineLayers: 'blocks', watchlistTimelineMinBlock: '25000', watchlistTimelineWindow: 'session' })
+  assert.deepEqual(['Window', 'Layers', 'Min block'].map(l => pressed(saved, l)), ['Session', 'Blocks only', '≥ 25k sh'])
+  assert.deepEqual(lanes(saved), ['COIN', 'AMD', 'NVDA'])
+  assert.equal(xs(saved).length, 5)
   assert.ok(!/aria-label="NVDA, [^"]*High: /.test(saved), 'no dots with Blocks only')
 })
 
@@ -73,11 +73,11 @@ test('legend names every mark', () => {
   for (const t of ['Buy, lit', 'Buy, dark pool', 'Sell (dashed = dark pool)', 'Midpoint / unknown side', 'X size = shares']) assert.ok(legend.includes(t), t)
 })
 
-test('block-only lane: shown by default with its label, hidden by the toggle', () => {
+test('block-only lane: always shown with its label and no Block-only rows toggle', () => {
   const html = render()
   assert.deepEqual(lanes(html), ['COIN', 'AMD', 'NVDA'])
   assert.equal((html.match(/No news — blocks only/g) ?? []).length, 1)
-  assert.deepEqual(lanes(render({ watchlistTimelineBlockRows: 'hide' })), ['AMD', 'NVDA'])
+  assert.ok(!html.includes('Block-only rows'))
 })
 
 test('empty states', () => {
