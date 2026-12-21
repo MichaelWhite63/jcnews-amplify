@@ -1,7 +1,10 @@
 // Watchlist Timeline: the live volume and day price change beside a lane's ticker. Pure, no React.
 // The rules are Heatmap III's (viewModel.ts stripeFor / pctFor, boxPrice.ts), so both views show the same numbers.
 
+import type { BlockTrade } from '../../../amplify/functions/volume-ingest/blockTrades'
+import { etParts } from '../../../amplify/functions/volume-ingest/volumeCore'
 import { fmtDayChange } from '../../heatmapBadge'
+import { blockMs } from './blockModel'
 import { boxPriceFor, priceSentence } from '../boxPrice'
 import { dayChangeDir, type DayChangeDir } from '../boxDayChange'
 import { sessionBasis } from '../heatmap3/preMarket'
@@ -38,25 +41,48 @@ export function feedKey(state: Pick<FeedState, 'latest' | 'pre'>, ticker: string
 const isCount = (n: number | null | undefined): n is number => n != null && Number.isFinite(n) && n > 0
 const shares = (n: number) => Math.round(n).toLocaleString('en-US')
 
+/** True once at least one block trade from today's ET calendar date has arrived. */
+export function hasBlocksForDay(blocks: readonly BlockTrade[], nowMs: number): boolean {
+  if (!blocks.length) return false
+  const today = etParts(nowMs).date
+  return blocks.some(b => {
+    const ms = blockMs(b)
+    return Number.isFinite(ms) && etParts(ms).date === today
+  })
+}
+
+export interface LaneMetricsOpts {
+  /** When true and the volume feed is still showing the previous session, omit the prior-day volume pill. */
+  hidePrevVol?: boolean
+}
+
 /** What to show beside a lane's ticker; null = the ticker alone (feed off, no row, or nothing usable in it). */
-export function laneMetrics(feed: VolumeFeed | undefined, ticker: string, nowMs: number): LaneMetrics | null {
+export function laneMetrics(
+  feed: VolumeFeed | undefined,
+  ticker: string,
+  nowMs: number,
+  opts?: LaneMetricsOpts,
+): LaneMetrics | null {
   if (!feed?.enabled) return null
   const key = feedKey(feed.state, ticker)
   if (key === null) return null
 
   const ctx: ViewCtx = { state: feed.state, watch: feed.watch, phase: feed.phase, nowMs, basis: sessionBasis(feed, nowMs), seen: {} }
+  const suppressPrevVol = ctx.basis.prev && !!opts?.hidePrevVol
   const info = stripeFor(ctx, key)
   const alert = feed.state.latest.get(key)
-  const cumVol = isCount(alert?.cumVol) ? alert.cumVol : null
+  const cumVol = suppressPrevVol ? null : (isCount(alert?.cumVol) ? alert.cumVol : null)
   // A ratio that rounds to 0.0x would read as "no volume".
-  const vol = info.ratio !== null ? (info.ratio < 0.05 ? '<0.1x' : fmtRatio(info.ratio)) : cumVol !== null ? fmtVol(cumVol) : null
+  const vol = suppressPrevVol
+    ? null
+    : info.ratio !== null ? (info.ratio < 0.05 ? '<0.1x' : fmtRatio(info.ratio)) : cumVol !== null ? fmtVol(cumVol) : null
   const pct = pctFor(ctx, key)
   if (vol === null && pct === null) return null
 
   const quote = preMarketPriceFor(feed, key, nowMs)
   const normal = isCount(alert?.baseCumVol) ? ` (normal by then: ${shares(alert.baseCumVol)})` : ''
   const title = [
-    info.label,
+    suppressPrevVol ? '' : info.label,
     cumVol !== null ? `${shares(cumVol)} shares${normal}.` : '',
     priceSentence(boxPriceFor(feed, key, nowMs)),
     pct !== null ? `${changeLabel({ quote })} ${fmtDayChange(pct).num}.` : '',

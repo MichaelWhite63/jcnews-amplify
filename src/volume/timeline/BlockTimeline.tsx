@@ -16,6 +16,7 @@ import {
   MIN_BLOCKS, newsKey, ROWS, type TimelineLane,
 } from './blockModel'
 import { LaneMetrics } from './LaneMetrics'
+import { hasBlocksForDay } from './metricsModel'
 import { TipEntry } from './MarkDetails'
 import { TimelinePanel, type PanelState } from './TimelinePanel'
 import './timelineBlocks.css'
@@ -81,6 +82,7 @@ export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTi
   const endMs = latestMs
   const xOf = (ms: number) => `${(((ms - startMs) / (endMs - startMs)) * 100).toFixed(2)}%`
   const ticks = timeTicks(startMs, endMs)
+  const hidePrevVol = useMemo(() => hasBlocksForDay(blocks, nowMs), [blocks, nowMs])
   const lanes = buildTimelineLanes(feed, blocks, { startMs, filter, layers, minShares, blockOnlyRows: rows === 'show' })
 
   const selGroup = panel?.mark ? groupOf.get(panel.mark) : undefined
@@ -159,7 +161,7 @@ export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTi
                   <div className="viz-tk">
                     <button className="tlb-tk" aria-expanded={panel?.lane === lane.key} title={`Show ${displayTicker(lane.ticker)}'s headlines and blocks`}
                       onClick={() => select(lane.key, null)}>{displayTicker(lane.ticker)}</button>
-                    <LaneMetrics feed={volumeFeed} ticker={lane.ticker} nowMs={nowMs} />
+                    <LaneMetrics feed={volumeFeed} ticker={lane.ticker} nowMs={nowMs} hidePrevVol={hidePrevVol} />
                   </div>
                   <div className="viz-track">
                     {ticks.map(t => <span key={t} className="viz-grid" style={{ left: xOf(t) }} aria-hidden="true" />)}
