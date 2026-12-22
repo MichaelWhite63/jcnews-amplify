@@ -116,8 +116,8 @@ export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTi
 
   return (
     <div className="viz tlb">
-      <div className="viz-toolbar">
-        <div className="viz-controls">
+      <div className="viz-toolbar tlb-toolbar">
+        <div className="viz-controls tlb-controls">
           <Segmented label="Window" options={WINDOWS} value={win} onChange={setWin} />
           <Segmented label="Show" options={FILTERS} value={filter} onChange={setFilter} />
           <Segmented label="Layers" options={LAYERS} value={layers} onChange={setLayers} />
