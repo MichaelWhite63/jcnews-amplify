@@ -52,7 +52,7 @@ Labels used throughout: **[exists]** = verified in code, **[proposed]** = new in
 * `feed` = `interestFeed` in `App.tsx:133`. It is filled **only** by the live `onNewArticle` subscription
   (`App.tsx:240-330`, `setInterestFeed` at ~260) for tickers in `interestTickers`. It starts empty on every
   tab open, so the views say "No activity yet this session" after a reload (`EmptyFeed`, line 60-67).
-* `watching` = `interestTickers` (`App.tsx:124-132`): localStorage `interestTickers` (72 h window) merged with
+* `watching` = `interestTickers` (`App.tsx:124-132`): localStorage `interestTickers` (24 h window) merged with
   Valkey via `getTickersOfInterest` (`App.tsx:~364-384`). See section 5 for where the watchlist really lives.
 
 ### 1.4 Routing and navigation
@@ -117,7 +117,7 @@ lanes box, side panel, empty/hint), `.ticker-chip`, `.importance-badge` shapes, 
   counts flickering when a ratio hovers around the line. The detector already clears at 1.1 for 1.2.
 * These thresholds apply **everywhere**: page highlight, tab-title count, nav count, chips. There is no separate
   "attention level".
-* **Which watchlist? (decided)** The **viewer's own UI watchlist**: localStorage `interestTickers` (72 h window)
+* **Which watchlist? (decided)** The **viewer's own UI watchlist**: localStorage `interestTickers` (24 h window)
   plus the server list from `getTickersOfInterest` (`App.tsx:124-132`, `~364-384`). The **UI** decides
   membership and applies the threshold; the detector does not. The detector's boolean `onWatchlist` (union of
   all users' daily lists) is informational only: it tells the detector which symbols get the once-a-minute
@@ -515,7 +515,7 @@ The "watchlist" is the **ticker-of-interest list**, which is **per user, per day
 | Written when | a user's client (TraFix) calls Apollo `initialRelevance(s)` (`src/resolvers.ts:~220-240`); first time per user per day only | | |
 | Notification | SNS topic `sendTickerFromApolloServerToAmplify`, message `{event, email, symbol|symbols}`; Lambda `AWS_Lambda/readSNSTickersOfInterestThenWriteToAmplify` turns it into AppSync `notifyTickerOfInterest(email, ticker)` | per user | live event only, no history |
 | UI read (page load) | AppSync query `getTickersOfInterest(email)` -> `amplify/functions/valkey-query/handler.ts:35` (`SMEMBERS interestList:<email>`; email taken only from the verified session, guest and IAM callers refused) | per user | |
-| UI cache | browser localStorage key **`interestTickers`** = `[{ticker, ts}]`, kept 72 h (`App.tsx:124-132, 224-228, 372-381`) | per browser | 72 h |
+| UI cache | browser localStorage key **`interestTickers`** = `[{ticker, ts}]`, kept 24 h (`App.tsx:124-132, 224-228, 372-381`) | per browser | 24 h |
 | Not used | DB table `positions` (`database/position.ts`) exists but the call in `initialRelevances` is commented out | | dormant |
 
 Consequences for the detector:
@@ -526,7 +526,7 @@ Consequences for the detector:
   symbol when it is first requested, with no Apollo or UI change. After a restart it reloads its own saved
   watchlist file for the day.
 * The detector should treat a symbol as watched until local midnight ET and drop it after (matches the TTL).
-* A UI user may also have a ticker in localStorage that Valkey no longer holds (72 h vs midnight); those will
+* A UI user may also have a ticker in localStorage that Valkey no longer holds (24 h vs midnight); those will
   not get ticks. Decided: they are still shown, greyed, as "no volume data".
 * **Is it an aggregate of all user watchlists?** In effect yes, but only as a union computed by the reader:
   each `interestList:<email>` is one user's list for today, and there is no stored aggregate key.

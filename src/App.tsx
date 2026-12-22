@@ -19,6 +19,7 @@ import { getTickerNews, getStoryTakes, onNewArticle } from './newsQueries'
 import { isNewArticle, NEW_ARTICLE_TICK_MS } from './newArticle'
 import { groupStories } from './watchlistGroups'
 import { parseStaticWatchlist } from './staticWatchlist'
+import { recentStoredInterestTickers } from './interestTickersStorage'
 import { BACKFILL_BATCH_SIZE, BACKFILL_MAX_TICKERS, BACKFILL_WINDOW_MS, mergeBackfillArticles } from './watchlistBackfill'
 import { levelOf, passesLevel, type LevelFilter } from './watchlistViz'
 import WatchlistTimeline, { LEVEL_CLASS, Segmented } from './WatchlistTimeline'
@@ -204,10 +205,8 @@ function App() {
     }
     try {
       const stored = JSON.parse(localStorage.getItem('interestTickers') || '[]')
-      const cutoff = Date.now() - 72 * 60 * 60 * 1000
-      return stored
-        .filter((e: { ticker: string; ts: number }) => e.ts > cutoff)
-        .map((e: { ticker: string; ts: number }) => e.ticker)
+      // Keep saved watchlist entries from the last 24 hours only
+      return recentStoredInterestTickers(stored)
     } catch { return [] }
   })
   const [interestFeed, setInterestFeed] = useState<NewsArticle[]>([])
@@ -517,7 +516,7 @@ function App() {
           if (fromValkey.length > 0) {
             setInterestTickers(prev => {
               const merged = [...new Set([...prev, ...fromValkey])]
-              // Refresh localStorage entries for Valkey tickers so their 72h window is current
+              // Refresh localStorage entries for Valkey tickers so their 24h window is current
               try {
                 const stored: { ticker: string; ts: number }[] =
                   JSON.parse(localStorage.getItem('interestTickers') || '[]')
