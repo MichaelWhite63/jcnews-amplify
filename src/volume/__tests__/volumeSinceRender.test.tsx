@@ -58,15 +58,15 @@ test('SinceControl: a fixed time selects its preset and shows in the select; Las
   assert.match(c, /<option value="" disabled="" selected="">Last 1h<\/option>/)
 })
 
-test('Detail: since 11:00 rebases the heading and summary; Open keeps the original text', () => {
+test('Detail: since 11:00 marks the start in the heading and rebases the summary; Open keeps the original text', () => {
   const feed = simulatedFeed(13 * 60)
   const base = { ...props(feed), ticker: 'AAPL US', onClose: () => {}, spikesOn: true }
   const open = renderToStaticMarkup(<Detail {...base} />)
   assert.match(open, /Cumulative volume vs normal \(today\)/)
   const since = renderToStaticMarkup(<Detail {...base} since={660} />)
-  assert.match(since, /Cumulative volume vs normal \(since 11:00 AM\)/)
+  assert.match(since, /Cumulative volume vs normal \(full day · start 11:00 AM\)/)
   assert.match(since, /(Crossed 1\.2x at .* ET\.|Has not crossed 1\.2x since 11:00 AM\.|No volume data since 11:00 AM\.)/)
   if (!since.includes('No volume data since')) assert.match(since, /Volume .* vs normal .* since 11:00 AM/)
   const last = renderToStaticMarkup(<Detail {...base} since="last1h" />)
-  assert.match(last, /Cumulative volume vs normal \(since Last 1h · 12:00 PM\)/)
+  assert.match(last, /Cumulative volume vs normal \(full day · start Last 1h · 12:00 PM\)/)
 })

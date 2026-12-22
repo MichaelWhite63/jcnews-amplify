@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  applyBatch, applySnapshot, barFraction, chipFor, contrastRatio, cumAt, dayChangeOf, emptyFeed, fmtDayChange, formatTitle, isVolumePageEnabled,
+  applyBatch, applySnapshot, barFraction, BAR_BELOW_ONE, chipFor, contrastRatio, cumAt, dayChangeOf, emptyFeed, fmtDayChange, formatTitle, isVolumePageEnabled,
   marketPhase, nextFlag, pruneMarket, ratioBuckets, recomputeFlags, selectRows, sparkGeometry, stableOrder,
   tierOf, TIER_TEXT, titleCount, watchFlaggedCount, type FeedState, type RowQuery, type VolumeAlert,
   type VolumeBatch, type VolumeStatus,
@@ -81,13 +81,26 @@ test('tiers: 1.2 / 2 / 5 boundaries', () => {
   assert.deepEqual([null, 0.7, 1.19, 1.2, 1.99, 2, 4.99, 5, 12].map(tierOf), [0, 0, 0, 1, 1, 2, 2, 3, 3])
 })
 
-test('bar: square-root scale, capped at 6x', () => {
+test('bar: 0x..1.0x squeezed into the first 9%, square-root 1.0x..6x after, capped at 6x', () => {
   assert.equal(barFraction(0), 0)
+  assert.equal(barFraction(null), 0)
   assert.equal(barFraction(6), 1)
   assert.equal(barFraction(20), 1)
-  assert.ok(Math.abs(barFraction(1.5) - 0.5) < 1e-9, '1.5x is half the bar')
-  assert.ok(barFraction(1.2) > 0.4 && barFraction(5) < 0.95, 'both readable')
+  assert.ok(Math.abs(barFraction(1) - BAR_BELOW_ONE) < 1e-9, '1.0x at 9%')
+  assert.ok(BAR_BELOW_ONE <= 0.10, 'below 1.0x takes at most 10% (was ~41%)')
+  assert.ok(Math.abs(barFraction(0.5) - BAR_BELOW_ONE / 2) < 1e-9, 'below 1.0x linear in the narrow stretch')
+  // Above 1.0x the spacing keeps the old square-root shape, stretched over the remaining 91%.
+  const oldScale = (r: number) => Math.sqrt(Math.min(r, 6)) / Math.sqrt(6)
+  for (const r of [1.2, 1.5, 2, 3, 5]) {
+    const want = BAR_BELOW_ONE + (oldScale(r) - oldScale(1)) / (1 - oldScale(1)) * (1 - BAR_BELOW_ONE)
+    assert.ok(Math.abs(barFraction(r) - want) < 1e-9, String(r))
+  }
+  const xs = [0, 0.5, 0.9, 1, 1.1, 1.2, 1.5, 2, 2.4, 3, 4, 5, 6].map(barFraction)
+  for (let i = 1; i < xs.length; i++) assert.ok(xs[i] > xs[i - 1], 'monotonic')
+  assert.ok(barFraction(1.2) - barFraction(1) > 0.04, 'watchlist threshold clear of the 1.0x mark')
+  assert.ok(barFraction(2) - barFraction(1) > 0.2, 'market threshold clear of the 1.0x mark')
 })
+
 
 test('tier text colors meet 4.5:1 in both themes and step in lightness', () => {
   for (const theme of ['dark', 'light'] as const) {

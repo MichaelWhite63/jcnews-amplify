@@ -5,7 +5,7 @@ import { isNewArticle } from '../newArticle'
 import { timeTicks } from '../watchlistViz'
 import { fmtTimeET, Segmented } from '../WatchlistTimeline'
 import {
-  fmtRatio, HEAT_BUCKETS, ratioBuckets, sparkGeometry, spikeLabel, SPIKE_FEED, tierOf, TIER_NAME,
+  fmtMinEt, fmtRatio, HEAT_BUCKETS, ratioBuckets, sparkGeometry, spikeLabel, SPIKE_FEED, tierOf, TIER_NAME,
   type CurvePoint, type VolRow, type VolumeAlert,
 } from './volumeModel'
 
@@ -24,17 +24,33 @@ export interface SparkNews { flags: SparkFlag[]; bandFrom: number | null }
  * Cumulative volume today vs the normal (20-day) curve on a fixed 09:30-16:00 axis, with spike diamonds. `news`
  * (Watchlist Heatmap III only) adds story flags and a band; absent, the markup is exactly as before.
  */
-export function VolumeSparkline({ points, spikes, sessionDate, ticker, news }: {
+export function VolumeSparkline({ points, spikes, sessionDate, ticker, news, startMin = null }: {
   points: CurvePoint[]; spikes: VolumeAlert[]; sessionDate: string | null; ticker: string; news?: SparkNews
+  /** Volume page detail: the row's effective start time (minute ET) when it is after the open. Draws a vertical
+   *  start line with its time, and dims the part of the day before it. null / open: no marker. */
+  startMin?: number | null
 }) {
   if (points.length < 2) return <p className="viz-sub">Not enough data yet for a volume curve.</p>
   const g = sparkGeometry(points, spikes, W, H)
   const ticks = sessionDate ? timeTicks(etToUtcMs(sessionDate, OPEN_MIN), etToUtcMs(sessionDate, CLOSE_MIN), 5) : []
   const newsText = news && news.flags.length ? ` News: ${news.flags.map(f => f.label).join('; ')}.` : ''
+  const start = startMin !== null && startMin > OPEN_MIN && startMin < CLOSE_MIN ? startMin : null
+  const startX = start !== null ? g.xOf(start) : 0
+  const startText = start !== null ? fmtMinEt(start) : ''
+  // Label to the right of the line, or to its left when the start is late in the day.
+  const labelRight = startX < W * 0.75
   return (
     <figure className="vol-spark">
       <svg viewBox={`0 0 ${W} ${H}`} role="img"
-        aria-label={`${ticker}: cumulative volume today against normal. ${spikes.length} spike${spikes.length === 1 ? '' : 's'} today.${newsText}`}>
+        aria-label={`${ticker}: cumulative volume today against normal. ${spikes.length} spike${spikes.length === 1 ? '' : 's'} today.${start !== null ? ` Start time ${startText} ET marked.` : ''}${newsText}`}>
+        {start !== null && (
+          <g className="vol-spark-start">
+            <rect className="vol-spark-pre" x={0} y={0} width={startX.toFixed(1)} height={H} />
+            <line x1={startX.toFixed(1)} x2={startX.toFixed(1)} y1={0} y2={H} />
+            <text x={(labelRight ? startX + 4 : startX - 4).toFixed(1)} y={11} textAnchor={labelRight ? 'start' : 'end'}>{startText}</text>
+            <title>{`Start time ${startText} ET`}</title>
+          </g>
+        )}
         {news && news.bandFrom !== null && (
           <rect className="vol-spark-band" x={g.xOf(news.bandFrom).toFixed(1)} y={0}
             width={Math.max(0, g.xOf(points[points.length - 1].m) - g.xOf(news.bandFrom)).toFixed(1)} height={H} />

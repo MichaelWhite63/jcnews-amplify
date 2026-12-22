@@ -50,7 +50,6 @@ export const TIER_NAME: Record<Tier, string> = { 0: 'Normal', 1: 'Elevated', 2: 
 export const TIER_MARK: Record<Tier, string> = { 0: '', 1: '▲', 2: '▲▲', 3: '▲▲▲' }
 
 export const BAR_CAP = 6
-/** Bar length on a square-root scale from 0 to 6x (clipped), so 1.2x and 5x are both readable. 0..1. */
 /**
  * CSS fill class for a Volume page bullet bar: grey when below the row's flag threshold,
  * otherwise green for up, red for down, or neutral slate when flat / unknown.
@@ -61,9 +60,22 @@ export function barFillClass(flagged: boolean, pctChange: number | null | undefi
   return pctChange > 0 ? 'vol-bar-up' : 'vol-bar-down'
 }
 
+/**
+ * Share of the bar width given to 0x..1.0x. Rows on the list are at or above ~1.0x, so that stretch is squeezed to
+ * 9% (it was ~41% on the plain square-root scale); values below 1.0x scale linearly inside it.
+ */
+export const BAR_BELOW_ONE = 0.09
+/**
+ * Bar length 0..1: linear 0..1.0x over the first BAR_BELOW_ONE of the width, then the square-root scale from 1.0x
+ * to 6x (clipped) over the rest, so 1.2x and 5x stay readable. 1.0x sits at BAR_BELOW_ONE.
+ */
 export function barFraction(ratio: number | null): number {
   if (ratio === null || !(ratio > 0)) return 0
-  return Math.sqrt(Math.min(ratio, BAR_CAP)) / Math.sqrt(BAR_CAP)
+  const r = Math.min(ratio, BAR_CAP)
+  if (r <= 1) return r * BAR_BELOW_ONE
+  const root1 = 1 / Math.sqrt(BAR_CAP)
+  const t = (Math.sqrt(r) / Math.sqrt(BAR_CAP) - root1) / (1 - root1)
+  return BAR_BELOW_ONE + t * (1 - BAR_BELOW_ONE)
 }
 
 /** Text colors per tier, checked for 4.5:1 contrast on the card background in both themes (test). */

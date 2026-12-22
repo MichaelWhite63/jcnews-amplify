@@ -82,7 +82,11 @@
 
 .vol-layout { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
 .vol-main { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; }
-.vol-side { flex: 1 1 440px; }
+/* Wider than before: the detail box grows leftward into space freed by squeezing 0x..1x on the bars. Two classes,
+   to outrank the shared .viz-side { flex: 1 1 420px }, which loads later and used to win (the box was 420px). */
+.viz-side.vol-side { flex: 1 1 580px; }
+/* Narrower windows: keep the bar column readable (about 200px or more at 1200px). */
+@media (max-width: 1300px) { .viz-side.vol-side { flex-basis: 460px; } }
 .vol-side h3 { margin: 0; }
 .vol-side h4 { margin: 0.75rem 0 0.25rem; font-size: 0.8125rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-secondary); }
 
@@ -110,7 +114,7 @@
 .vol-crossed { color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .vol-newscol { display: flex; gap: 0.35rem; align-items: center; overflow: hidden; }
 
-/* Bullet bar: sqrt scale 0..6x, marks at 1.0x and at the row's threshold */
+/* Bullet bar: 0..1.0x squeezed into the first 9%, then sqrt scale to 6x; marks at 1.0x and at the row's threshold */
 .vol-bar { position: relative; display: block; height: 12px; border-radius: 3px; background: var(--vol-track); }
 .vol-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; }
 .vol-mark { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--text-secondary); }
@@ -157,6 +161,10 @@
 .vol-key { display: inline-block; width: 14px; height: 0; border-top: 2px solid var(--vol-t1); }
 .vol-key.base { border-top: 2px dashed var(--text-secondary); }
 .vol-key.above { height: 8px; border: 0; background: var(--vol-t1); opacity: 0.3; }
+/* Detail chart: vertical line at the row's start time (after the open), with the time beside it; earlier day dimmed */
+.vol-spark-start line { stroke: var(--vol-t2); stroke-width: 2; }
+.vol-spark-start text { fill: var(--vol-t1); font-size: 10px; font-weight: 700; paint-order: stroke; stroke: var(--bg-card); stroke-width: 3px; stroke-linejoin: round; }
+.vol-spark-pre { fill: var(--bg-card); opacity: 0.45; }
 .vol-detail-spikes { margin: 0.25rem 0; padding-left: 1rem; font-size: 0.8125rem; color: var(--text-secondary); }
 .vol-open-news { margin: 0.75rem 0 0; }
 

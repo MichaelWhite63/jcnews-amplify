@@ -65,7 +65,7 @@ test('Detail: an override rebases this ticker while the global SINCE is Open', (
   assert.match(html, /aria-pressed="true"[^>]*>11:00</)
   assert.ok(!/aria-pressed="true"[^>]*>Default</.test(html))
   assert.match(html, /Custom start: 11:00 AM ET \(global is Open\)\./)
-  assert.match(html, /Cumulative volume vs normal \(since 11:00 AM\)/)
+  assert.match(html, /Cumulative volume vs normal \(full day · start 11:00 AM\)/)
   assert.match(html, /(Crossed 1\.2x at .* ET\.|Has not crossed 1\.2x since 11:00 AM\.|No volume data since 11:00 AM\.)/)
   // Another ticker's override does not affect this one.
   const other = renderToStaticMarkup(<Detail {...detailBase} ticker="NVDA US" since="open" tickerSince={{ 'AAPL US': 660 }} />)
@@ -75,7 +75,7 @@ test('Detail: an override rebases this ticker while the global SINCE is Open', (
 
 test("Detail: 'open' override while the global SINCE is 11:00 shows the whole day for this ticker", () => {
   const global = renderToStaticMarkup(<Detail {...detailBase} ticker="AAPL US" since={660} tickerSince={{}} />)
-  assert.match(global, /Cumulative volume vs normal \(since 11:00 AM\)/)
+  assert.match(global, /Cumulative volume vs normal \(full day · start 11:00 AM\)/)
   const html = renderToStaticMarkup(<Detail {...detailBase} ticker="AAPL US" since={660} tickerSince={{ 'AAPL US': 'open' }} />)
   assert.match(html, /aria-pressed="true"[^>]*>Open</)
   assert.match(html, /Custom start: Open \(global is 11:00 AM\)\./)

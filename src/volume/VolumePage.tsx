@@ -7,7 +7,7 @@ import type { VolumeFeed } from './useVolumeFeed'
 import { useSavedSetting } from './useSavedSetting'
 import {
   barFillClass, barFraction, BAR_CAP, buildRow, effectiveSinceMin, fmtMinEt, latestDataMin, normTicker, fmtClockEt, fmtRatio, fmtVol, MARKET_KEEP, MARKET_PAGE,
-  loadTickerSince, rebaseCurve, RESORT_MS, resolveTickerSince, saveTickerSince, selectRows, SINCE_CHOICES, sinceChoiceText, sinceLabel,
+  loadTickerSince, RESORT_MS, resolveTickerSince, saveTickerSince, selectRows, SINCE_CHOICES, sinceChoiceText, sinceLabel,
   spikeLabel, spikesByTicker, stableOrder, TIER_NAME, volumeSinceBadge, withTickerSince,
   type FeedState, type NewsFilter, type Phase, type RowQuery, type Scope, type ShowFilter, type SortKey, type SpikeFilter, type TickerSinceMap,
   type VolRow, type VolumeSince,
@@ -427,7 +427,8 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
   const sinceText = sinceLabel(since, sinceMin)
   const row = buildRow(feed.state, ticker, feed.watch, spikesOn ? spikesByTicker(feed.state.spikes) : new Map(), sinceMin)
   const curve = feed.state.curves.get(ticker) ?? []
-  const shown = sinceMin !== null ? rebaseCurve(curve, sinceMin) : { points: curve, anchor: null }
+  // The chart always draws the full day (09:30 on); a start after the open is shown as a vertical line on it.
+  // The numbers below stay measured from the effective start time.
   const sig = recentNews ? newsVolSignal(row, recentNews, feed, nowMs) : null
   const a = row.alert
   // Before the open: today's pre-market price and change, or the previous close with no change (preMarketPrice.ts).
@@ -475,8 +476,8 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
           )}
         </div>
       )}
-      <h4>{sinceMin !== null ? 'Cumulative volume vs normal (since ' + sinceText + ')' : 'Cumulative volume vs normal (today)'}</h4>
-      <VolumeSparkline points={shown.points} spikes={row.spikes} sessionDate={feed.state.sessionDate} ticker={displayTicker(ticker)} />
+      <h4>{sinceMin !== null ? 'Cumulative volume vs normal (full day · start ' + sinceText + ')' : 'Cumulative volume vs normal (today)'}</h4>
+      <VolumeSparkline points={curve} spikes={row.spikes} sessionDate={feed.state.sessionDate} ticker={displayTicker(ticker)} startMin={sinceMin} />
       <p className="viz-sub">
         {sinceMin === null ? <>
           {crossed.length ? `Crossed ${crossed.join(', ')} ET.` : 'Has not crossed 1.2x today.'}
