@@ -181,3 +181,12 @@
 @media (prefers-reduced-motion: reduce) {
   .vol-row.new, .vol-spike-line.new, .vol-skeleton span { animation: none; }
 }
+
+/* Per-ticker start time: pill under the ticker on overridden rows, detail Start time control, Reset all */
+.vol-since-pill { display: block; width: fit-content; max-width: 100%; margin-top: 1px; padding: 0 0.35rem; border: 1px solid var(--vol-t2); border-radius: 999px; color: var(--vol-t1); font-size: 0.625rem; font-weight: 600; line-height: 1.4; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vol-ticker-since { display: flex; flex-direction: column; gap: 0.3rem; margin: 0.25rem 0 0.5rem; }
+.vol-ticker-since .vol-since { flex-wrap: wrap; }
+.vol-ticker-since .viz-seg { flex-wrap: wrap; }
+.vol-ticker-since .viz-seg button { padding: 0 0.5rem; min-height: 28px; }
+.vol-ticker-since .vol-since-select { min-height: 28px; }
+.vol-reset-all { margin-left: 0.35rem; padding: 0.1rem 0.55rem; font-size: 0.75rem; }

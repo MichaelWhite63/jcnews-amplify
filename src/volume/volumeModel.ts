@@ -444,6 +444,11 @@ export interface RowQuery {
   pctOf?: (ticker: string) => number | null
   /** Start of the analysis window (SINCE control). Absent or 'open': the 09:30 open, the original behaviour. */
   since?: VolumeSince
+  /**
+   * Per-ticker start times (keyed by the normalized ticker, "AAPL US") that override `since` for those tickers only.
+   * Absent or empty: every ticker uses `since`.
+   */
+  tickerSince?: Readonly<Record<string, VolumeSince>>
 }
 
 export interface VolRow {
@@ -476,6 +481,10 @@ export interface VolRow {
   windowCumVol?: number | null
   /** Normal (20-day baseline) volume for the same window. */
   windowBaseCumVol?: number | null
+  /** Per-ticker start time override: the SINCE choice used for this row instead of the toolbar SINCE. */
+  sinceSpec?: VolumeSince
+  /** True when this row has its own start time (tickerSince). Absent otherwise. */
+  sinceOverridden?: boolean
 }
 
 export const marketTilt = (st: VolumeStatus | null) => {
@@ -642,6 +651,106 @@ function buildSinceRow(s: FeedState, ticker: string, watch: Set<string>, spikeMa
   }
 }
 
+/**
+ * The SINCE choice for one ticker: its own override when tickerSince has one, otherwise the toolbar SINCE.
+ * Looked up by the normalized key ("AAPL US"); a bare "AAPL" key is accepted for the same ticker.
+ */
+export function resolveTickerSince(
+  ticker: string, globalSince: VolumeSince, tickerSince?: Readonly<Record<string, VolumeSince>>,
+): { value: VolumeSince; overridden: boolean } {
+  if (tickerSince) {
+    const key = normTicker(ticker)
+    let v: VolumeSince | undefined = Object.prototype.hasOwnProperty.call(tickerSince, key) ? tickerSince[key] : undefined
+    if (v === undefined && key.endsWith(' US')) {
+      const bare = key.slice(0, -3)
+      if (Object.prototype.hasOwnProperty.call(tickerSince, bare)) v = tickerSince[bare]
+    }
+    if (v !== undefined && isVolumeSince(v)) return { value: v, overridden: true }
+  }
+  return { value: globalSince, overridden: false }
+}
+
+/** A valid SINCE choice: 'open', 'last1h', or a whole number of minutes 09:35..15:55 ET on a 5-minute step. */
+export function isVolumeSince(v: unknown): v is VolumeSince {
+  if (v === 'open' || v === 'last1h') return true
+  return typeof v === 'number' && Number.isInteger(v) && v >= SINCE_FIRST_MIN && v <= SINCE_LAST_MIN && v % 5 === 0
+}
+
+/** Compact label for a per-ticker start time pill: "Open", "Last 1h", "11:00", "1:00". */
+export function volumeSinceBadge(since: VolumeSince): string {
+  if (since === 'open') return 'Open'
+  if (since === 'last1h') return 'Last 1h'
+  const h = Math.floor(since / 60), mm = since % 60
+  return `${h % 12 || 12}:${String(mm).padStart(2, '0')}`
+}
+
+/** Human label for a SINCE choice in notes: "Open", "Last 1h", "11:00 AM". */
+export function sinceChoiceText(since: VolumeSince): string {
+  if (since === 'open') return 'Open'
+  if (since === 'last1h') return 'Last 1h'
+  return fmtMinEt(since)
+}
+
+/** selectRows builder that applies each ticker's own start time. */
+function rowBuilder(s: FeedState, watch: Set<string>, spikeMap: Map<string, VolumeAlert[]>, q: RowQuery) {
+  const globalSince = q.since ?? 'open'
+  const latestMin = latestDataMin(s)
+  const overrides = q.tickerSince && Object.keys(q.tickerSince).length ? q.tickerSince : undefined
+  const globalMin = effectiveSinceMin(globalSince, latestMin)
+  return (ticker: string): VolRow => {
+    if (!overrides) return buildRow(s, ticker, watch, spikeMap, globalMin)
+    const r = resolveTickerSince(ticker, globalSince, overrides)
+    const row = buildRow(s, ticker, watch, spikeMap, r.overridden ? effectiveSinceMin(r.value, latestMin) : globalMin)
+    return r.overridden ? { ...row, sinceSpec: r.value, sinceOverridden: true } : row
+  }
+}
+
+// ── Per-ticker start times: persistence (localStorage, one trading day) ───────
+
+export const TICKER_SINCE_KEY = 'volumeTickerSince'
+export type TickerSinceMap = Record<string, VolumeSince>
+
+/**
+ * Per-ticker start times saved for `sessionDate`. Empty when nothing is saved, the saved date is another trading day,
+ * or the JSON is malformed; malformed entries are skipped. Safe when localStorage is unavailable.
+ */
+export function loadTickerSince(sessionDate: string | null, storage?: Pick<Storage, 'getItem'>): TickerSinceMap {
+  if (!sessionDate) return {}
+  try {
+    const st = storage ?? localStorage
+    const raw = st.getItem(TICKER_SINCE_KEY)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const { date, overrides } = parsed as { date?: unknown; overrides?: unknown }
+    if (date !== sessionDate || !overrides || typeof overrides !== 'object' || Array.isArray(overrides)) return {}
+    const out: TickerSinceMap = {}
+    for (const [k, v] of Object.entries(overrides as Record<string, unknown>)) {
+      if (typeof k === 'string' && k.trim() && isVolumeSince(v)) out[normTicker(k)] = v
+    }
+    return out
+  } catch { return {} }
+}
+
+/** Saves the overrides for `sessionDate` (removes the entry when there are none). */
+export function saveTickerSince(sessionDate: string | null, overrides: TickerSinceMap, storage?: Pick<Storage, 'setItem' | 'removeItem'>): void {
+  if (!sessionDate) return
+  try {
+    const st = storage ?? localStorage
+    if (Object.keys(overrides).length === 0) st.removeItem(TICKER_SINCE_KEY)
+    else st.setItem(TICKER_SINCE_KEY, JSON.stringify({ date: sessionDate, overrides }))
+  } catch {}
+}
+
+/** Copy of `overrides` with `ticker` set to `value`, or removed when `value` is null (back to Default). */
+export function withTickerSince(overrides: TickerSinceMap, ticker: string, value: VolumeSince | null): TickerSinceMap {
+  const key = normTicker(ticker)
+  const next = { ...overrides }
+  if (value === null) delete next[key]
+  else if (isVolumeSince(value)) next[key] = value
+  return next
+}
+
 const desc = (a: number | null, b: number | null) => (b ?? -Infinity) - (a ?? -Infinity)
 
 /** Default order: thin names last, then tier, then ratio; ties by dollar volume so illiquid names do not crowd the top. */
@@ -684,15 +793,15 @@ export function selectRows(s: FeedState, watch: Set<string>, q: RowQuery): RowSe
   const spikeMap = q.spikes === 'on' ? spikesByTicker(s.spikes) : new Map<string, VolumeAlert[]>()
   const cmp = compareRows(q.sort, q.pctOf)
   const keep = (r: VolRow) => passesNews(r, q.news) && matchesSearch(r, q.search)
-  const sinceMin = effectiveSinceMin(q.since, latestDataMin(s))
+  const build = rowBuilder(s, watch, spikeMap, q)
   if (q.scope === 'watchlist') {
-    const all = [...watch].map(t => buildRow(s, t, watch, spikeMap, sinceMin)).filter(keep)
+    const all = [...watch].map(build).filter(keep)
     const main = all.filter(r => r.flagged || r.spikes.length > 0)
       .sort((a, b) => (Number(b.flagged) - Number(a.flagged)) || cmp(a, b))
     const quiet = q.show === 'flagged' ? [] : all.filter(r => !r.flagged && r.spikes.length === 0).sort(cmp)
     return { rows: q.show === 'flagged' ? main.filter(r => r.flagged) : main, quiet, marketTotal: 0 }
   }
-  const all = [...s.latest.keys()].map(t => buildRow(s, t, watch, spikeMap, sinceMin))
+  const all = [...s.latest.keys()].map(build)
     .filter(r => keep(r) && (q.show === 'all' || r.flagged))
     .sort(cmp)
   return { rows: all.slice(0, Math.max(0, Math.min(q.marketLimit, MARKET_KEEP))), quiet: [], marketTotal: all.length }

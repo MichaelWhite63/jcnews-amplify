@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { NewsArticle } from '../djStory'
 import { isNewArticle } from '../newArticle'
 import { levelOf, shownMs } from '../watchlistViz'
@@ -7,8 +7,10 @@ import type { VolumeFeed } from './useVolumeFeed'
 import { useSavedSetting } from './useSavedSetting'
 import {
   barFillClass, barFraction, BAR_CAP, buildRow, effectiveSinceMin, fmtMinEt, latestDataMin, normTicker, fmtClockEt, fmtRatio, fmtVol, MARKET_KEEP, MARKET_PAGE,
-  rebaseCurve, RESORT_MS, selectRows, SINCE_CHOICES, sinceLabel, spikeLabel, spikesByTicker, stableOrder, TIER_NAME,
-  type FeedState, type NewsFilter, type Phase, type RowQuery, type Scope, type ShowFilter, type SortKey, type SpikeFilter, type VolRow, type VolumeSince,
+  loadTickerSince, rebaseCurve, RESORT_MS, resolveTickerSince, saveTickerSince, selectRows, SINCE_CHOICES, sinceChoiceText, sinceLabel,
+  spikeLabel, spikesByTicker, stableOrder, TIER_NAME, volumeSinceBadge, withTickerSince,
+  type FeedState, type NewsFilter, type Phase, type RowQuery, type Scope, type ShowFilter, type SortKey, type SpikeFilter, type TickerSinceMap,
+  type VolRow, type VolumeSince,
 } from './volumeModel'
 import { SpikeFeed, VolumeHeatmap, VolumeSparkline } from './volumeParts'
 import { devSourceWarning } from './volumeSource'
@@ -45,19 +47,27 @@ const ids = <T extends string>(o: [T, string][]) => o.map(([v]) => v)
 const SINCE_PRESETS: [string, string][] = [['open', 'Open'], ['600', '10:00'], ['660', '11:00'], ['720', '12:00'], ['780', '1:00'], ['last1h', 'Last 1h']]
 const sinceFromKey = (k: string): VolumeSince => (k === 'open' || k === 'last1h' ? k : Number(k))
 
-/** SINCE control: preset buttons plus a compact select with every 5-minute start from 09:35 to 15:55 ET. */
-export function SinceControl({ value, onChange }: { value: VolumeSince; onChange: (v: VolumeSince) => void }) {
-  const key = String(value)
+/**
+ * SINCE control: preset buttons plus a compact select with every 5-minute start from 09:35 to 15:55 ET.
+ * With onDefault (detail pane, per-ticker start time) a Default button comes first and is pressed while the ticker
+ * follows the toolbar SINCE (value null).
+ */
+export function SinceControl({ value, onChange, label = 'Since', ariaLabel, onDefault }: {
+  value: VolumeSince | null; onChange: (v: VolumeSince) => void; label?: string; ariaLabel?: string; onDefault?: () => void
+}) {
+  const key = value === null ? 'default' : String(value)
   return (
-    <div className="viz-ctl vol-since" role="group" aria-label="Since">
-      <span className="viz-ctl-label">Since</span>
+    <div className="viz-ctl vol-since" role="group" aria-label={ariaLabel ?? label}>
+      <span className="viz-ctl-label">{label}</span>
       <div className="viz-seg">
+        {onDefault && <button type="button" aria-pressed={key === 'default'} onClick={onDefault}
+          title="Follow the toolbar SINCE">Default</button>}
         {SINCE_PRESETS.map(([v, label]) => (
           <button key={v} type="button" aria-pressed={key === v} onClick={() => onChange(sinceFromKey(v))}
             title={v === 'open' ? 'Volume since the 09:30 ET open' : v === 'last1h' ? 'Volume over the last hour' : 'Volume since ' + label + ' ET'}>{label}</button>
         ))}
       </div>
-      <select className="vol-since-select" aria-label="Since time (ET)" title="Start time (ET), 5-minute steps"
+      <select className="vol-since-select" aria-label={onDefault ? label + ' time (ET)' : 'Since time (ET)'} title="Start time (ET), 5-minute steps"
         value={typeof value === 'number' ? String(value) : ''}
         onChange={(e) => { if (e.target.value) onChange(Number(e.target.value)) }}>
         <option value="" disabled>{value === 'last1h' ? 'Last 1h' : 'Time…'}</option>
@@ -172,6 +182,7 @@ function rowLabel(r: VolRow, displayTicker: (t: string) => string, sig: NewsVolS
   if (r.crossedAtMs !== null) parts.push(`crossed ${r.threshold.toFixed(1)}x at ${fmtTimeET(r.crossedAtMs)}`)
   if (r.spikes.length) parts.push(`${r.spikes.length} five-minute spike${r.spikes.length > 1 ? 's' : ''}`)
   if (r.thin) parts.push('thin volume')
+  if (r.sinceOverridden && r.sinceSpec !== undefined) parts.push('custom start ' + sinceChoiceText(r.sinceSpec))
   parts.push(sig ? `${sig.level} story at ${fmtTimeET(sig.ms)}` : r.news ? 'news in the prior 2 hours' : 'no news')
   return parts.join(', ')
 }
@@ -185,6 +196,29 @@ export default function VolumePage(p: VolumePageProps) {
   const [sort, setSort] = useSavedSetting<SortKey>('volume.sort', ids(SORTS), 'ratio')
   const [search, setSearch] = useState('')
   const [since, setSince] = useState<VolumeSince>('open')
+  // Per-ticker start times, saved for one trading day (volumeModel.loadTickerSince).
+  const sessionDate = feed.state.sessionDate
+  const [tsStore, setTsStore] = useState<{ date: string | null; overrides: TickerSinceMap }>(() => ({ date: sessionDate, overrides: loadTickerSince(sessionDate) }))
+  let tsActive = tsStore
+  if (sessionDate && tsStore.date !== sessionDate) {
+    // New trading day (or first data): load that day's saved overrides, dropping another day's.
+    tsActive = { date: sessionDate, overrides: loadTickerSince(sessionDate) }
+    setTsStore(tsActive)
+  }
+  const tickerSince = tsActive.overrides
+  const setTickerOverride = useCallback((ticker: string, value: VolumeSince | null) => {
+    setTsStore(prev => {
+      const base = sessionDate && prev.date !== sessionDate ? loadTickerSince(sessionDate) : prev.overrides
+      const overrides = withTickerSince(base, ticker, value)
+      saveTickerSince(sessionDate ?? prev.date, overrides)
+      return { date: sessionDate ?? prev.date, overrides }
+    })
+  }, [sessionDate])
+  const resetTickerOverrides = useCallback(() => {
+    saveTickerSince(sessionDate, {})
+    setTsStore(prev => ({ date: sessionDate ?? prev.date, overrides: {} }))
+  }, [sessionDate])
+  const customCount = Object.keys(tickerSince).length
   const [marketLimit, setMarketLimit] = useState(MARKET_PAGE)
   const [selected, setSelected] = useState<string | null>(null)
   const [hovering, setHovering] = useState(false)
@@ -192,7 +226,7 @@ export default function VolumePage(p: VolumePageProps) {
   const listRef = useRef<HTMLUListElement>(null)
 
   // "% Chg": before the open today's pre-market change (or none), never yesterday's (preMarketPrice.ts).
-  const query: RowQuery = { scope, show, spikes, news, sort, search, marketLimit, pctOf: t => dayChangeNow(feed, t, nowMs), since }
+  const query: RowQuery = { scope, show, spikes, news, sort, search, marketLimit, pctOf: t => dayChangeNow(feed, t, nowMs), since, tickerSince }
   const sinceMin = effectiveSinceMin(since, latestDataMin(feed.state))
   const sinceText = sinceLabel(since, sinceMin)
   const queryKey = JSON.stringify(query)
@@ -256,7 +290,9 @@ export default function VolumePage(p: VolumePageProps) {
           aria-label={rowLabel(r, displayTicker, sig)}
           onClick={() => select(r.ticker)}
         >
-          <span className="vol-tk">{displayTicker(r.ticker)}{r.isWatch && scope === 'market' && <span className="vol-star" aria-hidden="true">★</span>}</span>
+          <span className="vol-tk">{displayTicker(r.ticker)}{r.isWatch && scope === 'market' && <span className="vol-star" aria-hidden="true">★</span>}
+            {r.sinceOverridden && r.sinceSpec !== undefined && <span className="vol-since-pill"
+              title={'Custom start time for ' + displayTicker(r.ticker) + ': ' + sinceChoiceText(r.sinceSpec) + ' (toolbar SINCE is ' + sinceChoiceText(since) + ')'}>{volumeSinceBadge(r.sinceSpec)}</span>}</span>
           <span className={`vol-ratio vol-t${r.flagged ? r.tier : 0}`}>
             {r.noData ? <span className="vol-nodata">no volume data</span> : <>
               {fmtRatio(r.ratio)}
@@ -316,6 +352,12 @@ export default function VolumePage(p: VolumePageProps) {
             : 'Last 1h starts at the open this early in the session: showing volume since the 09:30 open.'}
         </p>
       )}
+      {customCount > 0 && (
+        <p className="vol-since-note vol-custom-since">
+          {customCount} custom start time{customCount === 1 ? '' : 's'} (set per ticker in its details).{' '}
+          <button type="button" className="viz-close vol-reset-all" onClick={resetTickerOverrides}>Reset all</button>
+        </p>
+      )}
       <p className="vol-sr" aria-live="polite">{announce}</p>
 
       <div className="vol-layout">
@@ -351,7 +393,8 @@ export default function VolumePage(p: VolumePageProps) {
         </div>
 
         <aside className="viz-side vol-side">
-          {selected ? <Detail key={selected} ticker={selected} {...p} onClose={() => setSelected(null)} spikesOn={spikes === 'on'} recentNews={recentNews} since={since} />
+          {selected ? <Detail key={selected} ticker={selected} {...p} onClose={() => setSelected(null)} spikesOn={spikes === 'on'} recentNews={recentNews} since={since}
+            tickerSince={tickerSince} onTickerSince={setTickerOverride} />
             : <><h3>Details</h3><p className="viz-sub">Select a row for its volume curve, crossing times and news. Use the arrow keys to move between rows.</p></>}
         </aside>
       </div>
@@ -371,10 +414,15 @@ export default function VolumePage(p: VolumePageProps) {
 }
 
 /** Detail pane for one ticker (exported for the render test). */
-export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, renderStory, loadTickerNews, onOpenNews, onClose, spikesOn, recentNews, since: sinceProp }: VolumePageProps & {
+export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, renderStory, loadTickerNews, onOpenNews, onClose, spikesOn, recentNews, since: sinceProp, tickerSince, onTickerSince }: VolumePageProps & {
   ticker: string; onClose: () => void; spikesOn: boolean; recentNews?: NewsByTicker; since?: VolumeSince
+  /** Per-ticker start times and the setter (null: back to Default). Without the setter no Start time control is shown. */
+  tickerSince?: TickerSinceMap; onTickerSince?: (ticker: string, value: VolumeSince | null) => void
 }) {
-  const since = sinceProp ?? 'open'
+  const globalSince = sinceProp ?? 'open'
+  const resolved = resolveTickerSince(ticker, globalSince, tickerSince)
+  const since = resolved.value
+  const override = resolved.overridden ? resolved.value : undefined
   const sinceMin = effectiveSinceMin(since, latestDataMin(feed.state))
   const sinceText = sinceLabel(since, sinceMin)
   const row = buildRow(feed.state, ticker, feed.watch, spikesOn ? spikesByTicker(feed.state.spikes) : new Map(), sinceMin)
@@ -418,6 +466,15 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
         {sig && <> {sig.title}</>}
         {row.thin && <> <span className="vol-tag">thin</span> small baseline, ratio is noisy.</>}
       </p>
+      {onTickerSince && (
+        <div className="vol-ticker-since">
+          <SinceControl label="Start time" ariaLabel={'Start time for ' + displayTicker(ticker)} value={override ?? null}
+            onChange={(v) => onTickerSince(ticker, v)} onDefault={() => onTickerSince(ticker, null)} />
+          {override !== undefined && (
+            <p className="vol-since-note">Custom start: {sinceChoiceText(override)}{typeof override === 'number' ? ' ET' : ''} (global is {sinceChoiceText(globalSince)}).</p>
+          )}
+        </div>
+      )}
       <h4>{sinceMin !== null ? 'Cumulative volume vs normal (since ' + sinceText + ')' : 'Cumulative volume vs normal (today)'}</h4>
       <VolumeSparkline points={shown.points} spikes={row.spikes} sessionDate={feed.state.sessionDate} ticker={displayTicker(ticker)} />
       <p className="viz-sub">
