@@ -143,6 +143,19 @@ function sourceWarnedBanner(phase: Phase, feed: VolumeFeed): ReactNode {
   }
 }
 
+/**
+ * Day price change shown in the row's Chg column, next to the ratio: the same value the detail header shows
+ * (before the open today's pre-market change, preMarketPrice.dayChangeNow) with the detail header's format
+ * ("+0.1%" / "-1.4%") and colors (vol-up / vol-down). null: no change known, shown as an em dash.
+ */
+export function RowPriceChange({ pct }: { pct: number | null }) {
+  if (pct === null || !Number.isFinite(pct)) {
+    return <span className="vol-chg vol-chg--none" aria-label="Price change not available">—</span>
+  }
+  const text = `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`
+  return <span className={`vol-chg ${pct >= 0 ? 'vol-up' : 'vol-down'}`} aria-label={`Price change ${text}`}>{text}</span>
+}
+
 function Bar({ row, pctChange }: { row: VolRow; pctChange: number | null }) {
   const pct = (r: number) => `${(barFraction(r) * 100).toFixed(1)}%`
   const fillClass = barFillClass(row.flagged, pctChange)
@@ -174,9 +187,10 @@ function newsVolSignal(r: VolRow, news: NewsByTicker, feed: VolumeFeed, nowMs: n
   return { level: n.level, ms: n.ms, title: `${n.level} story at ${fmtTimeET(n.ms)} ET. ${v.label}.` }
 }
 
-function rowLabel(r: VolRow, displayTicker: (t: string) => string, sig: NewsVolSignal | null = null): string {
+function rowLabel(r: VolRow, displayTicker: (t: string) => string, sig: NewsVolSignal | null = null, rowChg: number | null = null): string {
   const parts = [displayTicker(r.ticker)]
   if (r.isWatch) parts.push('on your watchlist')
+  if (rowChg !== null && Number.isFinite(rowChg)) parts.push(`price ${rowChg >= 0 ? '+' : ''}${rowChg.toFixed(1)}%`)
   if (r.noData) parts.push('no volume data')
   else parts.push(`${fmtRatio(r.ratio)} normal, ${TIER_NAME[r.tier]}`, r.flagged ? `flagged at ${r.threshold.toFixed(1)}x` : `below ${r.threshold.toFixed(1)}x`)
   if (r.crossedAtMs !== null) parts.push(`crossed ${r.threshold.toFixed(1)}x at ${fmtTimeET(r.crossedAtMs)}`)
@@ -287,7 +301,7 @@ export default function VolumePage(p: VolumePageProps) {
         <button
           className={`vol-row${r.flagged ? ' flagged' : ' quiet'}${selected === r.ticker ? ' sel' : ''}${isNew ? ' new' : ''}`}
           aria-pressed={selected === r.ticker}
-          aria-label={rowLabel(r, displayTicker, sig)}
+          aria-label={rowLabel(r, displayTicker, sig, dayChangeNow(feed, r.ticker, nowMs))}
           onClick={() => select(r.ticker)}
         >
           <span className="vol-tk">{displayTicker(r.ticker)}{r.isWatch && scope === 'market' && <span className="vol-star" aria-hidden="true">★</span>}
@@ -302,6 +316,7 @@ export default function VolumePage(p: VolumePageProps) {
               {r.relative !== null && <span className="vol-rel">{r.relative.toFixed(1)} rel</span>}
             </>}
           </span>
+          <RowPriceChange pct={dayChangeNow(feed, r.ticker, nowMs)} />
           <Bar row={r} pctChange={dayChangeNow(feed, r.ticker, nowMs)} />
           <span className="vol-crossed">{r.crossedAtMs !== null ? fmtTimeET(r.crossedAtMs) : '--'}{age && <small> · {age}</small>}</span>
           <span className="vol-newscol" title={r.alert?.newsHeadline ?? undefined}>
@@ -373,7 +388,7 @@ export default function VolumePage(p: VolumePageProps) {
             <>
               {!anyFlagged && <p className="viz-empty">Nothing above {scope === 'watchlist' ? '1.2x' : '2.0x'} right now.</p>}
               <div className="vol-list-head" aria-hidden="true">
-                <span>Ticker</span><span>Ratio</span><span>0x · 1x · T · 6x</span><span>Crossed</span><span>News</span>
+                <span>Ticker</span><span>Ratio</span><span className="vol-chg">Chg</span><span>0x · 1x · T · 6x</span><span>Crossed</span><span>News</span>
               </div>
               <ul className="vol-list" ref={listRef} onKeyDown={onListKey}
                 onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>

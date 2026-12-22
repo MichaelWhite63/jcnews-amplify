@@ -90,7 +90,12 @@
 .vol-side h3 { margin: 0; }
 .vol-side h4 { margin: 0.75rem 0 0.25rem; font-size: 0.8125rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-secondary); }
 
-.vol-list-head, .vol-row { display: grid; grid-template-columns: 82px 104px minmax(120px, 1fr) 92px 150px; align-items: center; gap: 0.5rem; }
+/* Columns: Ticker, Ratio, Chg (day price change), bar, Crossed, News. News narrowed 150 -> 96px (its widest
+   content, a News badge plus "thin", is about 45px) so the new Chg column takes little from the bar. */
+.vol-list-head, .vol-row { display: grid; grid-template-columns: 82px 104px 52px minmax(120px, 1fr) 92px 96px; align-items: center; gap: 0.5rem; }
+/* Chg: right-aligned tabular numbers so the percentages line up down the column (colors: vol-up / vol-down, as the detail header) */
+.vol-chg { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: 600; }
+.vol-chg--none { color: var(--text-muted); font-weight: 400; }
 .vol-list-head { padding: 0 0.75rem; font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); }
 .vol-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); overflow: hidden; }
 .vol-list li + li { border-top: 1px solid var(--border); }
