@@ -14,7 +14,6 @@ Implementation sketch (when ready):
 ## Critical Constraints
 
 - **Never commit the sandbox `amplify_outputs.json`** — the file is untracked and gitignored (since `f0229cf`), so `git checkout` cannot restore it: back it up before a sandbox run and **restore your backup instead** afterwards (see `docs/volume/AWS_PHASE_B_RUNBOOK.md`). The sandbox AppSync endpoint is `pqt7gbtx5vejdphzonk65k3ehm`; production is `g54zkvq6ezftzlpwy4mojsbdju`.
-- **Demo branch `demo/zxyz-hardcoded` must never be merged to `main`** — it contains hardcoded ZXYZ US data for demonstration purposes only and will be removed after the demo.
 - Production site: `https://equity.jcnews.ai/` — deployed automatically when `main` is pushed to GitHub.
 
 ## Browser access (feature/ui-token-access)

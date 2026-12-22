@@ -834,6 +834,11 @@
   color: var(--text-muted);
 }
 
+/* Empty-state row inside the ticker table (above the 4PM bar). */
+.news-table td.no-news {
+  padding: 1.5rem 1rem;
+}
+
 .error {
   text-align: center;
   padding: 4rem 2rem;

@@ -10,6 +10,7 @@ import { type NewsArticle, displayTimeOf, formatET, prependTake, toNewsArticle }
 import { getTickerNews, getTickerNewsOnly, getStoryTakes, onNewArticle } from './newsQueries'
 import { isNewArticle, NEW_ARTICLE_TICK_MS } from './newArticle'
 import { groupStories } from './watchlistGroups'
+import { withSessionBar } from './sessionBar'
 import { parseStaticWatchlist } from './staticWatchlist'
 import { loadInterestTickers, saveInterestTickers, touchInterestTickers } from './interestTickersStorage'
 import {
@@ -1117,7 +1118,7 @@ function App() {
             </div>
             </div>
             </>
-          ) : data?.newsArticles && data.newsArticles.length > 0 ? (
+          ) : data ? (
             <div className="news-table-scroll" ref={tableScrollRef}>
             <div className="news-table">
               <table>
@@ -1147,8 +1148,7 @@ function App() {
                 <tbody>
                   {(() => {
                     const cutoff = getPrevTradeDateCutoff()
-                    let separatorInserted = false
-                    const sorted = [...data.newsArticles]
+                    const sorted = [...(data.newsArticles ?? [])]
                       .sort(byShownTimeDesc)
                       .filter(article => {
                         if (importanceFilter !== 'All') {
@@ -1159,19 +1159,25 @@ function App() {
                         }
                         return true
                       })
-                    return sorted.flatMap((article) => {
-                      const rows = []
-                      const articleDate = new Date(article.publishedDate)
-                      if (!separatorInserted && articleDate < cutoff) {
-                        separatorInserted = true
-                        rows.push(
+                    // The 4PM bar is always drawn, so readers can see nothing before the close is missing.
+                    const items = withSessionBar(sorted, cutoff.getTime(), a => new Date(a.publishedDate).getTime())
+                    const emptyRow = sorted.length === 0 && (
+                      <tr key="empty">
+                        <td colSpan={3} className="no-news">No news articles found for this ticker.</td>
+                      </tr>
+                    )
+                    return [emptyRow, ...items.flatMap((item) => {
+                      if (item.kind === 'bar') {
+                        return [
                           <tr key="separator" className="trade-date-separator">
                             <td colSpan={3}>
                               <span>Before 4PM {cutoff.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span>
                             </td>
                           </tr>
-                        )
+                        ]
                       }
+                      const article = item.article
+                      const rows = []
                       const isExpanded = selectedArticle?.id === article.id
                       const articleText = article.article || article.summary || ''
                       const charCount = articleText.length
@@ -1245,7 +1251,7 @@ function App() {
                         )
                       }
                       return rows
-                    })
+                    })]
                   })()}
                 </tbody>
               </table>
@@ -1258,14 +1264,6 @@ function App() {
         </section>
 
         {/* Right Side - Security Panel (Equity News only; every other view uses the full width) */}
-        {/* Macro panels hidden until live data source is available
-        {activeView === 'oil_news' ? <OilPanel /> :
-         activeView === 'rates_news' ? <RatesPanel /> :
-         activeView === 'fx_news' ? <FxPanel /> :
-         activeView === 'inflation_news' ? <InflationPanel /> :
-         activeView === 'employment_news' ? <EmploymentPanel /> :
-         activeView === 'trade_news' ? <TradePanel /> : null}
-        */}
         {activeView === 'db' && (
         <div className="right-column">
         <aside className="security-panel">
