@@ -20,7 +20,13 @@ import { isNewArticle, NEW_ARTICLE_TICK_MS } from './newArticle'
 import { groupStories } from './watchlistGroups'
 import { parseStaticWatchlist } from './staticWatchlist'
 import { recentStoredInterestTickers } from './interestTickersStorage'
-import { BACKFILL_BATCH_SIZE, BACKFILL_MAX_TICKERS, BACKFILL_WINDOW_MS, mergeBackfillArticles } from './watchlistBackfill'
+import {
+  BACKFILL_BATCH_SIZE,
+  BACKFILL_WINDOW_MS,
+  mergeBackfillArticles,
+  pendingBackfillTickers,
+  settleBackfillBatch,
+} from './watchlistBackfill'
 import { levelOf, passesLevel, type LevelFilter } from './watchlistViz'
 import WatchlistTimeline, { LEVEL_CLASS, Segmented } from './WatchlistTimeline'
 import { headlineOf, sectionTip } from './heatmapHeadlineTip'
@@ -217,6 +223,7 @@ function App() {
   const [interestLevelFilter, setInterestLevelFilter] = useState<LevelFilter>('all')
   const interestTickersRef = useRef<string[]>([])
   const backfilledTickersRef = useRef<Set<string>>(new Set())
+  const backfillInFlightRef = useRef<Set<string>>(new Set())
   // Watchlist: Escape closes the open story.
   const interestStoryOpen = activeView === 'interest_list' && selectedInterestArticle !== null
   useEffect(() => {
@@ -305,21 +312,25 @@ function App() {
     interestTickersRef.current = interestTickers
   }, [interestTickers])
 
-  // Backfill recent (last 24h) news for watchlist tickers so stories published before the tab
+  // Backfill recent (last 24h) news for every watchlist ticker so stories published before the tab
   // opened appear immediately in Watchlist, Timeline, Heatmap, Sector Map, and Volume ("News + Vol").
+  // Requests run BACKFILL_BATCH_SIZE at a time. A ticker counts as backfilled only once its own
+  // request succeeds. Results are applied even if the effect re-ran meanwhile (e.g. StrictMode's
+  // mount/cleanup/mount, or a watchlist change), and tickers already fetching are not requested
+  // twice, so nothing is dropped or duplicated. Failed tickers are retried only on a later run.
   useEffect(() => {
     if (!access.session || interestTickers.length === 0) return
-    const missing = interestTickers
-      .filter(t => !backfilledTickersRef.current.has(t))
-      .slice(0, BACKFILL_MAX_TICKERS)
-    if (missing.length === 0) return
-    for (const t of missing) backfilledTickersRef.current.add(t)
-    let cancelled = false
+    const pending = pendingBackfillTickers(
+      interestTickers,
+      backfilledTickersRef.current,
+      backfillInFlightRef.current,
+    )
+    if (pending.length === 0) return
+    for (const t of pending) backfillInFlightRef.current.add(t)
     ;(async () => {
       const cutoffMs = Date.now() - BACKFILL_WINDOW_MS
-      for (let i = 0; i < missing.length; i += BACKFILL_BATCH_SIZE) {
-        if (cancelled) return
-        const batch = missing.slice(i, i + BACKFILL_BATCH_SIZE)
+      for (let i = 0; i < pending.length; i += BACKFILL_BATCH_SIZE) {
+        const batch = pending.slice(i, i + BACKFILL_BATCH_SIZE)
         const results = await Promise.allSettled(
           batch.map(async (t) => {
             const { data: result, errors } = await getTickerNews({
@@ -331,17 +342,17 @@ function App() {
             return ((result as TickerNewsData | null)?.newsArticles ?? []).filter(Boolean)
           })
         )
-        if (cancelled) return
-        const fetched: NewsArticle[] = []
-        for (const r of results) {
-          if (r.status === 'fulfilled') fetched.push(...r.value)
-        }
+        const fetched = settleBackfillBatch(
+          batch,
+          results,
+          backfilledTickersRef.current,
+          backfillInFlightRef.current,
+        )
         if (fetched.length > 0) {
           setInterestFeed(prev => mergeBackfillArticles(prev, fetched, cutoffMs))
         }
       }
     })()
-    return () => { cancelled = true }
   }, [interestTickers, access.session, allowedSources])
 
   useEffect(() => {
