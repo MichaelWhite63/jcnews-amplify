@@ -22,8 +22,10 @@ export const RECENT_TAG_MIN = 3
 
 export interface RecentRatio {
   ratio: number | null
-  /** "Last 15 min 6.1x" / "Last 15 min n/a". */
+  /** "Last 15 min 6.1x" / "Last 15 min n/a" (the span is `spanMin`). */
   label: string
+  /** Normal shares in the window (null when not measured). */
+  normal?: number | null
   /** Why there is no ratio (null when there is one). */
   reason: null | 'prevSession' | 'early' | 'fewPoints' | 'thin'
 }
@@ -37,19 +39,23 @@ const at = (points: readonly CurvePoint[], m: number): CurvePoint | null => {
 /**
  * @param nowMinute minutes since 00:00 ET now (clamped to 16:00, so after the close it is the session's last 15 min)
  * @param prev the stored values are the previous session's (before the open): no ratio
+ * @param spanMin window length (15 for the heatmap tag; the Volume page trend arrow uses 30)
+ * @param minNormal fewest normal shares in the window for a ratio ('thin' below it)
  */
-export function recentRatio(points: readonly CurvePoint[], nowMinute: number, prev: boolean): RecentRatio {
-  const na = (reason: RecentRatio['reason']): RecentRatio => ({ ratio: null, label: 'Last 15 min n/a', reason })
+export function recentRatio(
+  points: readonly CurvePoint[], nowMinute: number, prev: boolean, spanMin = RECENT_SPAN_MIN, minNormal = MIN_NORMAL_SHARES,
+): RecentRatio {
+  const na = (reason: RecentRatio['reason']): RecentRatio => ({ ratio: null, label: `Last ${spanMin} min n/a`, reason })
   if (prev) return na('prevSession')
   const now = Math.min(nowMinute, CLOSE_MIN)
   if (now < RECENT_FROM_MIN) return na('early')
   if (points.length < RECENT_MIN_POINTS) return na('fewPoints')
-  const b = at(points, now), a = at(points, now - RECENT_SPAN_MIN)
+  const b = at(points, now), a = at(points, now - spanMin)
   if (!a || !b || b.m <= a.m) return na('fewPoints')
   const dN = b.base - a.base
-  if (!(dN >= MIN_NORMAL_SHARES)) return na('thin')
+  if (!(dN >= minNormal)) return na('thin')
   const ratio = Math.max(0, b.cum - a.cum) / dN
-  return { ratio, label: `Last 15 min ${fmtRatio(ratio)}`, reason: null }
+  return { ratio, label: `Last ${spanMin} min ${fmtRatio(ratio)}`, normal: dN, reason: null }
 }
 
 /** The small tile tag ("15m 6.1x"), or null: only for a burst at RECENT_TAG_MIN or more that is above the day's ratio. */

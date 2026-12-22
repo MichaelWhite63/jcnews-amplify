@@ -21,6 +21,7 @@ import { devSourceWarning } from './volumeSource'
 import { recentStories, volSinceHeadline } from './heatmap3/newsVolume'
 import { fmtSessionDay, isPrevSession } from './heatmap3/preMarket'
 import { dayChangeNow, preMarketPriceFor, preMarketRunning } from './preMarketPrice'
+import { TREND_ARROW, TREND_NAME, trendMinute, volumeTrend, type VolumeTrend } from './volumeTrend'
 import '../watchlistViz.css'
 import './volume.css'
 
@@ -183,6 +184,21 @@ function Bar({ row, pctChange }: { row: VolRow; pctChange: number | null }) {
 export interface NewsVolSignal { level: 'High' | 'Medium'; ms: number; title: string }
 type NewsByTicker = ReturnType<typeof recentStories>
 
+/** Recent volume pace vs normal for a row (volumeTrend.ts): the arrow in the row and the detail box. */
+function trendOf(r: VolRow, feed: VolumeFeed, nowMs: number): VolumeTrend {
+  return volumeTrend(feed.state.curves.get(r.ticker) ?? [], trendMinute(feed.state.sessionDate, nowMs), isPrevSession(feed, nowMs), r.ratio)
+}
+
+/** ↑ ↗ → ↘ ↓ with the explanation as its tooltip; `named` adds the word (detail header). Nothing when n/a in a row. */
+export function TrendArrow({ trend, named }: { trend: VolumeTrend; named?: boolean }) {
+  if (!trend.trend) return named ? <span className="vol-trend trend-na" title={trend.text}>Trend n/a</span> : null
+  return (
+    <span className={`vol-trend trend-${trend.trend}`} title={trend.text} aria-label={trend.text}>
+      <span aria-hidden="true">{TREND_ARROW[trend.trend]}</span>{named && <> {TREND_NAME[trend.trend]}</>}
+    </span>
+  )
+}
+
 function newsVolSignal(r: VolRow, news: NewsByTicker, feed: VolumeFeed, nowMs: number): NewsVolSignal | null {
   const n = news.get(r.ticker)
   if (!r.flagged || !n) return null
@@ -305,6 +321,7 @@ export default function VolumePage(p: VolumePageProps) {
 
   const renderRow = (r: VolRow) => {
     const sig = newsVolSignal(r, recentNews, feed, nowMs)
+    const trend = r.noData ? null : trendOf(r, feed, nowMs)
     const isNew = r.flagged && r.crossedAtMs !== null && isNewArticle(new Date(r.crossedAtMs).toISOString(), nowMs)
     const age = phase === 'stale' && r.alert ? fmtAge(nowMs - Date.parse(r.alert.detectedAt)) : null
     return (
@@ -312,7 +329,7 @@ export default function VolumePage(p: VolumePageProps) {
         <button
           className={`vol-row${r.flagged ? ' flagged' : ' quiet'}${selected === r.ticker ? ' sel' : ''}${isNew ? ' new' : ''}`}
           aria-pressed={selected === r.ticker}
-          aria-label={rowLabel(r, displayTicker, sig, dayChangeNow(feed, r.ticker, nowMs))}
+          aria-label={rowLabel(r, displayTicker, sig, dayChangeNow(feed, r.ticker, nowMs)) + (trend?.trend ? '. ' + trend.text : '')}
           onClick={() => select(r.ticker)}
         >
           <span className="vol-tk">{displayTicker(r.ticker)}{r.isWatch && scope === 'market' && <span className="vol-star" aria-hidden="true">★</span>}
@@ -321,6 +338,7 @@ export default function VolumePage(p: VolumePageProps) {
           <span className={`vol-ratio vol-t${r.flagged ? r.tier : 0}`}>
             {r.noData ? <span className="vol-nodata">no volume data</span> : <>
               {fmtRatio(r.ratio)}
+              {trend && <TrendArrow trend={trend} />}
               {r.spikes.length > 0 && <span className="vol-spike-mark" title={r.spikes.map(spikeLabel).join('\n')}>
                 <i className={`vol-diamond${r.spikes.some(s => s.strict10) ? ' strict' : ''}`} />{r.spikes.length > 1 ? r.spikes.length : ''}
               </span>}
@@ -525,6 +543,7 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
   // The chart always draws the full day (09:30 on); a start after the open is shown as a vertical line on it.
   // The numbers below stay measured from the effective start time.
   const sig = recentNews ? newsVolSignal(row, recentNews, feed, nowMs) : null
+  const trend = row.noData ? null : trendOf(row, feed, nowMs)
   const a = row.alert
   // Before the open: today's pre-market price and change, or the previous close with no change (preMarketPrice.ts).
   const q = preMarketPriceFor(feed, ticker, nowMs)
@@ -547,6 +566,7 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
       <div className="viz-detail-meta">
         <h3>{displayTicker(ticker)}</h3>
         <span className={`vol-ratio vol-t${row.flagged ? row.tier : 0}`}>{row.noData ? 'no volume data' : fmtRatio(row.ratio)}</span>
+        {trend && <TrendArrow trend={trend} named />}
         {q ? <>
           {q.price !== null && <span title={q.long}>${q.price.toFixed(2)} <small>{q.short}{q.noTradeYet ? ' · no pre-market trade yet' : ''}</small></span>}
           {q.pct !== null && <span className={q.pct >= 0 ? 'vol-up' : 'vol-down'} aria-label={`Pre-market change ${q.pct >= 0 ? '+' : ''}${q.pct.toFixed(1)}%`}>{q.pct >= 0 ? '+' : ''}{q.pct.toFixed(1)}%</span>}
@@ -593,6 +613,7 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
           {a ? ' (by ' + fmtTimeET(Date.parse(a.detectedAt)) + ').' : '.'}
         </>}
       </p>
+      {trend && <p className="viz-sub vol-trend-line">{trend.trend && <TrendArrow trend={trend} />} {trend.text}</p>}
       {row.spikes.length > 0 && (
         <ul className="vol-detail-spikes">
           {row.spikes.map(s => <li key={s.alertId}><i className={`vol-diamond${s.strict10 ? ' strict' : ''}`} /> Spike {s.volMult?.toFixed(1)}x vol, {(s.ret5ExcessPct ?? 0) >= 0 ? '+' : ''}{s.ret5ExcessPct?.toFixed(1)}% vs SPY, {fmtTimeET(Date.parse(s.detectedAt))}{s.newsPrior120m ? '' : ' (unexplained)'}</li>)}

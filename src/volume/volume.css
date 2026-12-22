@@ -116,6 +116,15 @@
 .vol-tier { margin-left: 0.2rem; font-size: 0.6875rem; letter-spacing: -0.05em; }
 .vol-nodata { color: var(--text-muted); font-weight: 400; font-size: 0.8125rem; }
 .vol-rel { margin-left: 0.35rem; color: var(--text-secondary); font-weight: 400; font-size: 0.75rem; }
+/* Volume trend arrow (volumeTrend.ts): recent 30-min pace vs normal. Page hues only (red/amber mean news importance). */
+.vol-trend { margin-left: 0.3rem; font-weight: 700; white-space: nowrap; }
+.vol-trend.trend-accelerating { color: var(--vol-t3); }
+.vol-trend.trend-sustained { color: var(--vol-t1); }
+.vol-trend.trend-normal { color: var(--text-secondary); }
+.vol-trend.trend-fading { color: var(--vol-bar-flat); }
+.vol-trend.trend-stalled { color: var(--text-muted); }
+.vol-trend.trend-na { color: var(--text-muted); font-weight: 400; font-size: 0.8125rem; }
+.vol-trend-line .vol-trend { margin-left: 0; margin-right: 0.15rem; }
 .vol-crossed { color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .vol-newscol { display: flex; gap: 0.35rem; align-items: center; overflow: hidden; }
 
