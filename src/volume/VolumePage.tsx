@@ -12,7 +12,11 @@ import {
   type FeedState, type NewsFilter, type Phase, type RowQuery, type Scope, type ShowFilter, type SortKey, type SpikeFilter, type TickerSinceMap,
   type VolRow, type VolumeSince,
 } from './volumeModel'
-import { SpikeFeed, VolumeHeatmap, VolumeSparkline } from './volumeParts'
+import { SpikeFeed, VolumeHeatmap, VolumeSparkline, type SparkLegendItem, type SparkOverlay } from './volumeParts'
+import {
+  benchmarkRatioCurve, isBenchmarkTicker, loadOverlayToggles, loadSectors, MIN_SECTOR_PEERS, saveOverlayToggles, scaleOverlayToStockNormal,
+  sectorOfTicker, sectorMapSnapshot, sectorPeerMedianCurve, type FetchSecurityMeta, type OverlayKey, type OverlayToggles,
+} from './volumeOverlay'
 import { devSourceWarning } from './volumeSource'
 import { recentStories, volSinceHeadline } from './heatmap3/newsVolume'
 import { fmtSessionDay, isPrevSession } from './heatmap3/preMarket'
@@ -34,6 +38,8 @@ export interface VolumePageProps {
   /** Ticker to select when the page opens from a chip. */
   focusTicker: string | null
   onFocusHandled: () => void
+  /** getSecurityMeta (same helper Sector Map uses): ticker -> sector for the detail chart's sector overlay. */
+  fetchSecurityMeta?: FetchSecurityMeta
 }
 
 const SCOPES: [Scope, string][] = [['watchlist', 'Watchlist'], ['market', 'Market']]
@@ -238,6 +244,10 @@ export default function VolumePage(p: VolumePageProps) {
   const [hovering, setHovering] = useState(false)
   const [resortTick, setResortTick] = useState(0)
   const listRef = useRef<HTMLUListElement>(null)
+  const [ovlToggles, setOvlToggles] = useState<OverlayToggles>(() => loadOverlayToggles())
+  const toggleOverlay = useCallback((k: OverlayKey) => {
+    setOvlToggles(prev => { const next = { ...prev, [k]: !prev[k] }; saveOverlayToggles(next); return next })
+  }, [])
 
   // "% Chg": before the open today's pre-market change (or none), never yesterday's (preMarketPrice.ts).
   const query: RowQuery = { scope, show, spikes, news, sort, search, marketLimit, pctOf: t => dayChangeNow(feed, t, nowMs), since, tickerSince }
@@ -289,6 +299,7 @@ export default function VolumePage(p: VolumePageProps) {
   const dim = phase === 'stale' || phase === 'premarket' || phase === 'offline'
   const count20 = st?.countAtOrAbove?.['2.0'] ?? null
   const select = (t: string) => setSelected(prev => (prev === t ? null : t))
+  const sectors = useSectorMap(p.fetchSecurityMeta, feed.watch, selected)
   const recentNews = useMemo(() => recentStories(p.interestFeed.map(a => ({ ticker: normTicker(a.ticker), level: levelOf(a.importance), ms: shownMs(a) })), nowMs),
     [p.interestFeed, nowMs])
 
@@ -409,7 +420,8 @@ export default function VolumePage(p: VolumePageProps) {
 
         <aside className="viz-side vol-side">
           {selected ? <Detail key={selected} ticker={selected} {...p} onClose={() => setSelected(null)} spikesOn={spikes === 'on'} recentNews={recentNews} since={since}
-            tickerSince={tickerSince} onTickerSince={setTickerOverride} />
+            tickerSince={tickerSince} onTickerSince={setTickerOverride}
+            overlays={{ sectors, toggles: ovlToggles, onToggle: toggleOverlay, metaEnabled: !!p.fetchSecurityMeta }} />
             : <><h3>Details</h3><p className="viz-sub">Select a row for its volume curve, crossing times and news. Use the arrow keys to move between rows.</p></>}
         </aside>
       </div>
@@ -428,11 +440,79 @@ export default function VolumePage(p: VolumePageProps) {
   )
 }
 
+const OVERLAY_LABEL: Record<OverlayKey, string> = { sector: 'Sector', spy: 'SPY', qqq: 'QQQ' }
+const OVERLAY_ORDER: OverlayKey[] = ['sector', 'spy', 'qqq']
+
+/** Loads sectors (getSecurityMeta) for the watchlist and the selected ticker; cached for the session, silent on failure. */
+function useSectorMap(fetchMeta: FetchSecurityMeta | undefined, watch: Set<string>, selected: string | null): ReadonlyMap<string, string> {
+  const [map, setMap] = useState<ReadonlyMap<string, string>>(() => sectorMapSnapshot())
+  const watchKey = [...watch].sort().join('|')
+  useEffect(() => {
+    if (!fetchMeta) return
+    let alive = true
+    const tickers = [...(watchKey ? watchKey.split('|') : []), ...(selected ? [selected] : [])]
+    loadSectors(fetchMeta, tickers).then(added => { if (alive && added) setMap(sectorMapSnapshot()) }).catch(() => {})
+    return () => { alive = false }
+  }, [fetchMeta, watchKey, selected])
+  return map
+}
+
+/** Overlay lines, legend entries for the detail chart of `ticker`. */
+export function buildDetailOverlays(
+  ticker: string, feed: VolumeFeed, sectors: ReadonlyMap<string, string>, toggles: OverlayToggles, metaEnabled: boolean,
+): { lines: SparkOverlay[]; legend: SparkLegendItem[] } {
+  const stock = feed.state.curves.get(ticker) ?? []
+  const lines: SparkOverlay[] = []
+  const legend: SparkLegendItem[] = []
+  const x = (r: number | null) => (r === null ? '–' : fmtRatio(r))
+  if (toggles.sector) {
+    const sector = isBenchmarkTicker(ticker) ? null : sectorOfTicker(sectors, ticker)
+    const med = metaEnabled && sector ? sectorPeerMedianCurve(ticker, sector, feed.state.curves, sectors) : null
+    const scaled = med ? scaleOverlayToStockNormal(stock, med.points) : []
+    if (med && scaled.length >= 2) {
+      lines.push({ id: 'sector', points: scaled, title: `${med.sector} peer median (${med.peerCount} peers): ${x(med.latestRatio)} normal. Stock line above it = stronger than its sector.` })
+      legend.push({ id: 'sector', label: `Sector ${x(med.latestRatio)} (${med.peerCount})` })
+    } else {
+      legend.push({ id: 'sector', muted: true, label: med && sector ? `Sector: <${MIN_SECTOR_PEERS} peers` : 'Sector: n/a' })
+    }
+  }
+  for (const k of ['spy', 'qqq'] as const) {
+    if (!toggles[k]) continue
+    const bt = k.toUpperCase() + ' US'
+    const rc = benchmarkRatioCurve(feed.state.curves.get(bt))
+    const scaled = scaleOverlayToStockNormal(stock, rc)
+    if (scaled.length >= 2) {
+      const last = rc[rc.length - 1].ratio
+      lines.push({ id: k, points: scaled, title: `${OVERLAY_LABEL[k]} volume ${x(last)} normal, scaled to this stock's normal volume. Stock line above it = stronger than ${OVERLAY_LABEL[k]}.` })
+      legend.push({ id: k, label: `${OVERLAY_LABEL[k]} ${x(last)}` })
+    } else {
+      legend.push({ id: k, muted: true, label: `${OVERLAY_LABEL[k]}: n/a` })
+    }
+  }
+  return { lines, legend }
+}
+
+function OverlayChips({ toggles, onToggle }: { toggles: OverlayToggles; onToggle: (k: OverlayKey) => void }) {
+  return (
+    <div className="vol-ovl-chips" role="group" aria-label="Chart overlays">
+      <span className="vol-ovl-label">Overlay</span>
+      {OVERLAY_ORDER.map(k => (
+        <button key={k} type="button" className={`vol-ovl-chip ovl-${k}`} aria-pressed={toggles[k]} onClick={() => onToggle(k)}
+          title={k === 'sector' ? 'Median volume ratio of other watchlist names in the same sector' : `${OVERLAY_LABEL[k]} volume ratio, scaled to this stock's normal volume`}>
+          <i className={`vol-key ovl ovl-${k}`} aria-hidden="true" />{OVERLAY_LABEL[k]}
+        </button>
+      ))}
+    </div>
+  )
+}
+
 /** Detail pane for one ticker (exported for the render test). */
-export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, renderStory, loadTickerNews, onOpenNews, onClose, spikesOn, recentNews, since: sinceProp, tickerSince, onTickerSince }: VolumePageProps & {
+export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, renderStory, loadTickerNews, onOpenNews, onClose, spikesOn, recentNews, since: sinceProp, tickerSince, onTickerSince, overlays }: VolumePageProps & {
   ticker: string; onClose: () => void; spikesOn: boolean; recentNews?: NewsByTicker; since?: VolumeSince
   /** Per-ticker start times and the setter (null: back to Default). Without the setter no Start time control is shown. */
   tickerSince?: TickerSinceMap; onTickerSince?: (ticker: string, value: VolumeSince | null) => void
+  /** Benchmark overlays (Volume page only; absent = chart as before). */
+  overlays?: { sectors: ReadonlyMap<string, string>; toggles: OverlayToggles; onToggle: (k: OverlayKey) => void; metaEnabled: boolean }
 }) {
   const globalSince = sinceProp ?? 'open'
   const resolved = resolveTickerSince(ticker, globalSince, tickerSince)
@@ -492,7 +572,15 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
         </div>
       )}
       <h4>{sinceMin !== null ? 'Cumulative volume vs normal (full day · start ' + sinceText + ')' : 'Cumulative volume vs normal (today)'}</h4>
-      <VolumeSparkline points={curve} spikes={row.spikes} sessionDate={feed.state.sessionDate} ticker={displayTicker(ticker)} startMin={sinceMin} />
+      {overlays && (() => {
+        const ov = buildDetailOverlays(ticker, feed, overlays.sectors, overlays.toggles, overlays.metaEnabled)
+        return <>
+          <OverlayChips toggles={overlays.toggles} onToggle={overlays.onToggle} />
+          <VolumeSparkline points={curve} spikes={row.spikes} sessionDate={feed.state.sessionDate} ticker={displayTicker(ticker)} startMin={sinceMin}
+            overlays={ov.lines} overlayLegend={ov.legend} />
+        </>
+      })()}
+      {!overlays && <VolumeSparkline points={curve} spikes={row.spikes} sessionDate={feed.state.sessionDate} ticker={displayTicker(ticker)} startMin={sinceMin} />}
       <p className="viz-sub">
         {sinceMin === null ? <>
           {crossed.length ? `Crossed ${crossed.join(', ')} ET.` : 'Has not crossed 1.2x today.'}

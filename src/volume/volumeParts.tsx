@@ -8,6 +8,11 @@ import {
   fmtMinEt, fmtRatio, HEAT_BUCKETS, ratioBuckets, sparkGeometry, spikeLabel, SPIKE_FEED, tierOf, TIER_NAME,
   type CurvePoint, type VolRow, type VolumeAlert,
 } from './volumeModel'
+import type { OverlayPoint } from './volumeOverlay'
+
+/** A benchmark overlay line on the cumulative chart (Volume page detail). */
+export interface SparkOverlay { id: 'sector' | 'spy' | 'qqq'; points: OverlayPoint[]; title: string }
+export interface SparkLegendItem { id: 'sector' | 'spy' | 'qqq'; label: string; muted?: boolean }
 
 const W = 320
 const H = 120
@@ -24,14 +29,19 @@ export interface SparkNews { flags: SparkFlag[]; bandFrom: number | null }
  * Cumulative volume today vs the normal (20-day) curve on a fixed 09:30-16:00 axis, with spike diamonds. `news`
  * (Watchlist Heatmap III only) adds story flags and a band; absent, the markup is exactly as before.
  */
-export function VolumeSparkline({ points, spikes, sessionDate, ticker, news, startMin = null }: {
+export function VolumeSparkline({ points, spikes, sessionDate, ticker, news, startMin = null, overlays, overlayLegend }: {
   points: CurvePoint[]; spikes: VolumeAlert[]; sessionDate: string | null; ticker: string; news?: SparkNews
   /** Volume page detail: the row's effective start time (minute ET) when it is after the open. Draws a vertical
    *  start line with its time, and dims the part of the day before it. null / open: no marker. */
   startMin?: number | null
+  /** Volume page detail only: benchmark overlays already scaled to this stock's normal volume. Absent: markup as before. */
+  overlays?: SparkOverlay[]
+  /** Volume page detail only: extra legend entries (active overlays, or a muted note when one is unavailable). */
+  overlayLegend?: SparkLegendItem[]
 }) {
   if (points.length < 2) return <p className="viz-sub">Not enough data yet for a volume curve.</p>
-  const g = sparkGeometry(points, spikes, W, H)
+  const drawn = (overlays ?? []).filter(o => o.points.length >= 2)
+  const g = sparkGeometry(points, spikes, W, H, 4, drawn.flatMap(o => o.points.map(p => p.v)))
   const ticks = sessionDate ? timeTicks(etToUtcMs(sessionDate, OPEN_MIN), etToUtcMs(sessionDate, CLOSE_MIN), 5) : []
   const newsText = news && news.flags.length ? ` News: ${news.flags.map(f => f.label).join('; ')}.` : ''
   const start = startMin !== null && startMin > OPEN_MIN && startMin < CLOSE_MIN ? startMin : null
@@ -57,6 +67,11 @@ export function VolumeSparkline({ points, spikes, sessionDate, ticker, news, sta
         )}
         {g.above.map((pts, i) => <polygon key={i} className="vol-spark-above" points={pts} />)}
         <polyline className="vol-spark-base" points={g.base} />
+        {drawn.map(o => (
+          <polyline key={o.id} className={`vol-spark-ovl vol-spark-ovl--${o.id}`} points={o.points.map(p => g.pt(p.m, p.v)).join(' ')}>
+            <title>{o.title}</title>
+          </polyline>
+        ))}
         <polyline className="vol-spark-today" points={g.today} />
         {g.markers.map(m => (
           <g key={m.spike.alertId} transform={`translate(${m.x.toFixed(1)} ${m.y.toFixed(1)})`}>
@@ -84,6 +99,11 @@ export function VolumeSparkline({ points, spikes, sessionDate, ticker, news, sta
         <span><i className="vol-key above" />above normal</span>
         <span><i className="vol-diamond" />5-min spike</span>
         {news && <span><i className="vol-key flag" />news (flag = headline time)</span>}
+        {overlayLegend?.map(l => (
+          <span key={l.id} className={l.muted ? 'vol-ovl-na' : undefined}>
+            {!l.muted && <i className={`vol-key ovl ovl-${l.id}`} />}{l.label}
+          </span>
+        ))}
       </figcaption>
     </figure>
   )

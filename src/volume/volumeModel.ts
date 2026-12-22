@@ -362,7 +362,8 @@ export const needsPriorSession = (s: FeedState) => s.preDate !== null && s.statu
 /** Drops market names outside the top MARKET_KEEP by ratio (watchlist names are always kept). */
 export function pruneMarket(s: FeedState, watch: Set<string>, keep = MARKET_KEEP): void {
   if (s.latest.size <= keep + watch.size) return
-  const market = [...s.latest.values()].filter(a => !watch.has(a.ticker))
+  // SPY / QQQ are kept for the detail chart's benchmark overlays even when their ratio is low.
+  const market = [...s.latest.values()].filter(a => !watch.has(a.ticker) && a.ticker !== 'SPY US' && a.ticker !== 'QQQ US')
     .sort((a, b) => (b.cumRatio ?? -1) - (a.cumRatio ?? -1))
   for (const a of market.slice(keep)) {
     s.latest.delete(a.ticker)
@@ -813,7 +814,8 @@ export function selectRows(s: FeedState, watch: Set<string>, q: RowQuery): RowSe
     const quiet = q.show === 'flagged' ? [] : all.filter(r => !r.flagged && r.spikes.length === 0).sort(cmp)
     return { rows: q.show === 'flagged' ? main.filter(r => r.flagged) : main, quiet, marketTotal: 0 }
   }
-  const all = [...s.latest.keys()].map(build)
+  // Benchmarks fetched only for the chart overlay are not market rows unless the viewer watches them.
+  const all = [...s.latest.keys()].filter(t => watch.has(t) || (t !== 'SPY US' && t !== 'QQQ US')).map(build)
     .filter(r => keep(r) && (q.show === 'all' || r.flagged))
     .sort(cmp)
   return { rows: all.slice(0, Math.max(0, Math.min(q.marketLimit, MARKET_KEEP))), quiet: [], marketTotal: all.length }
@@ -865,8 +867,12 @@ export function cumAt(points: CurvePoint[], minuteEt: number): number | null {
 }
 
 /** SVG geometry for the cumulative-volume-vs-normal sparkline on a fixed 09:30-16:00 axis. */
-export function sparkGeometry(points: CurvePoint[], spikes: VolumeAlert[], w: number, h: number, pad = 4): SparkGeometry {
-  const maxY = Math.max(1, ...points.map(p => Math.max(p.cum, p.base)))
+export function sparkGeometry(
+  points: CurvePoint[], spikes: VolumeAlert[], w: number, h: number, pad = 4,
+  /** Extra values (overlay lines) that must fit under the top of the chart. */
+  extraValues: readonly number[] = [],
+): SparkGeometry & { yOf: (v: number) => number; pt: (m: number, v: number) => string } {
+  const maxY = Math.max(1, ...points.map(p => Math.max(p.cum, p.base)), ...extraValues.filter(v => Number.isFinite(v)))
   const xOf = (m: number) => pad + ((Math.min(CLOSE_MIN, Math.max(OPEN_MIN, m)) - OPEN_MIN) / (CLOSE_MIN - OPEN_MIN)) * (w - 2 * pad)
   const yOf = (v: number) => h - pad - (v / maxY) * (h - 2 * pad)
   const pt = (m: number, v: number) => `${xOf(m).toFixed(1)},${yOf(v).toFixed(1)}`
@@ -884,7 +890,7 @@ export function sparkGeometry(points: CurvePoint[], spikes: VolumeAlert[], w: nu
   return {
     today: points.map(p => pt(p.m, p.cum)).join(' '),
     base: points.map(p => pt(p.m, p.base)).join(' '),
-    above, markers, xOf, maxY,
+    above, markers, xOf, maxY, yOf, pt,
   }
 }
 

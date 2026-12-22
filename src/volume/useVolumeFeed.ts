@@ -5,6 +5,7 @@ import {
 } from './volumeModel'
 import type { VolumeTransport } from './volumeTransport'
 import { superviseFeed } from './feedSupervisor'
+import { snapshotRequestTickers } from './volumeOverlay'
 
 export interface VolumeFeed {
   enabled: boolean
@@ -82,14 +83,14 @@ export function useVolumeFeed(opts: {
 
     const loadSnapshot = async () => {
       try {
-        const snap = await transport.snapshot({ tickers: [...watchRef.current] })
+        const snap = await transport.snapshot({ tickers: snapshotRequestTickers(watchRef.current) })
         if (!alive) return
         const s = stateRef.current
         applySnapshot(s, snap, Date.now())
         // Today holds only pre-market ticks (before 09:45): also load the previous session, whose closing volume stays
         // on screen until today's volume starts (applySnapshot keeps today's pre ticks apart).
         if (needsPriorSession(s)) {
-          const prior = await loadPriorSession(d => transport.snapshot({ tickers: [...watchRef.current], sessionDate: d }), s.preDate!)
+          const prior = await loadPriorSession(d => transport.snapshot({ tickers: snapshotRequestTickers(watchRef.current), sessionDate: d }), s.preDate!)
           if (!alive) return
           if (prior) applySnapshot(s, prior, Date.now())
         }

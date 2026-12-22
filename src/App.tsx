@@ -1004,6 +1004,7 @@ function App() {
                 onOpenNews={(t) => runSearch(t)}
                 focusTicker={volumeFocus}
                 onFocusHandled={() => setVolumeFocus(null)}
+                fetchSecurityMeta={fetchSecurityMeta}
               />
             </Suspense>
           ) : activeView === 'sector_map' && SectorMapPage ? (

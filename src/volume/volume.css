@@ -203,3 +203,38 @@
 .vol-ticker-since .viz-seg button { padding: 0 0.5rem; min-height: 28px; }
 .vol-ticker-since .vol-since-select { min-height: 28px; }
 .vol-reset-all { margin-left: 0.35rem; padding: 0.1rem 0.55rem; font-size: 0.75rem; }
+
+/* Detail chart overlays: sector peer median, SPY, QQQ (scaled to the stock's normal volume) */
+.vol-spark-ovl { fill: none; stroke-width: 1.6; opacity: 0.9; }
+.vol-spark-ovl--sector { stroke: #fbbf24; stroke-dasharray: 7 3; }
+.vol-spark-ovl--spy { stroke: #c4b5fd; stroke-dasharray: 2 3; }
+.vol-spark-ovl--qqq { stroke: #fb923c; stroke-dasharray: 6 2 1 2; }
+.vol-key.ovl { width: 14px; height: 0; border-top: 2px dashed currentColor; background: none; }
+.vol-key.ovl-sector { color: #fbbf24; }
+.vol-key.ovl-spy { color: #c4b5fd; border-top-style: dotted; }
+.vol-key.ovl-qqq { color: #fb923c; }
+.vol-ovl-na { opacity: 0.6; font-style: italic; }
+.vol-ovl-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin: 0.1rem 0 0.35rem; }
+.vol-ovl-label { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); margin-right: 0.15rem; }
+.vol-ovl-chip { display: inline-flex; align-items: center; gap: 0.3rem; font: inherit; font-size: 0.75rem; padding: 0.05rem 0.55rem;
+  border-radius: 999px; border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); background: transparent; color: var(--text-secondary); cursor: pointer; }
+.vol-ovl-chip[aria-pressed="true"] { color: var(--text-primary, inherit); border-color: currentColor; background: rgba(255, 255, 255, 0.06); }
+.vol-ovl-chip:focus-visible { outline: 2px solid var(--vol-t1); outline-offset: 1px; }
+html:not(.dark) .vol-spark-ovl--sector, :root:not(.dark) .vol-key.ovl-sector { }
+
+/* Detail chart overlays: sector peer median, SPY, QQQ (scaled to the stock's normal volume) */
+.vol-spark-ovl { fill: none; stroke-width: 1.6; opacity: 0.9; }
+.vol-spark-ovl--sector { stroke: #fbbf24; stroke-dasharray: 7 3; }
+.vol-spark-ovl--spy { stroke: #c4b5fd; stroke-dasharray: 2 3; }
+.vol-spark-ovl--qqq { stroke: #fb923c; stroke-dasharray: 6 2 1 2; }
+.vol-key.ovl { width: 14px; height: 0; border-top: 2px dashed currentColor; background: none; }
+.vol-key.ovl-sector { color: #fbbf24; }
+.vol-key.ovl-spy { color: #c4b5fd; border-top-style: dotted; }
+.vol-key.ovl-qqq { color: #fb923c; }
+.vol-ovl-na { opacity: 0.6; font-style: italic; }
+.vol-ovl-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin: 0.1rem 0 0.35rem; }
+.vol-ovl-label { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); margin-right: 0.15rem; }
+.vol-ovl-chip { display: inline-flex; align-items: center; gap: 0.3rem; font: inherit; font-size: 0.75rem; padding: 0.05rem 0.55rem;
+  border-radius: 999px; border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); background: transparent; color: var(--text-secondary); cursor: pointer; }
+.vol-ovl-chip[aria-pressed="true"] { color: var(--text-primary, inherit); border-color: currentColor; background: rgba(255, 255, 255, 0.06); }
+.vol-ovl-chip:focus-visible { outline: 2px solid var(--vol-t1); outline-offset: 1px; }
