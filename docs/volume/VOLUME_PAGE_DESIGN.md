@@ -42,7 +42,7 @@ Labels used throughout: **[exists]** = verified in code, **[proposed]** = new in
 * **No chart library.** Timeline = CSS grid lanes with absolutely positioned `<button>` dots (left = percent
   of window). Heatmap = absolutely positioned boxes from a hand-written **squarified treemap**
   (`watchlistViz.ts:124-158`, measured with `useLayoutEffect` + `ResizeObserver`, `WatchlistHeatmap.tsx:17-33`).
-  `recharts` is in `package.json` but only the macro dashboards use it (`EIADashboard.jsx`, hidden in App).
+  No chart library: `recharts` (used only by the old macro dashboards) was removed with them on 2026-12-22.
 * Pure data logic is separate from React and unit tested: `levelOf` (12-16), `buildLanes` (44-69),
   `timeTicks` (72-80), `heatmapCounts` (98-116), `squarify` (124-158).
 

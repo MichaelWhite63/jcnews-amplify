@@ -1,6 +1,7 @@
 import type { Schema } from '../../data/resource';
-import mysql from 'mysql2/promise';
+import mysql, { type Pool } from 'mysql2/promise';
 import type { RowDataPacket } from 'mysql2';
+import { priorSessionCutoff, toSqlUtc } from './sessionCutoff';
 import { SecretsManagerClient, GetSecretValueCommand } from '@aws-sdk/client-secrets-manager';
 import { sessionIdentity } from '../access-shared/identity';
 import { authorizePublisher, parseAllowedArns } from '../access-shared/publisherAuth';
@@ -57,19 +58,34 @@ const djPassthrough = (a: any) => ({
 });
 
 const secretsClient = new SecretsManagerClient({ region: 'us-east-2' });
-let secretsResolved = false;
 
-async function resolveDBCredentials(): Promise<void> {
-  if (secretsResolved) return;
-  const secretName = process.env.SECRET_NAME || 'in4m/rds/credentials';
-  const response = await secretsClient.send(new GetSecretValueCommand({ SecretId: secretName }));
-  const secret = JSON.parse(response.SecretString || '{}');
-  process.env.DB_HOST     = secret.host;
-  process.env.DB_PORT     = secret.port?.toString() || '3306';
-  process.env.SQL_DATABASE = secret.dbname;
-  process.env.SQL_USER    = secret.username;
-  process.env.SQL_PASSWORD = secret.password;
-  secretsResolved = true;
+// One pool per Lambda instance, kept across warm invocations so a request does not pay for a new TCP/TLS
+// connection and MySQL login. An instance serves one request at a time; 2 connections leave room for overlap.
+// Keep-alive and the idle timeout drop sockets that went stale while the instance was frozen; the pool
+// replaces a broken connection on the next query.
+let poolPromise: Promise<Pool> | null = null;
+
+function getPool(): Promise<Pool> {
+  if (!poolPromise) {
+    poolPromise = (async () => {
+      const secretName = process.env.SECRET_NAME || 'in4m/rds/credentials';
+      const response = await secretsClient.send(new GetSecretValueCommand({ SecretId: secretName }));
+      const secret = JSON.parse(response.SecretString || '{}');
+      return mysql.createPool({
+        host: secret.host,
+        port: Number(secret.port) || 3306,
+        user: secret.username,
+        password: secret.password,
+        database: secret.dbname,
+        connectTimeout: 10000,
+        connectionLimit: 2,
+        maxIdle: 2,
+        idleTimeout: 60000,
+        enableKeepAlive: true,
+      });
+    })().catch((e) => { poolPromise = null; throw e; });
+  }
+  return poolPromise;
 }
 
 /**
@@ -95,24 +111,8 @@ export const handler = async (event: any) => {
   // Before anything else (no secret or DB access for a refused caller).
   if (event.fieldName === 'publishNewArticle') checkArticlePublisher(event);
 
-  await resolveDBCredentials();
-
-  console.log('ENV CHECK:', {
-    DB_HOST:      process.env.DB_HOST      || '*** NOT SET ***',
-    DB_PORT:      process.env.DB_PORT      || '*** NOT SET ***',
-    SQL_DATABASE: process.env.SQL_DATABASE || '*** NOT SET ***',
-    SQL_USER:     process.env.SQL_USER     || '*** NOT SET ***',
-    SQL_PASSWORD: process.env.SQL_PASSWORD ? '*** SET ***' : '*** NOT SET ***',
-  });
-
-  const dbConfig = {
-    host: process.env.DB_HOST,
-    port: parseInt(process.env.DB_PORT || '3306'),
-    user: process.env.SQL_USER,
-    password: process.env.SQL_PASSWORD,
-    database: process.env.SQL_DATABASE,
-    connectTimeout: 10000,
-  };
+  // No DB work for operations that do not query (and none before a refused publish, above).
+  if (event.fieldName === 'publishNewArticle') return handlePublishNewArticle(event);
 
   // Browser sessions (Lambda authorizer): identity comes from the verified session,
   // never from client arguments. Guest-IAM callers keep the legacy behaviour (phase 1).
@@ -128,15 +128,15 @@ export const handler = async (event: any) => {
   }
 
   switch (event.fieldName) {
-    case 'getCompanyProfile':        return handleGetCompanyProfile(event, dbConfig);
-    case 'getUserProfile':           return handleGetUserProfile(event, dbConfig);
-    case 'getCompaniesByIndustry':   return handleGetCompaniesByIndustry(event, dbConfig);
-    case 'getSecurityMeta':          return handleGetSecurityMeta(event, dbConfig);
-    case 'getMacroNews':             return handleGetMacroNews(event, dbConfig);
+    case 'getCompanyProfile':        return handleGetCompanyProfile(event);
+    case 'getUserProfile':           return handleGetUserProfile(event);
+    case 'getCompaniesByIndustry':   return handleGetCompaniesByIndustry(event);
+    case 'getSecurityMeta':          return handleGetSecurityMeta(event);
+    case 'getMacroNews':             return handleGetMacroNews(event);
     case 'publishNewArticle':        return handlePublishNewArticle(event);
     case 'notifyTickerOfInterest':   return handleNotifyTickerOfInterest(event);
-    case 'getTickerNews':            return handleGetTickerNews(event, dbConfig);
-    case 'getStoryTakes':            return handleGetStoryTakes(event, dbConfig);
+    case 'getTickerNews':            return handleGetTickerNews(event);
+    case 'getStoryTakes':            return handleGetStoryTakes(event);
     default:
       console.error('Unknown fieldName:', event.fieldName);
       throw new Error(`Unknown operation: ${event.fieldName}`);
@@ -173,14 +173,11 @@ function normalizeDepartment(name: string | null): string {
   return 'equity';
 }
 
-const handleGetUserProfile = async (event: any, dbConfig: object) => {
+const handleGetUserProfile = async (event: any) => {
   const { email } = event.arguments;
-  console.log('Fetching user profile for:', email);
-
-  let connection;
   try {
-    connection = await mysql.createConnection(dbConfig);
-    const [rows] = await connection.execute<any[]>(
+    const db = await getPool();
+    const [rows] = await db.execute<any[]>(
       `SELECT p.accessList, d.name AS departmentName
        FROM   persons p
        LEFT JOIN departments d ON p.fkDepartmentId = d.id
@@ -190,7 +187,7 @@ const handleGetUserProfile = async (event: any, dbConfig: object) => {
     );
 
     if (!rows.length) {
-      console.warn('No person record found for:', email);
+      console.warn('[news] getUserProfile: no person record');
       return { allowedSources: [], department: 'equity' };
     }
 
@@ -204,15 +201,12 @@ const handleGetUserProfile = async (event: any, dbConfig: object) => {
       .map(item => item.Source);
 
     const department = normalizeDepartment(rows[0].departmentName ?? null);
-    console.log('Profile for', email, '— sources:', JSON.stringify(allowedSources), '| department:', department);
 
     return { allowedSources, department };
 
   } catch (error) {
     console.error('Error fetching user profile:', error);
     return { allowedSources: [], department: 'equity' };
-  } finally {
-    if (connection) await connection.end();
   }
 };
 
@@ -220,80 +214,63 @@ const handleGetUserProfile = async (event: any, dbConfig: object) => {
 const text = (v: unknown): string =>
   v == null ? '' : v instanceof Date ? v.toISOString() : String(v)
 
-const handleGetTickerNews = async (event: any, dbConfig: object) => {
-  const { ticker, limit = 10, allowedSources } = event.arguments;
-  console.log('Fetching news for ticker:', ticker, 'with limit:', limit);
+/**
+ * True unless the GraphQL query left `security` out of its selection set. The browser's news-only reads (watchlist
+ * backfill, Volume page) omit it, so the securities lookup is skipped for them. Without selection info, look it up.
+ */
+export function wantsSecurity(event: any): boolean {
+  const list = event?.info?.selectionSetList;
+  return !Array.isArray(list) || list.some((f: unknown) => f === 'security' || (typeof f === 'string' && f.startsWith('security/')));
+}
 
-  let connection;
+const SECURITY_SQL =
+  `SELECT ticker, name, exchange, sector, industry,
+          earningsDate, exDivDate, exDivAmount, shortInterest, shortRatio,
+          primaryExchange, avgDailyVolume,
+          cusip, isin, indexes,
+          marketCap, price_currency, short_interest_date, consensus_strong_buy, consensus_buy,
+          consensus_hold, consensus_sell, consensus_strong_sell, price_target_mean, price_target_low,
+          price_target_high, price_target_analysts, last_rating_date, last_rating_firm, last_rating_action,
+          last_rating_from, last_rating_to, last_rating_target, last_rating_prior_target,
+          eps_estimate_current_q, eps_estimate_next_q, eps_estimate_full_year, eps_estimate_analysts,
+          revenue_estimate_current_q, revenue_estimate_next_q, revenue_estimate_full_year,
+          financial_currency, eps_estimate_currency, country
+   FROM securities
+   WHERE ticker = ?
+   LIMIT 1`;
+
+// News since 3:30 PM ET of the prior business session (half an hour before the UI's "Before 4PM" line).
+// `limit` is accepted for compatibility and not applied: every story in the window is returned.
+const handleGetTickerNews = async (event: any) => {
+  const { ticker, allowedSources } = event.arguments;
 
   try {
-    // Create database connection
-    connection = await mysql.createConnection(dbConfig);
+    const db = await getPool();
+    const cutoffStr = toSqlUtc(priorSessionCutoff());
+    const sourceClause = allowedSources && allowedSources.length > 0
+      ? `AND source IN (${allowedSources.map(() => '?').join(', ')})`
+      : '';
 
-    // Query for security information
-    const [securityRows] = await connection.execute<any[]>(
-      `SELECT ticker, name, exchange, sector, industry,
-              earningsDate, exDivDate, exDivAmount, shortInterest, shortRatio,
-              primaryExchange, avgDailyVolume,
-              cusip, isin, indexes,
-              marketCap, price_currency, short_interest_date, consensus_strong_buy, consensus_buy,
-              consensus_hold, consensus_sell, consensus_strong_sell, price_target_mean, price_target_low,
-              price_target_high, price_target_analysts, last_rating_date, last_rating_firm, last_rating_action,
-              last_rating_from, last_rating_to, last_rating_target, last_rating_prior_target,
-              eps_estimate_current_q, eps_estimate_next_q, eps_estimate_full_year, eps_estimate_analysts,
-              revenue_estimate_current_q, revenue_estimate_next_q, revenue_estimate_full_year,
-              financial_currency, eps_estimate_currency, country
-       FROM securities
-       WHERE ticker = ?
-       LIMIT 1`,
-      [ticker]
-    );
+    // Both reads at once (the pool has two connections).
+    const [securityRows, newsRows] = await Promise.all([
+      wantsSecurity(event)
+        ? db.execute<any[]>(SECURITY_SQL, [ticker]).then(([rows]) => rows)
+        : Promise.resolve([] as any[]),
+      allowedSources && allowedSources.length === 0
+        ? Promise.resolve([] as any[])
+        : db.query<any[]>(
+            `SELECT id, ticker, title, summary, article, articleURL, source, createdAt, importance, category,
+                    ${DJ_COLUMNS}
+             FROM news
+             WHERE ticker = ?
+               AND createdAt >= ?
+               ${sourceClause}
+             ORDER BY createdAt DESC`,
+            [ticker, cutoffStr, ...(sourceClause ? allowedSources : [])]
+          ).then(([rows]) => rows),
+    ]);
 
     const securityRow = securityRows.length > 0 ? securityRows[0] : null;
-
-    // Calculate cutoff: go back 2 business days (skip weekends)
-    const now = new Date();
-    let daysBack = 0;
-    let businessDaysBack = 0;
-    while (businessDaysBack < 2) {
-      daysBack++;
-      const d = new Date(now);
-      d.setDate(now.getDate() - daysBack);
-      const dow = d.getDay(); // 0=Sun, 6=Sat
-      if (dow !== 0 && dow !== 6) businessDaysBack++;
-    }
-    const cutoff = new Date(now);
-    cutoff.setDate(now.getDate() - daysBack);
-    cutoff.setHours(0, 0, 0, 0);
-    const cutoffStr = cutoff.toISOString().slice(0, 19).replace('T', ' ');
-    console.log(`Cutoff date for query: ${cutoffStr}`);
-
-    let newsRows: any[];
-    if (allowedSources && allowedSources.length === 0) {
-      newsRows = [];
-    } else if (allowedSources && allowedSources.length > 0) {
-      const placeholders = allowedSources.map(() => '?').join(', ');
-      [newsRows] = await connection.query<any[]>(
-        `SELECT id, ticker, title, summary, article, articleURL, source, createdAt, importance, category,
-                ${DJ_COLUMNS}
-         FROM news
-         WHERE ticker = ?
-           AND createdAt >= ?
-           AND source IN (${placeholders})
-         ORDER BY createdAt DESC`,
-        [ticker, cutoffStr, ...allowedSources]
-      );
-    } else {
-      [newsRows] = await connection.query<any[]>(
-        `SELECT id, ticker, title, summary, article, articleURL, source, createdAt, importance, category,
-                ${DJ_COLUMNS}
-         FROM news
-         WHERE ticker = ?
-           AND createdAt >= ?
-         ORDER BY createdAt DESC`,
-        [ticker, cutoffStr]
-      );
-    }
 
     return {
       security: securityRow ? {
@@ -360,10 +337,6 @@ const handleGetTickerNews = async (event: any, dbConfig: object) => {
   } catch (error) {
     console.error('Database error:', error);
     throw new Error(`Failed to fetch ticker news: ${error instanceof Error ? error.message : 'Unknown error'}`);
-  } finally {
-    if (connection) {
-      await connection.end();
-    }
   }
 };
 
@@ -371,14 +344,12 @@ const handleGetTickerNews = async (event: any, dbConfig: object) => {
 // must still show). allowedSources behaves as in getTickerNews: [] => no rows, undefined => no filter.
 // A story is stored once per ticker it is about; collapse to one row per take (dj_take_id), keeping the
 // lowest id so the result is stable.
-const handleGetStoryTakes = async (event: any, dbConfig: object) => {
+const handleGetStoryTakes = async (event: any) => {
   const { accessionNumber, takeId, allowedSources } = event.arguments;
   if (!accessionNumber) return [];
   if (allowedSources && allowedSources.length === 0) return [];
-
-  let connection;
   try {
-    connection = await mysql.createConnection(dbConfig);
+    const db = await getPool();
     const sourceClause = allowedSources && allowedSources.length > 0
       ? `AND source IN (${allowedSources.map(() => '?').join(', ')})`
       : '';
@@ -387,7 +358,7 @@ const handleGetStoryTakes = async (event: any, dbConfig: object) => {
     const productClause = docdate && product && /^[A-Za-z0-9]+$/.test(docdate + product)
       ? 'AND dj_take_id LIKE ?'
       : '';
-    const [rows] = await connection.query<any[]>(
+    const [rows] = await db.query<any[]>(
       `SELECT id, ticker, title, summary, article, articleURL, source, createdAt, importance, category,
               ${DJ_COLUMNS}
        FROM news
@@ -426,8 +397,6 @@ const handleGetStoryTakes = async (event: any, dbConfig: object) => {
   } catch (error) {
     console.error('Database error:', error);
     throw new Error(`Failed to fetch story takes: ${error instanceof Error ? error.message : 'Unknown error'}`);
-  } finally {
-    if (connection) await connection.end();
   }
 };
 
@@ -474,15 +443,13 @@ export function expandMetaTickers(
   return { requested, lookupKeys };
 }
 
-const handleGetSecurityMeta = async (event: any, dbConfig: object) => {
+const handleGetSecurityMeta = async (event: any) => {
   const { lookupKeys } = expandMetaTickers(event.arguments?.tickers);
   if (lookupKeys.length === 0) return [];
-
-  let connection;
   try {
-    connection = await mysql.createConnection(dbConfig);
+    const db = await getPool();
     const placeholders = lookupKeys.map(() => '?').join(', ');
-    const [rows] = await connection.query<any[]>(
+    const [rows] = await db.query<any[]>(
       'SELECT ticker, name, sector, marketCap FROM securities WHERE ticker IN (' + placeholders + ')',
       lookupKeys
     );
@@ -506,25 +473,17 @@ const handleGetSecurityMeta = async (event: any, dbConfig: object) => {
   } catch (error) {
     console.error('Database error:', error);
     throw new Error('Failed to fetch security metadata: ' + (error instanceof Error ? error.message : 'Unknown error'));
-  } finally {
-    if (connection) {
-      await connection.end();
-    }
   }
 };
 
-const handleGetCompaniesByIndustry = async (event: any, dbConfig: object) => {
+const handleGetCompaniesByIndustry = async (event: any) => {
   const { industry } = event.arguments;
-  console.log('Fetching companies for industry:', industry);
-
-  let connection;
 
   try {
-    // Create database connection
-    connection = await mysql.createConnection(dbConfig);
+    const db = await getPool();
 
     // Query for companies in the same industry
-    const [companyRows] = await connection.execute<any[]>(
+    const [companyRows] = await db.execute<any[]>(
       `SELECT ticker, name as companyName
        FROM securities
        WHERE industry = ?
@@ -541,28 +500,21 @@ const handleGetCompaniesByIndustry = async (event: any, dbConfig: object) => {
   } catch (error) {
     console.error('Database error:', error);
     throw new Error(`Failed to fetch companies by industry: ${error instanceof Error ? error.message : 'Unknown error'}`);
-  } finally {
-    if (connection) {
-      await connection.end();
-    }
   }
 };
 
-const handleGetMacroNews = async (event: any, dbConfig: object) => {
+const handleGetMacroNews = async (event: any) => {
   const { screen, limit = 50, allowedSources } = event.arguments;
-  console.log('Fetching macro news for screen:', screen, 'limit:', limit);
-
-  let connection;
 
   try {
-    connection = await mysql.createConnection(dbConfig);
+    const db = await getPool();
 
     let rows: any[];
     if (allowedSources && allowedSources.length === 0) {
       rows = [];
     } else if (allowedSources && allowedSources.length > 0) {
       const placeholders = allowedSources.map(() => '?').join(', ');
-      [rows] = await connection.query<any[]>(
+      [rows] = await db.query<any[]>(
         `SELECT id, screen, headline, summary, report, source, url,
                 published_at, importance, category
          FROM dj_macro_news
@@ -573,7 +525,7 @@ const handleGetMacroNews = async (event: any, dbConfig: object) => {
         [screen, ...allowedSources, limit]
       );
     } else {
-      [rows] = await connection.query<any[]>(
+      [rows] = await db.query<any[]>(
         `SELECT id, screen, headline, summary, report, source, url,
                 published_at, importance, category
          FROM dj_macro_news
@@ -600,23 +552,16 @@ const handleGetMacroNews = async (event: any, dbConfig: object) => {
   } catch (error) {
     console.error('Database error:', error);
     throw new Error(`Failed to fetch macro news: ${error instanceof Error ? error.message : 'Unknown error'}`);
-  } finally {
-    if (connection) {
-      await connection.end();
-    }
   }
 };
 
-const handleGetCompanyProfile = async (event: any, dbConfig: object) => {
+const handleGetCompanyProfile = async (event: any) => {
   const { ticker } = event.arguments;
-  console.log('Fetching company profile for ticker:', ticker);
-
-  let connection;
 
   try {
-    connection = await mysql.createConnection(dbConfig);
+    const db = await getPool();
 
-    const [rows] = await connection.query<any[]>(
+    const [rows] = await db.query<any[]>(
       `SELECT display_name, description, current_expectation, sensitivity_weight, theme_type, status
        FROM company_status
        WHERE ticker = ?
@@ -637,9 +582,5 @@ const handleGetCompanyProfile = async (event: any, dbConfig: object) => {
   } catch (error) {
     console.error('Database error:', error);
     throw new Error(`Failed to fetch company profile: ${error instanceof Error ? error.message : 'Unknown error'}`);
-  } finally {
-    if (connection) {
-      await connection.end();
-    }
   }
 };

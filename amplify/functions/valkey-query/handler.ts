@@ -54,7 +54,6 @@ export const handler = async (event: any): Promise<string[]> => {
 
   try {
     const members = await getStore().smembers(`interestList:${who.email}`);
-    console.log(`[valkey] interestList -> ${members.length} tickers`);
     return members;
   } catch (err) {
     console.error(`[valkey] getTickersOfInterest error: ${err instanceof Error ? err.name : 'error'}`);

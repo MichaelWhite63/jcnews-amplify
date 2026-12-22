@@ -3,10 +3,9 @@
 // connected. WatchlistTimeline.tsx renders this once block data has loaded, otherwise the news-only Timeline.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { BlockTrade } from '../../../amplify/functions/volume-ingest/blockTrades'
-import { displayTimeOf, type NewsArticle } from '../../djStory'
+import { displayTimeOf } from '../../djStory'
 import { isNewArticle } from '../../newArticle'
 import { EmptyFeed, FILTERS, fmtTimeET, LEVEL_CLASS, Segmented, useSavedWindow, windowStartMs, WINDOWS, type WatchlistVizProps } from '../../timelineParts'
-import { groupStories, type StoryGroup } from '../../watchlistGroups'
 import { shownMs, timeTicks, type LevelFilter } from '../../watchlistViz'
 import { useSavedSetting } from '../useSavedSetting'
 import type { VolumeFeed } from '../useVolumeFeed'
@@ -18,7 +17,7 @@ import {
 import { LaneMetrics } from './LaneMetrics'
 import { hasBlocksForDay } from './metricsModel'
 import { TipEntry } from './MarkDetails'
-import { TimelinePanel, type PanelState } from './TimelinePanel'
+import { buildGroupOf, TimelinePanel, type PanelState } from './TimelinePanel'
 import './timelineBlocks.css'
 
 const values = <T extends string>(options: [T, string][]) => options.map(([v]) => v)
@@ -48,11 +47,7 @@ export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTi
   const [tip, setTip] = useState<Tip | null>(null)
   const closing = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const groupOf = useMemo(() => {
-    const m = new Map<string, StoryGroup<NewsArticle>>()
-    for (const g of groupStories(feed)) for (const r of g.rows) m.set(newsKey(r.id), g)
-    return m
-  }, [feed])
+  const groupOf = useMemo(() => buildGroupOf(feed), [feed])
 
   const quietUntil = useRef(0)
 
@@ -203,7 +198,7 @@ export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTi
         </div>
 
         {panel && (
-          <TimelinePanel panel={panel} feed={feed} blocks={blocks} minBlock={minBlock} displayTicker={displayTicker} renderStory={renderStory}
+          <TimelinePanel panel={panel} feed={feed} blocks={blocks} minBlock={minBlock} displayTicker={displayTicker} renderStory={renderStory} groupOf={groupOf}
             onSelect={(mark) => setPanel({ lane: panel.lane, mark })} onClose={() => setPanel(null)} />
         )}
       </div>

@@ -88,3 +88,16 @@ test('detail chain keeps two takes sharing an accession number, ascending by seq
   ]
   assert.deepEqual(orderChain(rows).map(r => r.id), [1, 2])
 })
+
+test('toNewsArticle fills defaults and keeps the dj fields', async () => {
+  const { toNewsArticle } = await import('../djStory')
+  const a = toNewsArticle({ id: 7, ticker: 'KO US', headline: 'H', publishedDate: '2026-12-22T15:00:00Z', djTakeId: 't1', importance: '3' })
+  assert.equal(a.id, 7)
+  assert.equal(a.summary, '')
+  assert.equal(a.importance, '3')
+  assert.equal(a.djTakeId, 't1')
+  assert.equal(a.djSeq, null)
+  const b = toNewsArticle({ headline: 'x' }, 42)
+  assert.equal(b.id, 42)
+  assert.ok(!Number.isNaN(Date.parse(b.publishedDate)))
+})

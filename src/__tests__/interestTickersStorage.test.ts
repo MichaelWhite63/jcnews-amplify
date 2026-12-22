@@ -24,3 +24,36 @@ test('saved watchlist loader tolerates an empty store and rejects malformed data
   assert.deepEqual(recentStoredInterestTickers([], Date.now()), [])
   assert.throws(() => recentStoredInterestTickers({}))
 })
+
+const memStore = (initial?: unknown) => {
+  const m = new Map<string, string>()
+  if (initial !== undefined) m.set('interestTickers', JSON.stringify(initial))
+  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v) }, read: () => JSON.parse(m.get('interestTickers') ?? 'null') }
+}
+
+test('save replaces the watchlist; load keeps the last 24 hours and tolerates junk', async () => {
+  const { saveInterestTickers, loadInterestTickers } = await import('../interestTickersStorage.ts')
+  const now = Date.parse('2026-12-22T14:00:00Z')
+  const s = memStore([{ ticker: 'OLD US', ts: now }])
+  saveInterestTickers(['KO US', 'BA US'], s, now)
+  assert.deepEqual(s.read(), [{ ticker: 'KO US', ts: now }, { ticker: 'BA US', ts: now }])
+  assert.deepEqual(loadInterestTickers(s, now + 23 * HOUR), ['KO US', 'BA US'])
+  assert.deepEqual(loadInterestTickers(s, now + 24 * HOUR), [])
+  assert.deepEqual(loadInterestTickers(memStore({}), now), [])
+  const broken = { getItem: () => '{not json', setItem() {} }
+  assert.deepEqual(loadInterestTickers(broken, now), [])
+})
+
+test('touch restamps the given tickers and keeps the others as they were', async () => {
+  const { touchInterestTickers } = await import('../interestTickersStorage.ts')
+  const now = Date.parse('2026-12-22T14:00:00Z')
+  const s = memStore([{ ticker: 'KO US', ts: now - 5 * HOUR }, { ticker: 'BA US', ts: now - 2 * HOUR }])
+  touchInterestTickers(['KO US', 'MU US'], s, now)
+  assert.deepEqual(s.read(), [
+    { ticker: 'BA US', ts: now - 2 * HOUR },
+    { ticker: 'KO US', ts: now },
+    { ticker: 'MU US', ts: now },
+  ])
+  const failing = { getItem: () => '[]', setItem() { throw new Error('quota') } }
+  assert.doesNotThrow(() => touchInterestTickers(['X US'], failing, now))
+})

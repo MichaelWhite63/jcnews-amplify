@@ -39,6 +39,13 @@ export const GET_TICKER_NEWS =
   '    newsArticles {\n      ' + NEWS_ARTICLE_FIELDS + '\n    }\n' +
   '  }\n}'
 
+/** Same query without `security`: the Lambda then skips the securities lookup (watchlist backfill, Volume page). */
+export const GET_TICKER_NEWS_ONLY =
+  'query GetTickerNewsOnly($ticker: String!, $limit: Int, $allowedSources: [String]) {\n' +
+  '  getTickerNews(ticker: $ticker, limit: $limit, allowedSources: $allowedSources) {\n' +
+  '    newsArticles {\n      ' + NEWS_ARTICLE_FIELDS + '\n    }\n' +
+  '  }\n}'
+
 export const GET_STORY_TAKES =
   'query GetStoryTakes($accessionNumber: String!, $takeId: String, $allowedSources: [String]) {\n' +
   '  getStoryTakes(accessionNumber: $accessionNumber, takeId: $takeId, allowedSources: $allowedSources) {\n    ' +
@@ -62,6 +69,14 @@ export function getTickerNews<T = any>(
   auth: AuthOpts,
 ): Promise<Result<T>> {
   return run<T>(GET_TICKER_NEWS, { ...args }, auth, 'getTickerNews')
+}
+
+/** News rows only (`security` is null): for callers that never show the security card. */
+export function getTickerNewsOnly<T = any>(
+  args: { ticker: string; limit?: number; allowedSources?: string[] },
+  auth: AuthOpts,
+): Promise<Result<T>> {
+  return run<T>(GET_TICKER_NEWS_ONLY, { ...args }, auth, 'getTickerNews')
 }
 
 export function getStoryTakes<T = any>(

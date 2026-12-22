@@ -1,9 +1,20 @@
+import { useMemo } from 'react'
 import type { BlockTrade } from '../../../amplify/functions/volume-ingest/blockTrades'
 import { fmtTimeET, LEVEL_CLASS, type WatchlistVizProps } from '../../timelineParts'
-import { groupStories } from '../../watchlistGroups'
+import { groupStories, type StoryGroup } from '../../watchlistGroups'
+import type { NewsArticle } from '../../djStory'
 import { BlockX } from './BlockX'
-import { MIN_BLOCKS, poolWord, sharesText, sideWord, streamOf, type MinBlock } from './blockModel'
+import { MIN_BLOCKS, newsKey, poolWord, sharesText, sideWord, streamOf, type MinBlock } from './blockModel'
 import { BlockFacts } from './MarkDetails'
+
+/** Story group of each news mark, by newsKey(row.id). */
+export type GroupOf = Map<string, StoryGroup<NewsArticle>>
+
+export function buildGroupOf(feed: NewsArticle[]): GroupOf {
+  const m: GroupOf = new Map()
+  for (const g of groupStories(feed)) for (const r of g.rows) m.set(newsKey(r.id), g)
+  return m
+}
 
 /** What is open on the right: a lane (blockModel laneKey) and possibly one of its marks. */
 export interface PanelState { lane: string; mark: string | null }
@@ -12,15 +23,19 @@ export interface PanelState { lane: string; mark: string | null }
  * The panel on the right of the lanes: the selected story or block, then the ticker's headlines and blocks in one
  * list. The list is the whole day, not only the chosen window; blocks follow the Min block setting.
  */
-export function TimelinePanel({ panel, feed, blocks, minBlock, displayTicker, renderStory, onSelect, onClose }:
+export function TimelinePanel({ panel, feed, blocks, minBlock, displayTicker, renderStory, onSelect, onClose, groupOf }:
   Pick<WatchlistVizProps, 'feed' | 'displayTicker' | 'renderStory'> & {
     panel: PanelState; blocks: BlockTrade[]; minBlock: MinBlock; onSelect: (mark: string) => void; onClose: () => void
+    /** The timeline's cached story groups; built here when not given. */
+    groupOf?: GroupOf
   }) {
-  const everything = streamOf(panel.lane, feed, blocks, 0)
-  const stream = streamOf(panel.lane, feed, blocks, Number(minBlock))
+  // Rebuilt only when the lane, the data or Min block changes, not on every clock tick of the page.
+  const everything = useMemo(() => streamOf(panel.lane, feed, blocks, 0), [panel.lane, feed, blocks])
+  const stream = useMemo(() => streamOf(panel.lane, feed, blocks, Number(minBlock)), [panel.lane, feed, blocks, minBlock])
+  const groups = useMemo(() => groupOf ?? buildGroupOf(feed), [groupOf, feed])
   // Looked up in everything, so an open block stays open when Min block hides it. A cancelled block is gone.
   const selected = everything.find(m => m.key === panel.mark)
-  const story = selected?.kind === 'news' ? groupStories(feed).find(g => g.rows.some(r => r.id === selected.row.id)) : undefined
+  const story = selected?.kind === 'news' ? groups.get(selected.key) : undefined
   const first = everything[0]
   const ticker = !first ? panel.lane : first.kind === 'news' ? first.row.ticker : first.block.ticker
   return (

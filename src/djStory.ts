@@ -119,3 +119,21 @@ export const pickDj = (a: any): DjFields => ({
   djCorrected:       a?.djCorrected ?? null,
   djDisplayTime:     a?.djDisplayTime ?? null,
 })
+
+/**
+ * A NewsArticle from an API row or subscription payload: missing text fields become '', a missing
+ * publishedDate becomes now, a missing id becomes `fallbackId`.
+ */
+export const toNewsArticle = (a: any, fallbackId = 0): NewsArticle => ({
+  id:            a.id            ?? fallbackId,
+  ticker:        a.ticker        || '',
+  headline:      a.headline      || '',
+  summary:       a.summary       || '',
+  article:       a.article       || '',
+  publishedDate: a.publishedDate || new Date().toISOString(),
+  source:        a.source        || '',
+  url:           a.url           || '',
+  importance:    a.importance    || '',
+  category:      a.category      || '',
+  ...pickDj(a),
+})

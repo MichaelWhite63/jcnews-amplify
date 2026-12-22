@@ -59,7 +59,7 @@ test('a session caller gets the session email\'s list; a different email argumen
   const r = await call(session(ALICE))
   assert.deepEqual(r.value, ['MU US', 'NVDA US'])
   assert.deepEqual(fake.keys, [`interestList:${ALICE}`], 'only the session\'s key is read, never the argument\'s')
-  assert.deepEqual(lines, ['[valkey] interestList -> 2 tickers'])
+  assert.deepEqual(lines, [], 'a successful read logs nothing')
   noLeak()
 })
 

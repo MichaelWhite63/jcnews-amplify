@@ -1,25 +1,17 @@
-import { useState, useEffect, useRef, lazy, Suspense, Fragment } from 'react'
+import { useState, useEffect, useMemo, useRef, lazy, Suspense, Fragment } from 'react'
 import { generateClient } from 'aws-amplify/data'
 import type { Schema } from '../amplify/data/resource'
-// Macro panels — imports retained for future live data integration
-// import OilPanel from './components/OilPanel'
-// import RatesPanel from './components/RatesPanel'
-// import FxPanel from './components/FxPanel'
-// import InflationPanel from './components/InflationPanel'
-// import EmploymentPanel from './components/EmploymentPanel'
-// import TradePanel from './components/TradePanel'
-import { type DowJonesArticle } from './data/dowJonesData'
 import { useAccess } from './access/AccessProvider'
 import { registerTickerHandler } from './viewer/handoff'
 import { applyTickerSearch } from './viewer/tickerSearch'
 import NavMenu, { type NavView } from './NavMenu'
 import StoryDetail, { DjMarkers } from './StoryDetail'
-import { type NewsArticle, displayTimeOf, formatET, pickDj, prependTake } from './djStory'
-import { getTickerNews, getStoryTakes, onNewArticle } from './newsQueries'
+import { type NewsArticle, displayTimeOf, formatET, prependTake, toNewsArticle } from './djStory'
+import { getTickerNews, getTickerNewsOnly, getStoryTakes, onNewArticle } from './newsQueries'
 import { isNewArticle, NEW_ARTICLE_TICK_MS } from './newArticle'
 import { groupStories } from './watchlistGroups'
 import { parseStaticWatchlist } from './staticWatchlist'
-import { recentStoredInterestTickers } from './interestTickersStorage'
+import { loadInterestTickers, saveInterestTickers, touchInterestTickers } from './interestTickersStorage'
 import {
   BACKFILL_BATCH_SIZE,
   BACKFILL_WINDOW_MS,
@@ -106,6 +98,16 @@ function EstimatesGroup({ security }: { security: Security }) {
       {rows.map(r => <CardRow key={r.label} {...r} />)}
     </div>
   )
+}
+
+/** A macro-screen story (Oil, Rates, FX, Inflation, Employment, Trade), from getMacroNews or the live feed. */
+interface DowJonesArticle {
+  id: number
+  headline: string
+  publishedDate: string
+  body: string
+  industry: string
+  source: 'oil_news' | 'rates_news' | 'fx_news' | 'inflation_news' | 'employment_news' | 'trade_news'
 }
 
 interface TickerNewsData {
@@ -203,17 +205,11 @@ function App() {
   const [interestTickers, setInterestTickers] = useState<string[]>(() => {
     const fromUrl = parseStaticWatchlist(params.get('watchlist'), initialCountryCode)
     if (fromUrl) {
-      try {
-        const now = Date.now()
-        localStorage.setItem('interestTickers', JSON.stringify(fromUrl.map(ticker => ({ ticker, ts: now }))))
-      } catch {}
+      saveInterestTickers(fromUrl)
       return fromUrl
     }
-    try {
-      const stored = JSON.parse(localStorage.getItem('interestTickers') || '[]')
-      // Keep saved watchlist entries from the last 24 hours only
-      return recentStoredInterestTickers(stored)
-    } catch { return [] }
+    // Saved watchlist entries from the last 24 hours only
+    return loadInterestTickers()
   })
   const [interestFeed, setInterestFeed] = useState<NewsArticle[]>([])
   const [selectedInterestArticle, setSelectedInterestArticle] = useState<NewsArticle | null>(null)
@@ -221,6 +217,18 @@ function App() {
   const [interestTickerFilter, setInterestTickerFilter] = useState<string | null>(null)
   // Watchlist: All / High + Med / High.
   const [interestLevelFilter, setInterestLevelFilter] = useState<LevelFilter>('all')
+  // Watchlist story groups, rebuilt only when the feed changes, not on every page re-render (the volume feed
+  // re-renders App once a second in market hours).
+  const interestGroups = useMemo(() => groupStories(interestFeed), [interestFeed])
+  const interestGroupOfRow = useMemo(() => {
+    const m = new Map<number, (typeof interestGroups)[number]>()
+    for (const g of interestGroups) for (const r of g.rows) m.set(r.id, g)
+    return m
+  }, [interestGroups])
+  const visibleInterestGroups = useMemo(() => interestGroups
+    .filter(group => !interestTickerFilter || group.tickers.includes(interestTickerFilter))
+    .filter(group => passesLevel(levelOf(group.importance), interestLevelFilter)),
+  [interestGroups, interestTickerFilter, interestLevelFilter])
   const interestTickersRef = useRef<string[]>([])
   const backfilledTickersRef = useRef<Set<string>>(new Set())
   const backfillInFlightRef = useRef<Set<string>>(new Set())
@@ -256,7 +264,6 @@ function App() {
   const blockTrades = useBlockTrades(interestTickers, nowMs)
   const [volumeFocus, setVolumeFocus] = useState<string | null>(null)
   const [importanceFilter, setImportanceFilter] = useState<string>('All')
-  const [zxyzTypeFilter, setZxyzTypeFilter] = useState<string>('Both')
   const [dropdownPosition, setDropdownPosition] = useState({ top: 0, left: 0 })
   // Default-deny: sources come from the verified session; an empty list returns no articles.
   const [allowedSources, setAllowedSources] = useState<string[] | undefined>(access.allowedSources)
@@ -333,7 +340,7 @@ function App() {
         const batch = pending.slice(i, i + BACKFILL_BATCH_SIZE)
         const results = await Promise.allSettled(
           batch.map(async (t) => {
-            const { data: result, errors } = await getTickerNews({
+            const { data: result, errors } = await getTickerNewsOnly({
               ticker: t,
               limit: 5,
               ...(allowedSources !== undefined && { allowedSources }),
@@ -373,12 +380,7 @@ function App() {
           if (!ticker) return
           setInterestTickers(prev => {
             if (prev.includes(ticker)) return prev
-            try {
-              const stored: { ticker: string; ts: number }[] =
-                JSON.parse(localStorage.getItem('interestTickers') || '[]')
-              const filtered = stored.filter(e => e.ticker !== ticker)
-              localStorage.setItem('interestTickers', JSON.stringify([...filtered, { ticker, ts: Date.now() }]))
-            } catch {}
+            touchInterestTickers([ticker])
             return [...prev, ticker]
           })
         },
@@ -400,22 +402,11 @@ function App() {
           if (!article || typeof article !== 'object') return
           if (allowedSources !== undefined && article.source &&
               !allowedSources.includes(article.source)) return
+          // One row for both the watchlist feed and the open ticker's table.
+          const row = toNewsArticle(article, Date.now())
           // Interest list feed — independent of current view
           if (article.ticker && interestTickersRef.current.includes(article.ticker)) {
-            const newId = article.id ?? Date.now()
-            setInterestFeed(prev => prependTake({
-              id:            newId,
-              ticker:        article.ticker        || '',
-              headline:      article.headline      || '',
-              summary:       article.summary       || '',
-              article:       article.article       || '',
-              publishedDate: article.publishedDate || new Date().toISOString(),
-              source:        article.source        || '',
-              url:           article.url           || '',
-              importance:    article.importance    || '',
-              category:      article.category      || '',
-              ...pickDj(article),
-            }, prev))
+            setInterestFeed(prev => prependTake(row, prev))
           }
 
           const key: string = article.screen || article.ticker
@@ -443,24 +434,7 @@ function App() {
           // Ticker article
           if (key === activeScreenKeyRef.current) {
             // Currently viewing this ticker — prepend to the news table
-            const newId = article.id ?? Date.now()
-            setData(prev => {
-              if (!prev) return prev
-              const newArticle = {
-                id:            newId,
-                ticker:        article.ticker         || '',
-                headline:      article.headline       || '',
-                summary:       article.summary        || '',
-                article:       article.article        || '',
-                publishedDate: article.publishedDate  || new Date().toISOString(),
-                source:        article.source         || '',
-                url:           article.url            || '',
-                importance:    article.importance     || '',
-                category:      article.category       || '',
-                ...pickDj(article),
-              }
-              return { ...prev, newsArticles: prependTake(newArticle, prev.newsArticles ?? []) }
-            })
+            setData(prev => prev && { ...prev, newsArticles: prependTake(row, prev.newsArticles ?? []) })
           } else {
             setUnreadScreens(prev => ({ ...prev, [key]: true }))
           }
@@ -492,25 +466,23 @@ function App() {
     }
   }, [volumeFeed.crossSeq])
 
+  // The news table fills the window below its top edge (24px bottom padding, at least 200px).
+  const fitTableHeight = () => {
+    const el = tableScrollRef.current
+    if (!el) return
+    el.style.maxHeight = `${Math.max(window.innerHeight - el.getBoundingClientRect().top - 24, 200)}px`
+  }
+
   useEffect(() => {
-    if (!tableScrollRef.current) return
-    // Recalculate height after data loads then scroll to bottom
-    const top = tableScrollRef.current.getBoundingClientRect().top
-    const available = window.innerHeight - top - 24
-    tableScrollRef.current.style.maxHeight = `${Math.max(available, 200)}px`
-    tableScrollRef.current.scrollTop = 0
+    // Refit after new data loads, then back to the newest row at the top.
+    fitTableHeight()
+    if (tableScrollRef.current) tableScrollRef.current.scrollTop = 0
   }, [data])
 
   useEffect(() => {
-    const updateTableHeight = () => {
-      if (!tableScrollRef.current) return
-      const top = tableScrollRef.current.getBoundingClientRect().top
-      const available = window.innerHeight - top - 24 // 24px bottom padding
-      tableScrollRef.current.style.maxHeight = `${Math.max(available, 200)}px`
-    }
-    updateTableHeight()
-    window.addEventListener('resize', updateTableHeight)
-    return () => window.removeEventListener('resize', updateTableHeight)
+    fitTableHeight()
+    window.addEventListener('resize', fitTableHeight)
+    return () => window.removeEventListener('resize', fitTableHeight)
   }, [])
 
   useEffect(() => {
@@ -527,17 +499,8 @@ function App() {
           if (fromValkey.length > 0) {
             setInterestTickers(prev => {
               const merged = [...new Set([...prev, ...fromValkey])]
-              // Refresh localStorage entries for Valkey tickers so their 24h window is current
-              try {
-                const stored: { ticker: string; ts: number }[] =
-                  JSON.parse(localStorage.getItem('interestTickers') || '[]')
-                const now = Date.now()
-                const updated = [
-                  ...stored.filter(e => !fromValkey.includes(e.ticker)),
-                  ...fromValkey.map(t => ({ ticker: t, ts: now })),
-                ]
-                localStorage.setItem('interestTickers', JSON.stringify(updated))
-              } catch {}
+              // Refresh saved entries for Valkey tickers so their 24h window is current
+              touchInterestTickers(fromValkey)
               return merged
             })
           }
@@ -616,7 +579,6 @@ function App() {
     setSelectedArticle(null)
     setActiveView('db')
     setImportanceFilter('All')
-    setZxyzTypeFilter('Both')
     clearUnread(tickerValue)
     if (userEmail) {
       // Best effort: a missing or failing method must never block the ticker load.
@@ -626,49 +588,6 @@ function App() {
       } catch (err) {
         console.warn('[interest] notifyTickerOfInterest unavailable:', err)
       }
-    }
-    // Demo: hardcoded data for ZXYZ US
-    if (tickerValue === 'ZXYZ US') {
-      setData({
-        security: {
-          ticker: 'ZXYZ US', companyName: 'ZXYZ', sector: '', industry: '',
-          exchange: '', earningsDate: '', exDivDate: '', exDivAmount: '',
-          shortInterest: '', shortRatio: '', primaryExchange: '', avgDailyVolume: '',
-          cusip: '', isin: '', indexes: '',
-        },
-        newsArticles: [
-          {
-            id: 1,
-            ticker: 'ZXYZ US',
-            headline: '300 September ZXYZ 58.5 4500 calls\n20,000 ZXYZ 59.75 NYSE',
-            summary: '', article: '', publishedDate: new Date().toISOString(),
-            source: '', url: '', importance: '', category: 'Trades',
-          },
-          {
-            id: 2,
-            ticker: 'ZXYZ US',
-            headline: '450 October ZXYZ 65.25 Puts\n30,000 ZXYZ 63.75 ARCA',
-            summary: '', article: '', publishedDate: new Date().toISOString(),
-            source: '', url: '', importance: '', category: 'Trades',
-          },
-          {
-            id: 3,
-            ticker: 'ZXYZ US',
-            headline: '100 October ZXYZ 55.25 calls\n15,000 ZXYZ 54.25 NYSE',
-            summary: '', article: '', publishedDate: new Date().toISOString(),
-            source: '', url: '', importance: '', category: 'Trades',
-          },
-          {
-            id: 4,
-            ticker: 'ZXYZ US',
-            headline: 'ZXYZ release earnings after the close. Expectation is for doubling revenue',
-            summary: '', article: '', publishedDate: new Date().toISOString(),
-            source: 'Dow Jones', url: '', importance: '3', category: 'News',
-          },
-        ],
-      })
-      setLoading(false)
-      return
     }
     try {
       const { data: result, errors } = await getTickerNews({
@@ -758,34 +677,12 @@ function App() {
       ...(allowedSources !== undefined && { allowedSources }),
     }, authOpts())
     if (errors) throw new Error(errors[0].message)
-    return (rows ?? []).filter(Boolean).map((r: any) => ({
-      id:            r.id            ?? 0,
-      ticker:        r.ticker        || '',
-      headline:      r.headline      || '',
-      summary:       r.summary       || '',
-      article:       r.article       || '',
-      publishedDate: r.publishedDate || new Date().toISOString(),
-      source:        r.source        || '',
-      url:           r.url           || '',
-      importance:    r.importance    || '',
-      category:      r.category      || '',
-      ...pickDj(r),
-    }))
+    return (rows ?? []).filter(Boolean).map((r: any) => toNewsArticle(r))
   }
 
   // Dow Jones rows show ET from dj_display_time (createdAt when null); other rows are unchanged.
   const rowTime = (a: NewsArticle, plain: (d: string) => string) =>
     a.djAccessionNumber ? formatET(displayTimeOf(a)) : plain(a.publishedDate)
-
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    })
-  }
 
   const VIEW_TITLES: Record<string, string> = {
     oil_news: 'Oil',
@@ -826,7 +723,7 @@ function App() {
     setActiveView('volume')
   }
   const loadTickerNewsForVolume = async (t: string): Promise<NewsArticle[]> => {
-    const { data: result, errors } = await getTickerNews({
+    const { data: result, errors } = await getTickerNewsOnly({
       ticker: t,
       limit: 10,
       ...(allowedSources !== undefined && { allowedSources }),
@@ -882,7 +779,7 @@ function App() {
 
   // The open Watchlist story, on the right of the table. It stays open when a filter hides its row.
   const renderInterestPanel = (article: NewsArticle) => {
-    const group = groupStories(interestFeed).find(g => g.rows.some(r => r.id === article.id))
+    const group = interestGroupOfRow.get(article.id)
     if (!group) return null
     const level = levelOf(group.importance)
     return (
@@ -1079,13 +976,10 @@ function App() {
                             : ` Watching: ${interestTickers.map(displayTicker).join(', ')}`}
                         </td>
                       </tr>
-                    ) : groupStories(interestFeed)
-                      .filter(group => !interestTickerFilter || group.tickers.includes(interestTickerFilter))
-                      .filter(group => passesLevel(levelOf(group.importance), interestLevelFilter))
-                      .map((group) => {
+                    ) : visibleInterestGroups.map((group) => {
                       // A group is one story: the newest take shows; every ticker it is tagged to gets a chip.
                       const article = group.latest
-                      const isExpanded = !!selectedInterestArticle && group.rows.some(r => r.id === selectedInterestArticle.id)
+                      const isExpanded = !!selectedInterestArticle && interestGroupOfRow.get(selectedInterestArticle.id) === group
                       const articleText = article.article || article.summary || ''
                       const hasDetail = articleText.length > 0
                       const updates = group.times.length
@@ -1231,23 +1125,8 @@ function App() {
                   <tr>
                     <th>Date</th>
                     <th>Headline</th>
-                    {data.security?.ticker === 'ZXYZ US' && <th className="copy-col-header"></th>}
                     <th>
                       <div className="th-filter">
-                        {data.security?.ticker === 'ZXYZ US' ? (
-                          <>
-                            <span>Type</span>
-                            <select
-                              value={zxyzTypeFilter}
-                              onChange={e => setZxyzTypeFilter(e.target.value)}
-                              onClick={e => e.stopPropagation()}
-                            >
-                              <option value="Both">Both</option>
-                              <option value="News">News</option>
-                              <option value="Trades">Trades</option>
-                            </select>
-                          </>
-                        ) : (
                           <>
                             <span>Importance</span>
                             <select
@@ -1261,7 +1140,6 @@ function App() {
                               <option value="Low">Low</option>
                             </select>
                           </>
-                        )}
                       </div>
                     </th>
                   </tr>
@@ -1273,9 +1151,7 @@ function App() {
                     const sorted = [...data.newsArticles]
                       .sort(byShownTimeDesc)
                       .filter(article => {
-                        if (data.security?.ticker === 'ZXYZ US') {
-                          if (zxyzTypeFilter !== 'Both' && article.category !== zxyzTypeFilter) return false
-                        } else if (importanceFilter !== 'All') {
+                        if (importanceFilter !== 'All') {
                           if (!article.importance) return false
                           const n = Number(article.importance)
                           const label = n <= 3 ? 'High' : n <= 6 ? 'Medium' : 'Low'
@@ -1290,7 +1166,7 @@ function App() {
                         separatorInserted = true
                         rows.push(
                           <tr key="separator" className="trade-date-separator">
-                            <td colSpan={data.security?.ticker === 'ZXYZ US' ? 4 : 3}>
+                            <td colSpan={3}>
                               <span>Before 4PM {cutoff.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}</span>
                             </td>
                           </tr>
@@ -1309,38 +1185,20 @@ function App() {
                           style={{ cursor: hasDetail ? 'pointer' : 'default' }}
                         >
                           <td className="date-cell"><DateTime text={rowTime(article, formatDateNoYear)} /></td>
-                          <td className={`headline-cell${headlineImportanceClass(article.importance)}`} style={article.ticker === 'ZXYZ US' ? { whiteSpace: 'pre-line', borderRight: 'none' } : undefined}>
+                          <td className={`headline-cell${headlineImportanceClass(article.importance)}`}>
                             {hasDetail && <span className="accordion-chevron">{isExpanded ? '▾' : '▸'}</span>}
                             {article.headline}
                             <DjMarkers a={article} />
                           </td>
-                          {data.security?.ticker === 'ZXYZ US' && (
-                            <td className="copy-col-cell">
-                              <button
-                                className="row-copy-btn"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  const text = [formatDate(article.publishedDate), article.ticker, article.headline].filter(Boolean).join(' | ')
-                                  navigator.clipboard.writeText(text)
-                                }}
-                              >
-                                Copy
-                              </button>
-                            </td>
-                          )}
                           <td className="importance-cell">
-                            {data.security?.ticker === 'ZXYZ US' ? (
-                              article.category
-                                ? <span className={`importance-badge ${article.category === 'News' ? 'importance-mid' : 'importance-low'}`}>{article.category}</span>
-                                : '-'
-                            ) : article.importance ? importanceBadge(article.importance) : '-'}
+                            {article.importance ? importanceBadge(article.importance) : '-'}
                           </td>
                         </tr>
                       )
                       if (isExpanded) {
                         rows.push(
                           <tr key={`${article.id}-detail`} className="accordion-detail-row">
-                            <td colSpan={data.security?.ticker === 'ZXYZ US' ? 4 : 3}>
+                            <td colSpan={3}>
                               <div className="accordion-detail">
                                 <div className="accordion-detail-header">
                                   <span className="article-summary-meta">
@@ -1420,28 +1278,9 @@ function App() {
           {department !== 'options' && data?.security ? (
             <>
               <h2>{data.security.companyName}</h2>
-              {data.security.ticker !== 'ZXYZ US' && <HighlightStrip security={data.security} />}
+              <HighlightStrip security={data.security} />
               <div className="security-info-grid">
                 <div className="info-group">
-                  {data.security.ticker === 'ZXYZ US' ? (
-                    <>
-                      <h4>Depth of Book</h4>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.855rem' }}>
-                        <tbody>
-                          <tr>
-                            <td style={{ padding: '0.3rem 0.5rem 0.3rem 0' }}><strong>Inside Bid</strong></td>
-                            <td style={{ padding: '0.3rem 0.5rem', textAlign: 'right' }}>58.25</td>
-                            <td style={{ padding: '0.3rem 0 0.3rem 0.5rem', textAlign: 'right' }}>200</td>
-                          </tr>
-                          <tr>
-                            <td style={{ padding: '0.3rem 0.5rem 0.3rem 0' }}><strong>Inside Offer</strong></td>
-                            <td style={{ padding: '0.3rem 0.5rem', textAlign: 'right' }}>59.01</td>
-                            <td style={{ padding: '0.3rem 0 0.3rem 0.5rem', textAlign: 'right' }}>5,000</td>
-                          </tr>
-                        </tbody>
-                      </table>
-                    </>
-                  ) : (
                     <>
                       <h4>Trading Info</h4>
                       <div className="detail-item">
@@ -1488,29 +1327,12 @@ function App() {
                         </div>
                       )}
                     </>
-                  )}
                 </div>
 
-                {data.security.ticker !== 'ZXYZ US' && <AnalystGroup security={data.security} />}
-                {data.security.ticker !== 'ZXYZ US' && <EstimatesGroup security={data.security} />}
+                <AnalystGroup security={data.security} />
+                <EstimatesGroup security={data.security} />
 
                 <div className="info-group">
-                  {data.security.ticker === 'ZXYZ US' ? (
-                    <>
-                      <div className="detail-item">
-                        <strong>Ex-Dividend Date:</strong>
-                        <span className="detail-item-value">September 15</span>
-                      </div>
-                      <div className="detail-item">
-                        <strong>Dividend Amount:</strong>
-                        <span className="detail-item-value">.50</span>
-                      </div>
-                      <div className="detail-item">
-                        <strong>Earnings Date:</strong>
-                        <span className="detail-item-value">September 26</span>
-                      </div>
-                    </>
-                  ) : (
                     <>
                       <h4>Company Info</h4>
                       <div className="detail-item">
@@ -1564,7 +1386,6 @@ function App() {
                         </div>
                       )}
                     </>
-                  )}
                 </div>
 
               </div>
