@@ -71,3 +71,16 @@ test('fitSnapshot: nothing is trimmed when it fits; spikes of requested tickers 
   const tiny = fitSnapshot(snap, ['B US'], snapshotOutputBytes({ ...snap, curves: [] }) + jsonBytes(curves[1]) + 1)
   assert.deepEqual(tiny.curves.map(c => c.ticker), ['B US'], 'requested ticker curve first, then nothing that does not fit')
 })
+
+test('fitSnapshot: SPY and QQQ curves go first, ahead of requested tickers with a higher ratio', () => {
+  const T = (s: string) => `${DATE}T15:${s}Z`
+  const pts = (n: number) => Array.from({ length: n }, (_, i) => ({ m: 570 + i * 5, cum: 1000 * (i + 1), base: 900 * (i + 1) }))
+  const names = ['A US', 'B US', 'SPY US', 'QQQ US', 'M US']
+  const latest = names.map(t => cum(t, T('00:00')))
+  const curves = names.map(t => ({ ticker: t, points: pts(40) }))
+  const snap = assembleSnapshot({ status: status(T('01:00')), latest, curves, spikes: [] })
+  // Room for exactly three curves: both benchmarks, then the first requested name.
+  const room = snapshotOutputBytes({ ...snap, curves: [] }) + [2, 3, 0].reduce((n, i) => n + jsonBytes(curves[i]) + 1, 0)
+  const fitted = fitSnapshot(snap, ['A US', 'B US', 'SPY US', 'QQQ US'], room)
+  assert.deepEqual(fitted.curves.map(c => c.ticker), ['SPY US', 'QQQ US', 'A US'])
+})

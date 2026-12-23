@@ -64,6 +64,9 @@ export function snapshotOutputBytes(s: VolumeSnapshot): number {
   return jsonBytes({ ...s, status: s.status ? gqlStatus(s.status) : null }) + ENVELOPE_BYTES
 }
 
+/** Benchmark curves always sent first by fitSnapshot (the Volume page's SPY / QQQ overlays). */
+export const SNAPSHOT_BENCHMARKS: readonly string[] = ['SPY US', 'QQQ US']
+
 /** At most this many spikes in a snapshot (the requested tickers' spikes first, then the newest others). */
 export const SNAPSHOT_FIT_SPIKES = 200
 
@@ -71,8 +74,9 @@ export const SNAPSHOT_FIT_SPIKES = 200
  * Keeps a snapshot under `budget` bytes (getVolumeSnapshot goes through AppSync's ~1 MB response limit; a busy
  * day's full snapshot is ~1.6-2 MB, mostly curves). States are never dropped. Spikes: the requested tickers'
  * spikes plus the newest others, at most SNAPSHOT_FIT_SPIKES, newest first, and fewer (oldest others first) when the
- * states leave no room for them. Curves: added in priority order
- * (requested tickers first, then the market names, each by the order of `latest`, i.e. by ratio) while they fit.
+ * states leave no room for them. Curves: added in priority order (the SPY / QQQ benchmarks first, whatever their
+ * ratio: the detail chart's overlays need their whole-day curve and each is only a few KB; then the requested tickers,
+ * then the market names, each by the order of `latest`, i.e. by ratio) while they fit.
  * A name without a snapshot curve builds one from live batches after the reload.
  */
 export function fitSnapshot(snap: VolumeSnapshot, requested: readonly string[], budget = SNAPSHOT_BUDGET_BYTES): VolumeSnapshot {
@@ -97,10 +101,12 @@ export function fitSnapshot(snap: VolumeSnapshot, requested: readonly string[], 
   const spikes = keep.filter(a => !dropped.has(a)).sort(newestFirst)
 
   const byTicker = new Map(snap.curves.map(c => [c.ticker, c]))
+  const isBench = (t: string) => SNAPSHOT_BENCHMARKS.includes(t)
   const order = [
-    ...snap.latest.filter(a => wanted.has(a.ticker)),
-    ...snap.latest.filter(a => !wanted.has(a.ticker)),
-  ].map(a => a.ticker)
+    ...SNAPSHOT_BENCHMARKS,
+    ...snap.latest.filter(a => !isBench(a.ticker) && wanted.has(a.ticker)).map(a => a.ticker),
+    ...snap.latest.filter(a => !isBench(a.ticker) && !wanted.has(a.ticker)).map(a => a.ticker),
+  ]
   let size = snapshotOutputBytes({ ...snap, spikes, curves: [] })
   const curves: VolumeSnapshot['curves'] = []
   for (const ticker of order) {

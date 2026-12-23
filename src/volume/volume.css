@@ -179,6 +179,19 @@
 .vol-spark-start line { stroke: var(--vol-t2); stroke-width: 2; }
 .vol-spark-start text { fill: var(--vol-t1); font-size: 10px; font-weight: 700; paint-order: stroke; stroke: var(--bg-card); stroke-width: 3px; stroke-linejoin: round; }
 .vol-spark-pre { fill: var(--bg-card); opacity: 0.45; }
+/* Split detail chart (start after the open): left = volume before the start (dimmed), right = volume after it, from 0 */
+.vol-spark-split-bg { fill: var(--bg-hover); opacity: 0.35; }
+.vol-spark-zero { stroke: var(--border); stroke-width: 1; }
+.vol-spark-zero-label { fill: var(--text-muted); font-size: 8px; }
+.vol-spark-sec--left { opacity: 0.55; }
+.vol-spark-split-labels text { font-size: 7.5px; font-weight: 700; letter-spacing: 0.04em; paint-order: stroke; stroke: var(--bg-card); stroke-width: 3px; stroke-linejoin: round; }
+.vol-spark-split-labels .before { fill: var(--text-secondary); }
+.vol-spark-split-labels .before.sub { font-weight: 400; letter-spacing: 0; fill: var(--text-muted); }
+.vol-spark-split-labels .after { fill: var(--vol-t1); }
+.vol-spark-restart-dot { fill: var(--vol-t1); }
+.vol-spark-callout line { stroke: var(--text-muted); stroke-width: 0.8; }
+.vol-spark-callout text { fill: var(--text-secondary); font-size: 7.5px; paint-order: stroke; stroke: var(--bg-card); stroke-width: 3px; stroke-linejoin: round; }
+.vol-spark-marker--left { opacity: 0.6; }
 .vol-detail-spikes { margin: 0.25rem 0; padding-left: 1rem; font-size: 0.8125rem; color: var(--text-secondary); }
 .vol-open-news { margin: 0.75rem 0 0; }
 

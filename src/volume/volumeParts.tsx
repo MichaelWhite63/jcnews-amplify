@@ -9,9 +9,12 @@ import {
   type CurvePoint, type VolRow, type VolumeAlert,
 } from './volumeModel'
 import type { OverlayPoint } from './volumeOverlay'
+import { canSplitChart, curveAt, leftOverlayPoints, splitCurveAtStart } from './volumeSplit'
 
 /** A benchmark overlay line on the cumulative chart (Volume page detail). */
 export interface SparkOverlay { id: 'sector' | 'spy' | 'qqq'; points: OverlayPoint[]; title: string }
+/** A right-section overlay on the split detail chart (period ratio since the start x normal since the start). */
+export interface SplitOverlay { id: 'sector' | 'spy' | 'qqq'; points: OverlayPoint[]; title: string }
 export interface SparkLegendItem { id: 'sector' | 'spy' | 'qqq'; label: string; muted?: boolean }
 
 const W = 320
@@ -26,10 +29,135 @@ export interface SparkFlag { m: number; level: 'High' | 'Medium'; title: string;
 export interface SparkNews { flags: SparkFlag[]; bandFrom: number | null }
 
 /**
- * Cumulative volume today vs the normal (20-day) curve on a fixed 09:30-16:00 axis, with spike diamonds. `news`
- * (Watchlist Heatmap III only) adds story flags and a band; absent, the markup is exactly as before.
+ * Split detail chart (Volume page only): left of the start line, volume traded before the start (dimmed); right of it,
+ * volume traded after the start, both curves restarting at 0. One shared Y scale.
  */
-export function VolumeSparkline({ points, spikes, sessionDate, ticker, news, startMin = null, overlays, overlayLegend }: {
+function SplitSpark({ points, spikes, sessionDate, ticker, start, overlays, overlayLegend, splitOverlays }: {
+  points: CurvePoint[]; spikes: VolumeAlert[]; sessionDate: string | null; ticker: string; start: number
+  overlays?: SparkOverlay[]; overlayLegend?: SparkLegendItem[]; splitOverlays?: SplitOverlay[]
+}) {
+  const split = splitCurveAtStart(points, start)!
+  const drawn = (overlays ?? []).filter(o => o.points.length >= 2)
+  const leftOvl = drawn.map(o => ({ ...o, points: leftOverlayPoints(o.points, start) })).filter(o => o.points.length >= 2)
+  const rightOvl = (splitOverlays ?? []).filter(o => o.points.length >= 2)
+  const vals = [
+    ...split.left.flatMap(p => [p.cum, p.base]), ...split.right.flatMap(p => [p.cum, p.base]),
+    ...leftOvl.flatMap(o => o.points.map(p => p.v)), ...rightOvl.flatMap(o => o.points.map(p => p.v)),
+  ]
+  const maxY = Math.max(1, ...vals.filter(v => Number.isFinite(v)))
+  const pad = 4
+  const xOf = (m: number) => pad + ((Math.min(CLOSE_MIN, Math.max(OPEN_MIN, m)) - OPEN_MIN) / (CLOSE_MIN - OPEN_MIN)) * (W - 2 * pad)
+  const yOf = (v: number) => H - pad - (Math.max(0, v) / maxY) * (H - 2 * pad)
+  const pt = (m: number, v: number) => `${xOf(m).toFixed(1)},${yOf(v).toFixed(1)}`
+  const line = (ps: CurvePoint[], k: 'cum' | 'base') => ps.map(p => pt(p.m, p[k])).join(' ')
+  const ovl = (ps: OverlayPoint[]) => ps.map(p => pt(p.m, p.v)).join(' ')
+  const aboveOf = (ps: CurvePoint[]) => {
+    const out: string[] = []
+    let run: CurvePoint[] = []
+    const close = () => {
+      if (run.length > 1) out.push([...run.map(p => pt(p.m, p.cum)), ...run.slice().reverse().map(p => pt(p.m, p.base))].join(' '))
+      run = []
+    }
+    for (const p of ps) { if (p.cum > p.base) run.push(p); else close() }
+    close()
+    return out
+  }
+  const interp = (ps: CurvePoint[], m: number) => curveAt(ps, m)?.cum ?? 0
+  const markers = spikes.filter(s => s.minuteEt !== null).map(s => {
+    const m = s.minuteEt!
+    const left = m < start
+    const y = left ? interp(split.left, Math.max(m, split.left[0].m)) : interp(split.right, m)
+    return { x: xOf(m), y: yOf(y), spike: s, side: left ? 'left' : 'right' }
+  })
+  const ticks = sessionDate ? timeTicks(etToUtcMs(sessionDate, OPEN_MIN), etToUtcMs(sessionDate, CLOSE_MIN), 5) : []
+  const startX = xOf(start)
+  const startText = fmtMinEt(start)
+  const y0 = yOf(0)
+  const leftW = startX - pad
+  const rightW = W - pad - startX
+  const labelRight = startX < W * 0.75
+  // Section captions: full text when the section is wide enough, otherwise a shorter one (SVG units, ~3.4 per char).
+  const beforeText = leftW >= 62 ? `BEFORE ${startText.toUpperCase()}` : leftW >= 30 ? 'BEFORE' : ''
+  const afterText = rightW >= 150 ? 'RESTARTS AT 0 · VOLUME AFTER START TIME' : rightW >= 62 ? 'RESTARTS AT 0' : ''
+  const timeX = labelRight ? startX + 4 : startX - 4
+  const timeAnchor = labelRight ? 'start' : 'end'
+  const afterX = labelRight ? startX + 8 + startText.length * 6.2 : W - pad - 2
+  const callout = rightW >= 50 && split.right.length >= 2
+  return (
+    <figure className="vol-spark vol-spark--split">
+      <svg viewBox={`0 0 ${W} ${H}`} role="img"
+        aria-label={`${ticker}: cumulative volume against normal, split at the start time. Before ${startText} ET: volume traded before the start. From ${startText} ET: volume traded after the start, restarting at 0. ${spikes.length} spike${spikes.length === 1 ? '' : 's'}.`}>
+        <rect className="vol-spark-split-bg" x={0} y={0} width={startX.toFixed(1)} height={H} />
+        <line className="vol-spark-zero" x1={0} x2={W} y1={y0.toFixed(1)} y2={y0.toFixed(1)} />
+        <g className="vol-spark-start">
+          <line x1={startX.toFixed(1)} x2={startX.toFixed(1)} y1={0} y2={H} />
+          <text x={timeX.toFixed(1)} y={11} textAnchor={timeAnchor}>{startText}</text>
+          <title>{`Start time ${startText} ET`}</title>
+        </g>
+        <g className="vol-spark-split-labels" aria-hidden="true">
+          {beforeText && <text className="before" x={Math.max(2, startX - 4).toFixed(1)} y={9} textAnchor="end">{beforeText}</text>}
+          {beforeText && leftW >= 62 && <text className="before sub" x={Math.max(2, startX - 4).toFixed(1)} y={17} textAnchor="end">Starts at 0</text>}
+          {afterText && <text className="after" x={afterX.toFixed(1)} y={9} textAnchor={labelRight ? 'start' : 'end'}>{afterText}</text>}
+        </g>
+        <g className="vol-spark-sec vol-spark-sec--left" data-section="before">
+          {aboveOf(split.left).map((pts, i) => <polygon key={i} className="vol-spark-above" points={pts} />)}
+          <polyline className="vol-spark-base" points={line(split.left, 'base')} />
+          {leftOvl.map(o => (
+            <polyline key={o.id} className={`vol-spark-ovl vol-spark-ovl--${o.id}`} points={ovl(o.points)}>
+              <title>{o.title}</title>
+            </polyline>
+          ))}
+          <polyline className="vol-spark-today" points={line(split.left, 'cum')} />
+        </g>
+        <g className="vol-spark-sec vol-spark-sec--right" data-section="after">
+          {aboveOf(split.right).map((pts, i) => <polygon key={i} className="vol-spark-above" points={pts} />)}
+          <polyline className="vol-spark-base" points={line(split.right, 'base')} />
+          {rightOvl.map(o => (
+            <polyline key={o.id} className={`vol-spark-ovl vol-spark-ovl--${o.id}`} points={ovl(o.points)}>
+              <title>{o.title}</title>
+            </polyline>
+          ))}
+          <polyline className="vol-spark-today" points={line(split.right, 'cum')} />
+          <circle className="vol-spark-restart-dot" cx={startX.toFixed(1)} cy={y0.toFixed(1)} r={2.2} />
+        </g>
+        {markers.map(m => (
+          <g key={m.spike.alertId} className={`vol-spark-marker vol-spark-marker--${m.side}`} transform={`translate(${m.x.toFixed(1)} ${m.y.toFixed(1)})`}>
+            <rect className={`vol-spark-spike${m.spike.strict10 ? ' strict' : ''}`} x={-4} y={-4} width={8} height={8} transform="rotate(45)" />
+            <title>{spikeLabel(m.spike)}</title>
+          </g>
+        ))}
+        {leftW >= 16 && <text className="vol-spark-zero-label" x={2} y={(y0 - 2.5).toFixed(1)}>0</text>}
+        {callout && (
+          <g className="vol-spark-callout" aria-hidden="true">
+            <line x1={(startX + 2).toFixed(1)} y1={(y0 - 2).toFixed(1)} x2={(startX + 9).toFixed(1)} y2={(y0 - 15).toFixed(1)} />
+            <text x={(startX + 10).toFixed(1)} y={(y0 - 16).toFixed(1)}>restarts at 0</text>
+          </g>
+        )}
+      </svg>
+      <div className="vol-spark-axis" aria-hidden="true">
+        {ticks.map(t => <span key={t} style={{ left: `${(xOf(etParts(t).minute) / W) * 100}%` }}>{fmtTimeET(t)}</span>)}
+      </div>
+      <figcaption className="vol-spark-legend">
+        <span><i className="vol-key today" />today</span>
+        <span><i className="vol-key base" />normal (20d)</span>
+        <span><i className="vol-key above" />above normal</span>
+        <span><i className="vol-diamond" />5-min spike</span>
+        {overlayLegend?.map(l => (
+          <span key={l.id} className={l.muted ? 'vol-ovl-na' : undefined}>
+            {!l.muted && <i className={`vol-key ovl ovl-${l.id}`} />}{l.label}
+          </span>
+        ))}
+      </figcaption>
+    </figure>
+  )
+}
+
+/**
+ * Cumulative volume today vs the normal (20-day) curve on a fixed 09:30-16:00 axis, with spike diamonds. `news`
+ * (Watchlist Heatmap III only) adds story flags and a band; absent, the markup is exactly as before. `split` (Volume
+ * page detail only) splits the chart at a start after the open into before-start and after-start (restarting at 0).
+ */
+export function VolumeSparkline({ points, spikes, sessionDate, ticker, news, startMin = null, overlays, overlayLegend, split = false, splitOverlays }: {
   points: CurvePoint[]; spikes: VolumeAlert[]; sessionDate: string | null; ticker: string; news?: SparkNews
   /** Volume page detail: the row's effective start time (minute ET) when it is after the open. Draws a vertical
    *  start line with its time, and dims the part of the day before it. null / open: no marker. */
@@ -38,7 +166,17 @@ export function VolumeSparkline({ points, spikes, sessionDate, ticker, news, sta
   overlays?: SparkOverlay[]
   /** Volume page detail only: extra legend entries (active overlays, or a muted note when one is unavailable). */
   overlayLegend?: SparkLegendItem[]
+  /** Volume page detail only: split at the start time (see SplitSpark). Absent / false: markup as before. */
+  split?: boolean
+  /** Volume page detail only, with split: right-section overlays (period ratio x normal since the start). */
+  splitOverlays?: SplitOverlay[]
 }) {
+  if (points.length < 2) return <p className="viz-sub">Not enough data yet for a volume curve.</p>
+  const start0 = startMin !== null && startMin > OPEN_MIN && startMin < CLOSE_MIN ? startMin : null
+  if (split && start0 !== null && canSplitChart(points, start0)) {
+    return <SplitSpark points={points} spikes={spikes} sessionDate={sessionDate} ticker={ticker} start={start0}
+      overlays={overlays} overlayLegend={overlayLegend} splitOverlays={splitOverlays} />
+  }
   if (points.length < 2) return <p className="viz-sub">Not enough data yet for a volume curve.</p>
   const drawn = (overlays ?? []).filter(o => o.points.length >= 2)
   const g = sparkGeometry(points, spikes, W, H, 4, drawn.flatMap(o => o.points.map(p => p.v)))

@@ -63,9 +63,10 @@ test('toggle chips: Sector and SPY on by default, QQQ off; lines and legend for 
   assert.match(html, /<polyline class="vol-spark-ovl vol-spark-ovl--sector"/)
   assert.match(html, /<polyline class="vol-spark-ovl vol-spark-ovl--spy"/)
   assert.ok(!html.includes('vol-spark-ovl--qqq'))
-  assert.match(html, /Sector \d+(\.\d+)?x \(\d+\)/)
-  assert.match(html, /SPY \d+(\.\d+)?x/)
-  // full-day chart and start-time marker intact
+  // start 11:00 is after the open: the split chart's legend shows the ratio since the start
+  assert.match(html, /Sector \d+(\.\d+)?x since 11:00 AM \(\d+\)/)
+  assert.match(html, /SPY \d+(\.\d+)?x since 11:00 AM/)
+  // start-time marker intact
   assert.match(html, /vol-spark-start/)
   assert.match(html, /11:00 AM/)
 })
@@ -123,4 +124,13 @@ test('Y axis grows to include overlay values so overlay lines are not clipped', 
     overlays={[{ id: 'spy', title: 't', points: [{ m: 589, v: 300 }, { m: 594, v: 310 }] }]} />)
   const ys = [...html.matchAll(/vol-spark-ovl--spy" points="[\d.]+,([\d.]+)/g)].map(m => Number(m[1]))
   assert.ok(ys.length === 1 && ys[0] >= 3.9, 'overlay top stays inside the chart: ' + ys)
+})
+
+test('Detail with a start after the open: split chart, SPY / sector restart at the divider, before-start caption', () => {
+  const html = detail('AAPL US')
+  assert.match(html, /vol-spark--split/)
+  // each active overlay is drawn twice: full-day on the left, since the start on the right
+  assert.equal((html.match(/<polyline class="vol-spark-ovl vol-spark-ovl--spy"/g) ?? []).length, 2)
+  assert.equal((html.match(/<polyline class="vol-spark-ovl vol-spark-ovl--sector"/g) ?? []).length, 2)
+  assert.match(html, /class="viz-sub vol-split-before">Before 11:00 AM: [\d.]+[kKMB]? vs normal [\d.]+[kKMB]?/)
 })

@@ -12,7 +12,8 @@ import {
   type FeedState, type NewsFilter, type Phase, type RowQuery, type Scope, type ShowFilter, type SortKey, type SpikeFilter, type TickerSinceMap,
   type VolRow, type VolumeSince,
 } from './volumeModel'
-import { SpikeFeed, VolumeHeatmap, VolumeSparkline, type SparkLegendItem, type SparkOverlay } from './volumeParts'
+import { SpikeFeed, VolumeHeatmap, VolumeSparkline, type SparkLegendItem, type SparkOverlay, type SplitOverlay } from './volumeParts'
+import { periodRatioCurve, rightOverlayPoints, sectorPeerPeriodMedianCurve, splitCurveAtStart } from './volumeSplit'
 import {
   benchmarkRatioCurve, isBenchmarkTicker, loadOverlayToggles, loadSectors, MIN_SECTOR_PEERS, saveOverlayToggles, scaleOverlayToStockNormal,
   sectorOfTicker, sectorMapSnapshot, sectorPeerMedianCurve, type FetchSecurityMeta, type OverlayKey, type OverlayToggles,
@@ -475,20 +476,34 @@ function useSectorMap(fetchMeta: FetchSecurityMeta | undefined, watch: Set<strin
   return map
 }
 
-/** Overlay lines, legend entries for the detail chart of `ticker`. */
+/**
+ * Overlay lines, legend entries for the detail chart of `ticker`. With `startMin` after the open (the split chart),
+ * also the right-section lines: each benchmark's ratio since the start x the stock's normal since the start, from 0.
+ * The legend then shows the ratio since the start; the left section keeps the full-day lines.
+ */
 export function buildDetailOverlays(
   ticker: string, feed: VolumeFeed, sectors: ReadonlyMap<string, string>, toggles: OverlayToggles, metaEnabled: boolean,
-): { lines: SparkOverlay[]; legend: SparkLegendItem[] } {
+  startMin: number | null = null,
+): { lines: SparkOverlay[]; legend: SparkLegendItem[]; splitLines: SplitOverlay[] } {
   const stock = feed.state.curves.get(ticker) ?? []
   const lines: SparkOverlay[] = []
   const legend: SparkLegendItem[] = []
+  const splitLines: SplitOverlay[] = []
+  const split = splitCurveAtStart(stock, startMin)
+  const since = split ? ` since ${fmtMinEt(split.start)}` : ''
   const x = (r: number | null) => (r === null ? '–' : fmtRatio(r))
   if (toggles.sector) {
     const sector = isBenchmarkTicker(ticker) ? null : sectorOfTicker(sectors, ticker)
     const med = metaEnabled && sector ? sectorPeerMedianCurve(ticker, sector, feed.state.curves, sectors) : null
     const scaled = med ? scaleOverlayToStockNormal(stock, med.points) : []
-    if (med && scaled.length >= 2) {
-      lines.push({ id: 'sector', points: scaled, title: `${med.sector} peer median (${med.peerCount} peers): ${x(med.latestRatio)} normal. Stock line above it = stronger than its sector.` })
+    const per = split && metaEnabled && sector ? sectorPeerPeriodMedianCurve(ticker, sector, feed.state.curves, sectors, split.start) : null
+    const right = split && per ? rightOverlayPoints(split.right, per.points, split.start) : []
+    if (med && scaled.length >= 2) lines.push({ id: 'sector', points: scaled, title: `${med.sector} peer median (${med.peerCount} peers): ${x(med.latestRatio)} normal. Stock line above it = stronger than its sector.` })
+    if (right.length >= 2 && per) {
+      const last = per.points[per.points.length - 1].ratio
+      splitLines.push({ id: 'sector', points: right, title: `${sector} peer median (${per.peerCount} peers): ${x(last)} normal${since}. Stock line above it = stronger than its sector.` })
+      legend.push({ id: 'sector', label: `Sector ${x(last)}${since} (${per.peerCount})` })
+    } else if (med && scaled.length >= 2) {
       legend.push({ id: 'sector', label: `Sector ${x(med.latestRatio)} (${med.peerCount})` })
     } else {
       legend.push({ id: 'sector', muted: true, label: med && sector ? `Sector: <${MIN_SECTOR_PEERS} peers` : 'Sector: n/a' })
@@ -497,17 +512,23 @@ export function buildDetailOverlays(
   for (const k of ['spy', 'qqq'] as const) {
     if (!toggles[k]) continue
     const bt = k.toUpperCase() + ' US'
-    const rc = benchmarkRatioCurve(feed.state.curves.get(bt))
+    const bcurve = feed.state.curves.get(bt)
+    const rc = benchmarkRatioCurve(bcurve)
     const scaled = scaleOverlayToStockNormal(stock, rc)
-    if (scaled.length >= 2) {
-      const last = rc[rc.length - 1].ratio
-      lines.push({ id: k, points: scaled, title: `${OVERLAY_LABEL[k]} volume ${x(last)} normal, scaled to this stock's normal volume. Stock line above it = stronger than ${OVERLAY_LABEL[k]}.` })
-      legend.push({ id: k, label: `${OVERLAY_LABEL[k]} ${x(last)}` })
+    const per = split ? periodRatioCurve(bcurve, split.start) : []
+    const right = split ? rightOverlayPoints(split.right, per, split.start) : []
+    if (scaled.length >= 2) lines.push({ id: k, points: scaled, title: `${OVERLAY_LABEL[k]} volume ${x(rc[rc.length - 1].ratio)} normal, scaled to this stock's normal volume. Stock line above it = stronger than ${OVERLAY_LABEL[k]}.` })
+    if (right.length >= 2) {
+      const last = per[per.length - 1].ratio
+      splitLines.push({ id: k, points: right, title: `${OVERLAY_LABEL[k]} volume ${x(last)} normal${since}, scaled to this stock's normal volume since then. Stock line above it = stronger than ${OVERLAY_LABEL[k]}.` })
+      legend.push({ id: k, label: `${OVERLAY_LABEL[k]} ${x(last)}${since}` })
+    } else if (scaled.length >= 2) {
+      legend.push({ id: k, label: `${OVERLAY_LABEL[k]} ${x(rc[rc.length - 1].ratio)}` })
     } else {
       legend.push({ id: k, muted: true, label: `${OVERLAY_LABEL[k]}: n/a` })
     }
   }
-  return { lines, legend }
+  return { lines, legend, splitLines }
 }
 
 function OverlayChips({ toggles, onToggle }: { toggles: OverlayToggles; onToggle: (k: OverlayKey) => void }) {
@@ -593,11 +614,11 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
       )}
       <h4>{sinceMin !== null ? 'Cumulative volume vs normal (full day · start ' + sinceText + ')' : 'Cumulative volume vs normal (today)'}</h4>
       {overlays && (() => {
-        const ov = buildDetailOverlays(ticker, feed, overlays.sectors, overlays.toggles, overlays.metaEnabled)
+        const ov = buildDetailOverlays(ticker, feed, overlays.sectors, overlays.toggles, overlays.metaEnabled, sinceMin)
         return <>
           <OverlayChips toggles={overlays.toggles} onToggle={overlays.onToggle} />
           <VolumeSparkline points={curve} spikes={row.spikes} sessionDate={feed.state.sessionDate} ticker={displayTicker(ticker)} startMin={sinceMin}
-            overlays={ov.lines} overlayLegend={ov.legend} />
+            overlays={ov.lines} overlayLegend={ov.legend} split splitOverlays={ov.splitLines} />
         </>
       })()}
       {!overlays && <VolumeSparkline points={curve} spikes={row.spikes} sessionDate={feed.state.sessionDate} ticker={displayTicker(ticker)} startMin={sinceMin} />}
@@ -613,6 +634,12 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
           {a ? ' (by ' + fmtTimeET(Date.parse(a.detectedAt)) + ').' : '.'}
         </>}
       </p>
+      {overlays && (() => {
+        const sp = splitCurveAtStart(curve, sinceMin)
+        if (!sp || !(sp.atStart.base > 0 || sp.atStart.cum > 0)) return null
+        const r = sp.atStart.base > 0 ? ' (' + fmtRatio(sp.atStart.cum / sp.atStart.base) + ')' : ''
+        return <p className="viz-sub vol-split-before">Before {fmtMinEt(sp.start)}: {fmtVol(sp.atStart.cum)} vs normal {fmtVol(sp.atStart.base)}{r}.</p>
+      })()}
       {trend && <p className="viz-sub vol-trend-line">{trend.trend && <TrendArrow trend={trend} />} {trend.text}</p>}
       {row.spikes.length > 0 && (
         <ul className="vol-detail-spikes">
