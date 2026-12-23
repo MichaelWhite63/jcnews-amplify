@@ -164,6 +164,10 @@ addVolumeResources({
   setEnv: (key, value) => backend.volumeIngest.addEnvironment(key, value),
 });
 
+// Signal trial: who may read it (comma separated emails, set as an Amplify Hosting environment variable, never in git).
+// Unset or empty = nobody sees it.
+backend.volumeIngest.addEnvironment('SIGNAL_TRIAL_VIEWERS', process.env.SIGNAL_TRIAL_VIEWERS ?? '');
+
 // publishNewArticle lock: the newsQuery handler accepts a publish only from these IAM ARNs (fail closed when unset).
 // Must ship in the same deploy as the handler check, or live Dow Jones news stops. Additive only.
 backend.newsQuery.addEnvironment(

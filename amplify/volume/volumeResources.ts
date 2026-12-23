@@ -6,8 +6,8 @@
  *     - DynamoDB table: on-demand, pk/sk strings, TTL `ttl`, no streams, no PITR, destroyed with the stack (3-day data)
  *     - IAM user for the Mac publisher, no access key (created by hand in Phase B), no inline policy
  *   policyScope (the data stack, next to the API):
- *     - the publisher's only policy: appsync:GraphQL on the publishVolumeBatch and publishBlockTrades mutation fields of
- *       this API (block trades use the same table, Lambda and publisher user)
+ *     - the publisher's only policy: appsync:GraphQL on the publishVolumeBatch, publishBlockTrades and
+ *       publishSignalTrial mutation fields of this API (all use the same table, Lambda and publisher user)
  *   volumeIngest Lambda (function stack):
  *     - VOLUME_TABLE, VOLUME_PUBLISHER_ARNS (the user's ARN) and GetItem/PutItem/BatchGetItem/BatchWriteItem/Query on
  *       the table only
@@ -28,7 +28,7 @@ export const VOLUME_TABLE_ACTIONS = [
 ] as const
 
 /** The only mutations the Mac publisher may call. */
-export const PUBLISHER_FIELDS = ['publishVolumeBatch', 'publishBlockTrades'] as const
+export const PUBLISHER_FIELDS = ['publishVolumeBatch', 'publishBlockTrades', 'publishSignalTrial'] as const
 
 export interface VolumeResourceProps {
   /** Holds the table and the publisher user. */

@@ -86,7 +86,7 @@ test('Lambda: exactly the five table actions on the table ARN only; env VOLUME_T
   assert.deepEqual(Object.keys(t.env).sort(), ['VOLUME_PUBLISHER_ARNS', 'VOLUME_TABLE'])
 })
 
-test('publisher: one IAM user, no access key, no inline policy; one policy with one appsync:GraphQL statement on the two publish field ARNs', () => {
+test('publisher: one IAM user, no access key, no inline policy; one policy with one appsync:GraphQL statement on the three publish field ARNs', () => {
   t.volume.resourceCountIs('AWS::IAM::User', 1)
   const user = resourcesOf(t.volume, 'AWS::IAM::User')[0]
   assert.equal(user.Properties?.UserName, undefined, 'CloudFormation names the user')
@@ -100,8 +100,8 @@ test('publisher: one IAM user, no access key, no inline policy; one policy with 
   const s = doc.Statement[0]
   assert.equal(s.Effect, 'Allow')
   assert.equal(s.Action, 'appsync:GraphQL')
-  assert.equal(s.Resource.length, 2)
-  for (const [i, field] of ['publishVolumeBatch', 'publishBlockTrades'].entries()) {
+  assert.equal(s.Resource.length, 3)
+  for (const [i, field] of ['publishVolumeBatch', 'publishBlockTrades', 'publishSignalTrial'].entries()) {
     const arn = JSON.stringify(s.Resource[i])
     assert.match(arn, /arn:/)
     assert.match(arn, /:appsync:/)

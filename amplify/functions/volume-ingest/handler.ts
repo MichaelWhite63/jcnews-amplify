@@ -7,6 +7,9 @@
  *   publishBlockTrades (IAM only): validate, store by tradeId, return the new / corrected blocks (-> onBlockTrades)
  *   onBlockTrades      (session):  subscription event, returns null
  *   getBlockTrades     (session):  the session's stored blocks of the requested tickers
+ * and the signal trial (signalTrial.ts), with the same publisher check and its own viewer list:
+ *   publishSignalTrial (IAM only): validate, store the session's document
+ *   getSignalTrial     (session):  the document, only for the emails in SIGNAL_TRIAL_VIEWERS
  *
  * The table name comes from VOLUME_TABLE; without it the handler stores nothing and the snapshot is empty. The
  * table, its IAM grant, VOLUME_TABLE and VOLUME_PUBLISHER_ARNS are wired in amplify/volume/volumeResources.ts.
@@ -21,6 +24,7 @@ import { validateBlockBatch } from './blockTrades'
 import { DynamoVolumeStore } from './dynamoStore'
 import { dynamoFromEnv } from './dynamoHttp'
 import { ingestBatch, readSnapshot } from './service'
+import { isSignalViewer, NOT_A_VIEWER, parseViewers, readSignals, validateSignalPublish } from './signalTrial'
 import type { VolumeStore } from './store'
 import type { VolumeBatch, VolumeSnapshot, VolumeStatus } from './types'
 import { EMPTY_SNAPSHOT, validateBatch } from './volumeCore'
@@ -129,6 +133,27 @@ export const handler = async (event: any) => {
       if (!r.ok) { console.warn(`[blocks] read rejected: ${r.reason}`); throw new Error('Unauthorized') }
       const s = getStore()
       return s ? readBlocks(s, event.arguments ?? {}) : { sessionDate: null, blocks: [] }
+    }
+    case 'publishSignalTrial': {
+      const auth = publisherCheck(event)
+      if (!auth.ok) {
+        console.warn(`[signals] publish rejected: ${auth.reason}`)
+        throw new Error('Unauthorized')
+      }
+      const v = validateSignalPublish(event.arguments)
+      if (!v.ok) {
+        console.warn(`[signals] rejected document: ${v.error}`)
+        throw new Error(`Invalid signal document: ${v.error}`)
+      }
+      const s = getStore()
+      if (s) await s.putSignalDoc(v.sessionDate, v.doc)
+      return { sessionDate: v.sessionDate, stored: !!s }
+    }
+    case 'getSignalTrial': {
+      const r = authorizeReader(event?.identity)
+      if (!r.ok || !isSignalViewer(event, parseViewers(process.env.SIGNAL_TRIAL_VIEWERS))) return NOT_A_VIEWER
+      const s = getStore()
+      return s ? readSignals(s, event.arguments ?? {}) : { allowed: true, sessionDate: null, doc: null }
     }
     default:
       throw new Error(`Unknown operation: ${field}`)

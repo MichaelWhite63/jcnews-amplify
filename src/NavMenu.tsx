@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 
 export type NavView =
-  | 'db' | 'interest_list' | 'watchlist_timeline' | 'watchlist_heatmap3' | 'volume' | 'sector_map'
+  | 'db' | 'interest_list' | 'watchlist_timeline' | 'watchlist_heatmap3' | 'volume' | 'sector_map' | 'signal_trial'
   | 'oil_news' | 'rates_news' | 'fx_news' | 'inflation_news' | 'employment_news' | 'trade_news'
 
 export interface NavItem {
@@ -11,8 +11,11 @@ export interface NavItem {
   unreadKey?: string
 }
 
-/** The menu's groups, in order. Heatmap and Volume are present only with the Volume page on. */
-export function navGroups(volumeOn: boolean): NavItem[][] {
+/**
+ * The menu's groups, in order. Heatmap and Volume are present only with the Volume page on, Volume Alerts only for the
+ * people the backend lets read it.
+ */
+export function navGroups(volumeOn: boolean, signalTrialOn = false): NavItem[][] {
   return [
     [
       { view: 'db', label: 'Equity News' },
@@ -25,6 +28,7 @@ export function navGroups(volumeOn: boolean): NavItem[][] {
       ...(volumeOn ? [
         { view: 'watchlist_heatmap3' as const, label: 'Heatmap', unreadKey: 'watchlist_heatmap3' },
       ] : []),
+      ...(signalTrialOn ? [{ view: 'signal_trial' as const, label: 'Volume Alerts' }] : []),
     ],
     [
       { view: 'oil_news', label: 'Oil', unreadKey: 'oil' },
@@ -43,6 +47,7 @@ interface Props {
   unreadScreens: Record<string, boolean>
   clearUnread: (key: string) => void
   volumeOn: boolean
+  signalTrialOn?: boolean
   /** The flagged-names pill (VolumeNavCount): on the Volume item, and on the trigger while Volume is open. */
   volumeCount?: ReactNode
 }
@@ -53,7 +58,7 @@ const unreadDot = <span className="unread-dot" role="img" aria-label="unread" />
 const HOVER_CLOSE_MS = 200
 
 /** The view menu at the top right of every view. Opens on mouse hover, or on click / tap / keyboard. */
-export default function NavMenu({ activeView, setActiveView, unreadScreens, clearUnread, volumeOn, volumeCount }: Props) {
+export default function NavMenu({ activeView, setActiveView, unreadScreens, clearUnread, volumeOn, signalTrialOn, volumeCount }: Props) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
   const triggerRef = useRef<HTMLButtonElement>(null)
@@ -63,7 +68,7 @@ export default function NavMenu({ activeView, setActiveView, unreadScreens, clea
   const closeTimer = useRef<ReturnType<typeof setTimeout>>()
   useEffect(() => () => clearTimeout(closeTimer.current), [])
 
-  const groups = navGroups(volumeOn)
+  const groups = navGroups(volumeOn, signalTrialOn)
   const items = groups.flat()
   const isUnread = (i: NavItem) => !!i.unreadKey && !!unreadScreens[i.unreadKey]
   const otherUnread = items.some(i => i.view !== activeView && isUnread(i))

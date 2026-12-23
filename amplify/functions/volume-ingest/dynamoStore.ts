@@ -8,6 +8,8 @@
  *   pk = "VOL#META"            sk = "LATEST"                         newest session date
  *   pk = "BLK#<sessionDate>"   sk = "BLK#<ticker>#<tradeId>"         one block trade (attribute c: none/correct/cancel)
  *   pk = "BLK#META"            sk = "LATEST"                         newest session date with blocks
+ *   pk = "SIG#<sessionDate>"   sk = "DOC"                            signal trial document of the day (60-day TTL)
+ *   pk = "SIG#META"            sk = "LATEST"                         newest session date with a signal trial document
  *
  * A block's sort key has no time: the same tradeId always maps to the same item, also when a correction or a second
  * producer reports another time, so dedupe and corrections need no lookup. readBlocks sorts by time.
@@ -21,6 +23,7 @@
 import type { DynamoApi } from './dynamoHttp'
 import { DynamoError } from './dynamoHttp'
 import type { BlockTrade } from './blockTrades'
+import { SIGNAL_TTL_DAYS } from './signalTrial'
 import type { VolumeStore } from './store'
 import type { TickerCurve, VolumeAlert, VolumeStatus } from './types'
 
@@ -169,6 +172,26 @@ export class DynamoVolumeStore implements VolumeStore {
 
   async latestBlockDate() {
     const out = await this.api.call('GetItem', { TableName: this.table, Key: { pk: S('BLK#META'), sk: S('LATEST') } })
+    return out.Item?.d?.S ?? null
+  }
+
+  async putSignalDoc(date: string, doc: string) {
+    const ttl = { N: String(Math.floor(this.now() / 1000) + SIGNAL_TTL_DAYS * 86400) }
+    await this.api.call('PutItem', { TableName: this.table, Item: { pk: S(`SIG#${date}`), sk: S('DOC'), data: S(doc), ttl } })
+    await this.putIf({
+      Item: { pk: S('SIG#META'), sk: S('LATEST'), d: S(date) },
+      ConditionExpression: 'attribute_not_exists(d) OR d < :d',
+      ExpressionAttributeValues: { ':d': S(date) },
+    })
+  }
+
+  async getSignalDoc(date: string) {
+    const out = await this.api.call('GetItem', { TableName: this.table, Key: { pk: S(`SIG#${date}`), sk: S('DOC') } })
+    return out.Item?.data?.S ?? null
+  }
+
+  async latestSignalDate() {
+    const out = await this.api.call('GetItem', { TableName: this.table, Key: { pk: S('SIG#META'), sk: S('LATEST') } })
     return out.Item?.d?.S ?? null
   }
 

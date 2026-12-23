@@ -27,6 +27,7 @@ import { titleOwner } from './volume/titleOwner'
 import { VOLUME_DEV_API, VOLUME_PAGE_ON } from './volume/flag'
 import { useBlockTrades } from './volume/timeline/useBlockTrades'
 import { useVolumeFeed } from './volume/useVolumeFeed'
+import { appsyncSignalLoader, devSignalLoader, useSignalTrial } from './volume/signals/useSignalTrial'
 import { appsyncTransport, devTransport } from './volume/volumeTransport'
 import { consensusSummary, earningsHighlight, estimateRows, exDivHighlight, formatCalendarDate, formatMarketCap, priceTargetSummary, quoteCurrency, ratingChangeSummary, ratingHighlight, securityHighlights, type AnalystFields, type Highlight } from './securityCard'
 import './App.css'
@@ -130,12 +131,13 @@ const client = generateClient<Schema>()
 const VolumePage = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumePage')) : null
 const WatchlistHeatmapIII = VOLUME_PAGE_ON ? lazy(() => import('./volume/heatmap3/WatchlistHeatmapIII')) : null
 const SectorMapPage = VOLUME_PAGE_ON ? lazy(() => import('./volume/sectorMap/SectorMapPage')) : null
+const SignalTrialPage = VOLUME_PAGE_ON ? lazy(() => import('./volume/signals/SignalTrialPage')) : null
 const EquityNewsTicker = lazy(() => import('./volume/heatmap3/EquityNewsTicker'))
 const VolumeChip = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip')) : null
 const VolumeNavCount = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip').then(m => ({ default: m.VolumeNavCount }))) : null
 
 /** Views with no title or search bar above them, only the view menu: Watchlist, Timeline, Heatmap and Volume. */
-const WATCHLIST_VIEWS = new Set(['interest_list', 'watchlist_timeline', 'watchlist_heatmap3', 'volume', 'sector_map'])
+const WATCHLIST_VIEWS = new Set(['interest_list', 'watchlist_timeline', 'watchlist_heatmap3', 'volume', 'sector_map', 'signal_trial'])
 
 const VIEW_TO_SCREEN_KEY: Record<string, string> = {
   oil_news:        'oil',
@@ -203,6 +205,11 @@ function App() {
   const [selectedArticle, setSelectedArticle] = useState<NewsArticle | null>(null)
   const [selectedDjArticle, setSelectedDjArticle] = useState<DowJonesArticle | null>(null)
   const [activeView, setActiveView] = useState<NavView>('db')
+  // Signal trial: the backend decides who may see it (SIGNAL_TRIAL_VIEWERS); for everyone else the menu has no item.
+  const signalTrial = useSignalTrial(
+    !VOLUME_PAGE_ON ? null : VOLUME_DEV_API ? devSignalLoader(VOLUME_DEV_API) : appsyncSignalLoader(client, authOpts),
+    activeView === 'signal_trial',
+  )
   const [interestTickers, setInterestTickers] = useState<string[]>(() => {
     const fromUrl = parseStaticWatchlist(params.get('watchlist'), initialCountryCode)
     if (fromUrl) {
@@ -652,7 +659,7 @@ function App() {
   }
 
   useEffect(() => {
-    if (activeView !== 'db' && activeView !== 'interest_list' && activeView !== 'watchlist_timeline' && activeView !== 'watchlist_heatmap3' && activeView !== 'volume' && activeView !== 'sector_map') {
+    if (activeView !== 'db' && activeView !== 'interest_list' && activeView !== 'watchlist_timeline' && activeView !== 'watchlist_heatmap3' && activeView !== 'volume' && activeView !== 'sector_map' && activeView !== 'signal_trial') {
       // Wait for permissions to resolve before fetching when a userEmail is present
       if (!userEmail || allowedSources !== undefined) {
         fetchMacroNews(activeView)
@@ -836,6 +843,7 @@ function App() {
         unreadScreens={unreadScreens}
         clearUnread={clearUnread}
         volumeOn={VOLUME_PAGE_ON}
+        signalTrialOn={signalTrial.allowed}
         volumeCount={VolumeNavCount && (
           <Suspense fallback={null}><VolumeNavCount count={volumeFeed.flaggedWatchCount} /></Suspense>
         )}
@@ -916,6 +924,10 @@ function App() {
                 onSelectTicker={(t) => runSearch(t)}
                 fetchSecurityMeta={fetchSecurityMeta}
               />
+            </Suspense>
+          ) : activeView === 'signal_trial' && SignalTrialPage ? (
+            <Suspense fallback={<p className="viz-empty">Loading…</p>}>
+              <SignalTrialPage trial={signalTrial} onSelectTicker={(t) => runSearch(t)} />
             </Suspense>
           ) : activeView === 'watchlist_heatmap3' && WatchlistHeatmapIII ? (
             <Suspense fallback={<p className="viz-empty">Loading…</p>}>
