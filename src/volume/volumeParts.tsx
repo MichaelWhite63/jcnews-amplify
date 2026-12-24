@@ -249,7 +249,25 @@ export function VolumeSparkline({ points, spikes, sessionDate, ticker, news, sta
 }
 
 /** What the top rows show in their NEWS column for a row (same badges, same order). */
-export interface HeatNews { thin: boolean; solid: boolean; solidTitle?: string; news: boolean; headline?: string }
+export interface HeatNews {
+  thin: boolean; solid: boolean; solidTitle?: string; news: boolean; headline?: string
+  /** Lead High / Medium story from today's ET session: shown as a High or Med badge on any row. */
+  level?: 'High' | 'Medium' | null
+  levelTitle?: string
+}
+
+/** NEWS column badges, shared by Ratio by time of day and the Volume bars rows: thin, then High / Med for today's
+ *  session story, else the earlier News badge (recent-story signal or the detector's news flag). */
+export function NewsBadges({ thin, level, levelTitle, solid, solidTitle, news }: Omit<HeatNews, 'headline'>) {
+  return (
+    <>
+      {thin && <span className="vol-tag">thin</span>}
+      {level ? <span className={'vol-lvl ' + (level === 'High' ? 'vol-lvl-high' : 'vol-lvl-med')} title={levelTitle}>{level === 'High' ? 'High' : 'Med'}</span>
+        : solid ? <span className="vol-signal solid" title={solidTitle}>News</span>
+        : news ? <span className="vol-news">News</span> : null}
+    </>
+  )
+}
 
 /** Rows = tickers, columns = 15-minute slices from 09:45, cell = standalone ratio of volume traded in that slice.
  *  Columns: TICKER, RATIO and CHG (same values, format and colors as the rows at the top of the page), the slices up to
@@ -308,9 +326,7 @@ export function VolumeHeatmap({ rows, curves, displayTicker, onSelect, selected,
                 title={v === null ? undefined : displayTicker(r.ticker) + ' ' + label(buckets[i]) + '\u2013' + label(buckets[i] + HEAT_STEP) + ' ET: ' + fmtRatio(v) + ' (' + TIER_NAME[tierOf(v)] + ')'} />
             ))}
             <span className="vol-heat-news vol-newscol" title={n?.headline}>
-              {n?.thin && <span className="vol-tag">thin</span>}
-              {n?.solid ? <span className="vol-signal solid" title={n.solidTitle}>News</span>
-                : n?.news ? <span className="vol-news">News</span> : null}
+              {n && <NewsBadges thin={n.thin} level={n.level} levelTitle={n.levelTitle} solid={n.solid} solidTitle={n.solidTitle} news={n.news} />}
             </span>
           </div>
         )

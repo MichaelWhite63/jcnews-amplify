@@ -152,6 +152,17 @@
 .vol-signal { border: 1px solid var(--vol-t3); color: var(--vol-t3); }
 .vol-signal.solid { background: var(--vol-t2); border-color: var(--vol-t2); color: var(--vol-on-t2); }
 .vol-news { border: 1px solid var(--border-accent); color: var(--accent-hover); }
+/* Today's session news in the NEWS column: High (red) / Med (amber), compact so thin + badge fit the 96px column. */
+.vol-lvl { padding: 0.05rem 0.35rem; border: 1px solid transparent; border-radius: var(--radius-sm); font-size: 0.6875rem; font-weight: 700; line-height: 1.4; white-space: nowrap; }
+.vol-lvl-high { background: rgba(239, 68, 68, 0.22); border-color: rgba(239, 68, 68, 0.7); color: #fca5a5; }
+.vol-lvl-med { background: rgba(245, 158, 11, 0.2); border-color: rgba(245, 158, 11, 0.65); color: #fcd34d; }
+:root.light .vol-lvl-high { background: rgba(220, 38, 38, 0.12); border-color: rgba(220, 38, 38, 0.55); color: #b91c1c; }
+:root.light .vol-lvl-med { background: rgba(217, 119, 6, 0.14); border-color: rgba(217, 119, 6, 0.55); color: #92400e; }
+@media (prefers-color-scheme: light) {
+  :root:not(.dark) .vol-lvl-high { background: rgba(220, 38, 38, 0.12); border-color: rgba(220, 38, 38, 0.55); color: #b91c1c; }
+  :root:not(.dark) .vol-lvl-med { background: rgba(217, 119, 6, 0.14); border-color: rgba(217, 119, 6, 0.55); color: #92400e; }
+}
+.vol-heat-news.vol-newscol { gap: 0.25rem; }
 .vol-nonews { border: 1px dashed var(--text-muted); color: var(--text-secondary); }
 .vol-tag { border: 1px solid var(--border); color: var(--text-secondary); }
 .vol-up { color: var(--green); }

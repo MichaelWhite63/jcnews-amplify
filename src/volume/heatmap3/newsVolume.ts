@@ -22,6 +22,32 @@ export const MIN_NORMAL_SHARES = 10_000
 
 // ── Lead story and its age ───────────────────────────────────────────────────
 
+export interface SessionStory { ms: number; level: NewsLevel; headline: string }
+
+/**
+ * Per ticker, the lead High / Medium story from today's ET calendar date (same YYYY-MM-DD in America/New_York as
+ * nowMs), so a 7:00 AM pre-market or 9:03 AM story stays active for the whole trading day. The lead story is the newest
+ * High story, else the newest Medium one. Stories more than a minute in the future (clock skew) are ignored.
+ */
+export function sessionStories(rows: readonly { ticker: string; level: 'High' | 'Medium' | 'Low'; ms: number; headline?: string }[], nowMs: number):
+  Map<string, SessionStory> {
+  const today = etParts(nowMs).date
+  const byTicker = new Map<string, SessionStory[]>()
+  for (const r of rows) {
+    if (r.level === 'Low' || !Number.isFinite(r.ms) || r.ms - nowMs > 60000) continue
+    if (etParts(r.ms).date !== today) continue
+    const list = byTicker.get(r.ticker) ?? []
+    list.push({ ms: r.ms, level: r.level, headline: r.headline ?? '' })
+    byTicker.set(r.ticker, list)
+  }
+  const out = new Map<string, SessionStory>()
+  for (const [t, list] of byTicker) {
+    const lead = leadStory(list)
+    if (lead) out.set(t, lead)
+  }
+  return out
+}
+
 export type NewsLevel = 'High' | 'Medium'
 export interface LeadStory { level: NewsLevel; ms: number; headline: string }
 

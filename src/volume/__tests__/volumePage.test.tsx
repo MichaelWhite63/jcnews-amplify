@@ -128,13 +128,14 @@ test('"News + Vol" from the page\'s own stories: a flagged name with a High/Medi
     djHot: null, djCorrected: null, djDisplayTime: null,
   })
   const withNews = renderToStaticMarkup(<VolumePage {...p} interestFeed={[story(1, 45, '2')]} />)
-  assert.match(withNews, /<span class="vol-signal solid" title="High story at \d+:\d\d (AM|PM) ET\. Vol (\d+(\.\d)?x since \d+:\d\d (AM|PM) headline|since headline: no baseline)\.">News<\/span>/)
+  // Today's High / Medium story now shows as a High / Med badge (kept all session) instead of the "News" pill.
+  assert.match(withNews, /<span class="vol-lvl vol-lvl-high" title="High news at \d+:\d\d (AM|PM) ET: Story 1\. (Vol (\d+(\.\d)?x since \d+:\d\d (AM|PM) headline|since headline: no baseline)|[^"]*)\.">High<\/span>/)
   assert.match(withNews, new RegExp(`aria-label="${flagged.replace(/ US$/, '')}, [^"]*High story at`))
   // (The fake detector sets its own news flag on some other rows: look at this name's row only.)
   const rowOf = (html: string) => html.match(new RegExp(`aria-label="${flagged.replace(/ US$/, '')},.*?</button>`, 's'))![0]
-  assert.match(rowOf(withNews), /<span class="vol-signal solid"[^>]*>News<\/span>/)
+  assert.match(rowOf(withNews), /<span class="vol-lvl vol-lvl-high"[^>]*>High<\/span>/)
   const old = renderToStaticMarkup(<VolumePage {...p} interestFeed={[story(2, 121, '2')]} />)
-  assert.ok(!rowOf(old).includes('vol-signal solid'), 'older than 120 min')
+  assert.match(rowOf(old), /vol-lvl-high/, 'a story earlier today still counts (whole session)')
   const low = renderToStaticMarkup(<VolumePage {...p} interestFeed={[story(3, 10, '8')]} />)
   assert.ok(!rowOf(low).includes('vol-signal solid'), 'Low stories do not count')
   const detail = renderToStaticMarkup(<Detail {...p} interestFeed={[story(1, 45, '2')]} ticker={flagged} onClose={() => {}} spikesOn

@@ -12,14 +12,14 @@ import {
   type FeedState, type NewsFilter, type Phase, type RowQuery, type Scope, type ShowFilter, type SortKey, type SpikeFilter, type TickerSinceMap,
   type VolRow, type VolumeSince,
 } from './volumeModel'
-import { SpikeFeed, VolumeHeatmap, VolumeSparkline, type SparkLegendItem, type SparkOverlay, type SplitOverlay } from './volumeParts'
+import { NewsBadges, SpikeFeed, VolumeHeatmap, VolumeSparkline, type SparkLegendItem, type SparkOverlay, type SplitOverlay } from './volumeParts'
 import { periodRatioCurve, rightOverlayPoints, sectorPeerPeriodMedianCurve, splitCurveAtStart } from './volumeSplit'
 import {
   benchmarkRatioCurve, isBenchmarkTicker, loadOverlayToggles, loadSectors, MIN_SECTOR_PEERS, saveOverlayToggles, scaleOverlayToStockNormal,
   sectorOfTicker, sectorMapSnapshot, sectorPeerMedianCurve, type FetchSecurityMeta, type OverlayKey, type OverlayToggles,
 } from './volumeOverlay'
 import { devSourceWarning } from './volumeSource'
-import { recentStories, volSinceHeadline } from './heatmap3/newsVolume'
+import { recentStories, sessionStories, volSinceHeadline } from './heatmap3/newsVolume'
 import { fmtSessionDay, isPrevSession } from './heatmap3/preMarket'
 import { dayChangeNow, preMarketPriceFor, preMarketRunning } from './preMarketPrice'
 import { TREND_ARROW, TREND_NAME, trendMinute, volumeTrend, type VolumeTrend } from './volumeTrend'
@@ -210,6 +210,17 @@ function newsVolSignal(r: VolRow, news: NewsByTicker, feed: VolumeFeed, nowMs: n
   return { level: n.level, ms: n.ms, title: `${n.level} story at ${fmtTimeET(n.ms)} ET. ${v.label}.` }
 }
 
+/** Today's session story for a row (any row, flagged or not): level, time, headline and volume since the headline. */
+function sessionNewsSignal(ticker: string, news: ReadonlyMap<string, { level: 'High' | 'Medium'; ms: number; headline: string }>, feed: VolumeFeed, nowMs: number, ratio: number | null) {
+  const n = news.get(ticker)
+  if (!n) return null
+  const v = volSinceHeadline({
+    points: feed.state.curves.get(ticker) ?? [], storyMs: n.ms, sessionDate: feed.state.sessionDate, cumRatio: ratio,
+    prev: isPrevSession(feed, nowMs),
+  })
+  return { level: n.level, title: n.level + ' news at ' + fmtTimeET(n.ms) + ' ET' + (n.headline ? ': ' + n.headline : '') + '. ' + v.label + '.' }
+}
+
 function rowLabel(r: VolRow, displayTicker: (t: string) => string, sig: NewsVolSignal | null = null, rowChg: number | null = null): string {
   const parts = [displayTicker(r.ticker)]
   if (r.isWatch) parts.push('on your watchlist')
@@ -267,14 +278,19 @@ export default function VolumePage(p: VolumePageProps) {
   }, [])
 
   // "% Chg": before the open today's pre-market change (or none), never yesterday's (preMarketPrice.ts).
-  const query: RowQuery = { scope, show, spikes, news, sort, search, marketLimit, pctOf: t => dayChangeNow(feed, t, nowMs), since, tickerSince }
+  // High / Medium stories from today's ET session (kept all trading day), lead story per ticker.
+  const sessionNews = useMemo(() => sessionStories(p.interestFeed.map(a => ({ ticker: normTicker(a.ticker), level: levelOf(a.importance), ms: shownMs(a), headline: a.headline })), nowMs),
+    [p.interestFeed, nowMs])
+  const sessionNewsTickers = useMemo(() => new Set(sessionNews.keys()), [sessionNews])
+  const query: RowQuery = { scope, show, spikes, news, sort, search, marketLimit, sessionNews: sessionNewsTickers, pctOf: t => dayChangeNow(feed, t, nowMs), since, tickerSince }
   const sinceMin = effectiveSinceMin(since, latestDataMin(feed.state))
   const sinceText = sinceLabel(since, sinceMin)
-  const queryKey = JSON.stringify(query)
+  // A Set serializes as {}, so the session-news tickers are listed explicitly in the key.
+  const queryKey = JSON.stringify(query) + '|' + [...sessionNewsTickers].sort().join(',')
   const sel = useMemo(() => selectRows(feed.state, feed.watch, query), [feed.version, feed.watch, queryKey])
   // The Spike feed has no controls of its own: it follows the top SCOPE, NEWS and FIND controls.
-  const filteredSpikes = useMemo(() => filterSpikes(feed.state.spikes, feed.watch, { scope, news, search }),
-    [feed.version, feed.state.spikes, feed.watch, scope, news, search])
+  const filteredSpikes = useMemo(() => filterSpikes(feed.state.spikes, feed.watch, { scope, news, search, sessionNews: sessionNewsTickers }),
+    [feed.version, feed.state.spikes, feed.watch, scope, news, search, sessionNewsTickers])
 
   // Re-sort at most every 5 s, never while hovering or with a row selected ("Apply sort" forces it).
   const paused = hovering || selected !== null
@@ -327,6 +343,7 @@ export default function VolumePage(p: VolumePageProps) {
 
   const renderRow = (r: VolRow) => {
     const sig = newsVolSignal(r, recentNews, feed, nowMs)
+    const ses = sessionNewsSignal(r.ticker, sessionNews, feed, nowMs, r.ratio)
     const trend = r.noData ? null : trendOf(r, feed, nowMs)
     const isNew = r.flagged && r.crossedAtMs !== null && isNewArticle(new Date(r.crossedAtMs).toISOString(), nowMs)
     const age = phase === 'stale' && r.alert ? fmtAge(nowMs - Date.parse(r.alert.detectedAt)) : null
@@ -358,9 +375,7 @@ export default function VolumePage(p: VolumePageProps) {
             {r.thin && <span className="vol-tag">thin</span>}
             {/* No "Unexplained vol": the detector never sets the news flag on cumulative-volume events (only spikes
                 carry it), so every flagged row would read "unexplained" even with a High story. Hidden (Dec 15). */}
-            {sig ? <span className="vol-signal solid" title={sig.title}>News</span>
-              : r.signal === 'newsvol' ? <span className="vol-signal solid">News</span>
-              : r.news ? <span className="vol-news">News</span> : null}
+            <NewsBadges thin={false} level={ses?.level} levelTitle={ses?.title} solid={!!sig || r.signal === 'newsvol'} solidTitle={sig?.title} news={r.news} />
           </span>
         </button>
       </li>
@@ -420,7 +435,8 @@ export default function VolumePage(p: VolumePageProps) {
               pctOf={(t) => dayChangeNow(feed, t, nowMs)} trendOf={(r) => trendOf(r, feed, nowMs)}
               newsOf={(r) => {
                 const sig = newsVolSignal(r, recentNews, feed, nowMs)
-                return { thin: r.thin, solid: !!sig || r.signal === 'newsvol', solidTitle: sig?.title, news: r.news, headline: r.alert?.newsHeadline ?? undefined }
+                const ses = sessionNewsSignal(r.ticker, sessionNews, feed, nowMs, r.ratio)
+                return { thin: r.thin, solid: !!sig || r.signal === 'newsvol', solidTitle: sig?.title, news: r.news, headline: r.alert?.newsHeadline ?? undefined, level: ses?.level ?? null, levelTitle: ses?.title }
               }} />
             </section>
           )}

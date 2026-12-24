@@ -479,6 +479,8 @@ export interface RowQuery {
    * Absent or empty: every ticker uses `since`.
    */
   tickerSince?: Readonly<Record<string, VolumeSince>>
+  /** Tickers with a High / Medium story from today's ET session: they count as "with news" for the NEWS filter. */
+  sessionNews?: ReadonlySet<string>
 }
 
 export interface VolRow {
@@ -803,7 +805,15 @@ export function compareRows(sort: SortKey, pctOf?: (ticker: string) => number | 
   }
 }
 
-const passesNews = (r: VolRow, f: NewsFilter) => f === 'any' || (f === 'with' ? r.news : !r.news)
+/**
+ * NEWS filter. A ticker counts as "with news" when the detector saw news in the prior 120 minutes (r.news) or, when the
+ * page passes sessionNews, when it has a High / Medium story from today's ET session (the High / Med badges).
+ */
+const passesNews = (r: VolRow, f: NewsFilter, sessionNews?: ReadonlySet<string>) => {
+  if (f === 'any') return true
+  const has = r.news || !!sessionNews?.has(r.ticker)
+  return f === 'with' ? has : !has
+}
 const matchesSearch = (r: VolRow, q: string) => !q || r.ticker.replace(/ US$/, '').includes(q.trim().toUpperCase())
 
 /**
@@ -814,13 +824,14 @@ const matchesSearch = (r: VolRow, q: string) => !q || r.ticker.replace(/ US$/, '
  */
 export function filterSpikes(
   spikes: readonly VolumeAlert[], watch: ReadonlySet<string>,
-  q: { scope: Scope; news: NewsFilter; search: string },
+  q: { scope: Scope; news: NewsFilter; search: string; sessionNews?: ReadonlySet<string> },
 ): VolumeAlert[] {
   const needle = q.search.trim().toUpperCase()
   return spikes.filter(s => {
     if (q.scope === 'watchlist' ? !watch.has(s.ticker) : (!watch.has(s.ticker) && (s.ticker === 'SPY US' || s.ticker === 'QQQ US'))) return false
-    if (q.news === 'with' && s.newsPrior120m !== true) return false
-    if (q.news === 'without' && s.newsPrior120m === true) return false
+    const hasNews = s.newsPrior120m === true || !!q.sessionNews?.has(s.ticker)
+    if (q.news === 'with' && !hasNews) return false
+    if (q.news === 'without' && hasNews) return false
     return !needle || s.ticker.replace(/ US$/, '').includes(needle)
   })
 }
@@ -841,7 +852,7 @@ export interface RowSelection {
 export function selectRows(s: FeedState, watch: Set<string>, q: RowQuery): RowSelection {
   const spikeMap = q.spikes === 'on' ? spikesByTicker(s.spikes) : new Map<string, VolumeAlert[]>()
   const cmp = compareRows(q.sort, q.pctOf)
-  const keep = (r: VolRow) => passesNews(r, q.news) && matchesSearch(r, q.search)
+  const keep = (r: VolRow) => passesNews(r, q.news, q.sessionNews) && matchesSearch(r, q.search)
   const build = rowBuilder(s, watch, spikeMap, q)
   if (q.scope === 'watchlist') {
     const all = [...watch].map(build).filter(keep)
