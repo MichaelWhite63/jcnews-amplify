@@ -101,3 +101,13 @@ test('Volume grid: Chg column between Ratio and the bar, same template for heade
   assert.match(css, /\.vol-list-head, \.vol-row \{ display: grid; grid-template-columns: 82px 104px 52px minmax\(120px, 1fr\) 92px 96px;/)
   assert.match(css, /\.vol-chg \{ text-align: right; font-variant-numeric: tabular-nums;/)
 })
+
+test('Chg colors: negative price changes are red (dark #f87171, light #dc2626), positive green, missing muted', () => {
+  const css = readFileSync(new URL('../volume.css', import.meta.url), 'utf8')
+  assert.match(css, /\.vol-down \{ color: #f87171; \}/)
+  assert.match(css, /:root\.light \.vol-down \{ color: #dc2626; \}/)
+  assert.match(css, /:root:not\(\.dark\) \.vol-down \{ color: #dc2626; \}/)
+  assert.ok(!/\.vol-down \{ color: var\(--text-secondary\)/.test(css), 'negative change is not gray')
+  assert.match(css, /\.vol-up \{ color: var\(--green\); \}/)
+  assert.match(css, /\.vol-chg--none \{ color: var\(--text-muted\);/)
+})

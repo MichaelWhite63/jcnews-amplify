@@ -166,7 +166,12 @@
 .vol-nonews { border: 1px dashed var(--text-muted); color: var(--text-secondary); }
 .vol-tag { border: 1px solid var(--border); color: var(--text-secondary); }
 .vol-up { color: var(--green); }
-.vol-down { color: var(--text-secondary); }
+/* Negative price changes: red (positive stays green via .vol-up; missing em dash stays muted via .vol-chg--none). */
+.vol-down { color: #f87171; }
+:root.light .vol-down { color: #dc2626; }
+@media (prefers-color-scheme: light) {
+  :root:not(.dark) .vol-down { color: #dc2626; }
+}
 
 .vol-quiet summary, .vol-panel summary { cursor: pointer; padding: 0.4rem 0; color: var(--text-secondary); font-size: 0.875rem; font-weight: 600; }
 .vol-panel { border-top: 1px solid var(--border); }
