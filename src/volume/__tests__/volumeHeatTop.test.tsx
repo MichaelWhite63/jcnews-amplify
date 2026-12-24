@@ -108,7 +108,7 @@ function simulatedFeed(untilMinute: number): VolumeFeed {
   } as unknown as VolumeFeed
 }
 
-test('Volume page: Ratio by time of day is the first table in the left column, open by default, above the bullet-bar rows', () => {
+test('Volume page: Ratio by time of day is the primary table at the top with no open/close box; the bullet-bar table is collapsed below it', () => {
   const feed = simulatedFeed(13 * 60)
   const props: VolumePageProps = {
     feed, nowMs: Date.parse(feed.state.status!.asOf) + 5000, displayTicker: t => t.replace(/ US$/, ''),
@@ -117,15 +117,25 @@ test('Volume page: Ratio by time of day is the first table in the left column, o
   }
   const html = renderToStaticMarkup(<VolumePage {...props} />)
   const main = html.indexOf('<div class="vol-main">')
-  const heatPanel = html.indexOf('<details class="vol-panel vol-heat-panel" open="">')
+  const section = html.indexOf('<section class="vol-heat-primary" aria-label="Ratio by time of day">')
   const heat = html.indexOf('Ratio by time of day')
+  const bars = html.indexOf('<details class="vol-panel vol-bars-panel">')
   const list = html.indexOf('class="vol-list"')
   const side = html.indexOf('<aside class="viz-side vol-side">')
   const spike = html.indexOf('Spike feed (')
-  assert.ok(main > 0 && heatPanel > main, 'heatmap panel is inside .vol-main')
-  assert.ok(heat > heatPanel && heat < list, 'heatmap comes before the bullet-bar list')
-  assert.ok(heatPanel < side, 'heatmap is in the left column, before the detail aside')
+  assert.ok(main > 0 && section > main, 'heatmap section is inside .vol-main')
+  assert.ok(heat > section && heat < bars, 'heatmap comes before the Volume bars panel')
+  assert.ok(section < side, 'heatmap is in the left column, before the detail aside')
+  assert.ok(!html.includes('vol-heat-panel'), 'no details wrapper around the heatmap')
+  assert.equal((html.match(/<summary>Ratio by time of day/g) ?? []).length, 0, 'no Ratio by time of day summary')
+  assert.ok(!html.includes('top 25'), 'no top-25 label')
+  // The section is not inside any <details>: no <details> opens before it inside .vol-main.
+  assert.ok(!html.slice(main, section).includes('<details'), 'heatmap is not inside a details element')
+  assert.ok(bars > section && list > bars, 'bullet-bar list is inside the Volume bars details')
+  assert.match(html, /<details class="vol-panel vol-bars-panel"><summary>Volume bars \(\d+\)<\/summary>/)
+  assert.ok(!/<details class="vol-panel vol-bars-panel" open/.test(html), 'Volume bars collapsed by default')
+  const quiet = html.indexOf('Quiet (')
+  if (quiet > 0) assert.ok(quiet > list, 'Quiet follows the Volume bars panel')
   assert.ok(spike > list, 'Spike feed stays below the rows')
-  assert.equal((html.match(/<summary>Ratio by time of day/g) ?? []).length, 1, "rendered once")
   assert.match(html, /<div class="vol-heat-row vol-heat-pick" role="button" tabindex="0"/)
 })

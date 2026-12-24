@@ -239,7 +239,9 @@
   :root:not(.dark) .vol-heat-pick.sel:hover { background: rgba(79, 70, 229, 0.28); }
   :root:not(.dark) .vol-heat-pick:focus-visible { outline-color: #334155; }
 }
-.vol-heat-panel { border-top: 0; margin-bottom: 0.25rem; }
+.vol-heat-primary { margin-bottom: 0.25rem; }
+.vol-heat-title { margin: 0; padding: 0.4rem 0; color: var(--text-secondary); font-size: 0.875rem; font-weight: 600; }
+.vol-bars-panel { margin-top: 0.25rem; }
 .vol-heat-news { padding-left: 8px; white-space: nowrap; }
 /* The last slice's hourly label (e.g. 15:45) ends at its column so it does not run into the NEWS header. */
 .vol-heat-head .vol-heat-lbl-end { display: flex; justify-content: flex-end; }

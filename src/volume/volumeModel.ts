@@ -952,6 +952,25 @@ export function latestCurveMin(curves: ReadonlyMap<string, CurvePoint[]>, ticker
   return m
 }
 
+/**
+ * True when any 15-minute slice of the curve traded at 1.2x normal or more (tier >= 1), even if the cumulative
+ * ratio has since fallen back below 1.2x.
+ */
+export function hasAbnormalSlice(points: readonly CurvePoint[] | undefined, buckets: readonly number[] = HEAT_BUCKETS): boolean {
+  if (!points || points.length === 0) return false
+  return ratioBuckets([...points], buckets).some(v => v !== null && tierOf(v) >= 1)
+}
+
+/**
+ * Rows of the primary Ratio by time of day table: every ticker (no top-N cap) with any abnormal volume, i.e. flagged
+ * now, with a spike today, or with at least one 1.2x+ 15-minute slice. rows / quiet come from selectRows, already
+ * filtered by SCOPE, SHOW, NEWS and FIND and sorted by SORT; tickers without data are dropped. Order is kept.
+ */
+export function selectHeatmapRows(rows: readonly VolRow[], quiet: readonly VolRow[], curves: ReadonlyMap<string, CurvePoint[]>, buckets: readonly number[] = HEAT_BUCKETS): VolRow[] {
+  return [...rows, ...quiet].filter(r => !r.noData
+    && (r.flagged || r.spikes.length > 0 || hasAbnormalSlice(curves.get(r.ticker), buckets)))
+}
+
 export const HEAT_STEP = 15
 /** More visible slices than this (after about noon): the heatmap tightens the gap between slices so all fit. */
 export const HEAT_COMPACT_AFTER = 13

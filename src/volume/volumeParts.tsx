@@ -266,7 +266,7 @@ export function VolumeHeatmap({ rows, curves, displayTicker, onSelect, selected,
   /** NEWS column content, as the top rows. Absent: the NEWS column stays empty. */
   newsOf?: (r: VolRow) => HeatNews
 }) {
-  if (!rows.length) return <p className="viz-empty">No rows to show.</p>
+  if (!rows.length) return <p className="viz-empty">Nothing with abnormal volume right now.</p>
   const label = (m: number) => String(Math.floor(m / 60)) + ':' + String(m % 60).padStart(2, '0')
   const buckets = visibleHeatBuckets(latestCurveMin(curves, rows.map(r => r.ticker)))
   const cols = { ['--heat-cols' as string]: String(buckets.length) } as CSSProperties

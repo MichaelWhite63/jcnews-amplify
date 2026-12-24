@@ -7,7 +7,7 @@ import type { VolumeFeed } from './useVolumeFeed'
 import { useSavedSetting } from './useSavedSetting'
 import {
   barFillClass, barFraction, BAR_CAP, buildRow, effectiveSinceMin, fmtMinEt, latestDataMin, normTicker, fmtClockEt, fmtRatio, fmtVol, MARKET_KEEP, MARKET_PAGE,
-  filterSpikes, loadTickerSince, RESORT_MS, resolveTickerSince, saveTickerSince, selectRows, SINCE_CHOICES, sinceChoiceText, sinceLabel,
+  filterSpikes, loadTickerSince, RESORT_MS, resolveTickerSince, saveTickerSince, selectHeatmapRows, selectRows, SINCE_CHOICES, sinceChoiceText, sinceLabel,
   spikeLabel, spikesByTicker, stableOrder, TIER_NAME, volumeSinceBadge, withTickerSince,
   type FeedState, type NewsFilter, type Phase, type RowQuery, type Scope, type ShowFilter, type SortKey, type SpikeFilter, type TickerSinceMap,
   type VolRow, type VolumeSince,
@@ -288,6 +288,8 @@ export default function VolumePage(p: VolumePageProps) {
     orderRef.current = { tick: resortTick, key: queryKey, order: sel.rows.map(r => r.ticker) }
   }
   const rows = stableOrder(orderRef.current.order, sel.rows, false)
+  // Primary Ratio by time of day table: every ticker with any abnormal volume (no top-25 cap).
+  const heatRows = selectHeatmapRows(rows, sel.quiet, feed.state.curves)
   const outOfOrder = rows.some((r, i) => r.ticker !== sel.rows[i]?.ticker)
 
   // Opened from a chip: select that ticker, in the scope where it has a row.
@@ -410,16 +412,18 @@ export default function VolumePage(p: VolumePageProps) {
 
       <div className="vol-layout">
         <div className="vol-main">
-          {/* Ratio by time of day is the top table of the left column, open by default. */}
-          <details className="vol-panel vol-heat-panel" open>
-            <summary>Ratio by time of day (top 25)</summary>
-            <VolumeHeatmap rows={[...rows, ...sel.quiet].filter(r => !r.noData).slice(0, 25)} curves={feed.state.curves} displayTicker={displayTicker} onSelect={select} selected={selected}
+          {/* Ratio by time of day is the primary table: always shown, no open/close box. */}
+          {phase !== 'loading' && !noWatchlist && (
+            <section className="vol-heat-primary" aria-label="Ratio by time of day">
+              <h3 className="vol-heat-title">Ratio by time of day ({heatRows.length})</h3>
+              <VolumeHeatmap rows={heatRows} curves={feed.state.curves} displayTicker={displayTicker} onSelect={select} selected={selected}
               pctOf={(t) => dayChangeNow(feed, t, nowMs)} trendOf={(r) => trendOf(r, feed, nowMs)}
               newsOf={(r) => {
                 const sig = newsVolSignal(r, recentNews, feed, nowMs)
                 return { thin: r.thin, solid: !!sig || r.signal === 'newsvol', solidTitle: sig?.title, news: r.news, headline: r.alert?.newsHeadline ?? undefined }
               }} />
-          </details>
+            </section>
+          )}
           {scope === 'market' && (
             <p className="viz-sub">Top {Math.min(marketLimit, sel.rows.length)} by ratio{count20 !== null ? `; ${count20.toLocaleString()} names at or above 2.0x` : ''}. Watchlist names (★) are flagged at 1.2x.</p>
           )}
@@ -429,17 +433,20 @@ export default function VolumePage(p: VolumePageProps) {
             <p className="viz-empty">No watchlist yet. Waiting for ticker-of-interest events…</p>
           ) : (
             <>
-              {!anyFlagged && <p className="viz-empty">Nothing above {scope === 'watchlist' ? '1.2x' : '2.0x'} right now.</p>}
-              <div className="vol-list-head" aria-hidden="true">
-                <span>Ticker</span><span>Ratio</span><span className="vol-chg">Chg</span><span>0x · 1x · T · 6x</span><span>Crossed</span><span>News</span>
-              </div>
-              <ul className="vol-list" ref={listRef} onKeyDown={onListKey}
-                onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
-                {rows.map(renderRow)}
-              </ul>
-              {scope === 'market' && sel.marketTotal > marketLimit && marketLimit < MARKET_KEEP && (
-                <button className="viz-close vol-more" onClick={() => setMarketLimit(l => Math.min(MARKET_KEEP, l + MARKET_PAGE))}>Show more</button>
-              )}
+              <details className="vol-panel vol-bars-panel">
+                <summary>Volume bars ({rows.length})</summary>
+                {!anyFlagged && <p className="viz-empty">Nothing above {scope === 'watchlist' ? '1.2x' : '2.0x'} right now.</p>}
+                <div className="vol-list-head" aria-hidden="true">
+                  <span>Ticker</span><span>Ratio</span><span className="vol-chg">Chg</span><span>0x · 1x · T · 6x</span><span>Crossed</span><span>News</span>
+                </div>
+                <ul className="vol-list" ref={listRef} onKeyDown={onListKey}
+                  onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
+                  {rows.map(renderRow)}
+                </ul>
+                {scope === 'market' && sel.marketTotal > marketLimit && marketLimit < MARKET_KEEP && (
+                  <button className="viz-close vol-more" onClick={() => setMarketLimit(l => Math.min(MARKET_KEEP, l + MARKET_PAGE))}>Show more</button>
+                )}
+              </details>
               {sel.quiet.length > 0 && (
                 <details className="vol-quiet">
                   <summary>Quiet ({sel.quiet.length})</summary>
