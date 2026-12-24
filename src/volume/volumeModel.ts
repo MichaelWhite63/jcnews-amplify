@@ -789,6 +789,25 @@ export function compareRows(sort: SortKey, pctOf?: (ticker: string) => number | 
 const passesNews = (r: VolRow, f: NewsFilter) => f === 'any' || (f === 'with' ? r.news : !r.news)
 const matchesSearch = (r: VolRow, q: string) => !q || r.ticker.replace(/ US$/, '').includes(q.trim().toUpperCase())
 
+/**
+ * Spike feed: the spikes that match the top Volume controls, with the same rules selectRows applies to rows.
+ * Scope 'watchlist': only spikes on watchlist tickers. Scope 'market': every spike (watchlist tickers included),
+ * except SPY / QQQ fetched only for the chart overlay unless the viewer watches them. NEWS uses the spike's own
+ * newsPrior120m flag (the same flag its News / Unexplained spike badge shows). FIND is a ticker substring match.
+ */
+export function filterSpikes(
+  spikes: readonly VolumeAlert[], watch: ReadonlySet<string>,
+  q: { scope: Scope; news: NewsFilter; search: string },
+): VolumeAlert[] {
+  const needle = q.search.trim().toUpperCase()
+  return spikes.filter(s => {
+    if (q.scope === 'watchlist' ? !watch.has(s.ticker) : (!watch.has(s.ticker) && (s.ticker === 'SPY US' || s.ticker === 'QQQ US'))) return false
+    if (q.news === 'with' && s.newsPrior120m !== true) return false
+    if (q.news === 'without' && s.newsPrior120m === true) return false
+    return !needle || s.ticker.replace(/ US$/, '').includes(needle)
+  })
+}
+
 export interface RowSelection {
   rows: VolRow[]
   /** Watchlist scope: names below their threshold with no spike today, listed greyed under "Quiet (n)". */

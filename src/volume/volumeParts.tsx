@@ -1,9 +1,8 @@
 // Hand-built SVG/CSS pieces of the Volume page: sparkline, ratio-by-time heatmap, spike feed (sections 2.3, 2.10).
-import { useState } from 'react'
 import { CLOSE_MIN, etParts, etToUtcMs, OPEN_MIN } from '../../amplify/functions/volume-ingest/volumeCore'
 import { isNewArticle } from '../newArticle'
 import { timeTicks } from '../watchlistViz'
-import { fmtTimeET, Segmented } from '../WatchlistTimeline'
+import { fmtTimeET } from '../WatchlistTimeline'
 import {
   fmtMinEt, fmtRatio, HEAT_BUCKETS, ratioBuckets, sparkGeometry, spikeLabel, SPIKE_FEED, tierOf, TIER_NAME,
   type CurvePoint, type VolRow, type VolumeAlert,
@@ -275,20 +274,18 @@ export function VolumeHeatmap({ rows, curves, displayTicker, onSelect }: {
   )
 }
 
-type SpikeScope = 'all' | 'watch' | 'market'
-
-/** Newest first, one line per spike; click selects the ticker. Spikes do not change any count. */
-export function SpikeFeed({ spikes, watch, nowMs, displayTicker, onSelect }: {
-  spikes: VolumeAlert[]; watch: Set<string>; nowMs: number; displayTicker: (t: string) => string; onSelect: (t: string) => void
+/**
+ * Newest first, one line per spike; click selects the ticker. Spikes do not change any count.
+ * No controls of its own: the page passes the spikes already filtered by the top SCOPE, NEWS and FIND controls.
+ * totalToday: spikes today before that filtering, so an empty list can say whether the filters hid them.
+ */
+export function SpikeFeed({ spikes, totalToday = spikes.length, watch, nowMs, displayTicker, onSelect }: {
+  spikes: VolumeAlert[]; totalToday?: number; watch: Set<string>; nowMs: number; displayTicker: (t: string) => string; onSelect: (t: string) => void
 }) {
-  const [scope, setScope] = useState<SpikeScope>('all')
-  const shown = spikes
-    .filter(s => scope === 'all' || (scope === 'watch') === watch.has(s.ticker))
-    .slice(0, SPIKE_FEED)
+  const shown = spikes.slice(0, SPIKE_FEED)
   return (
     <div className="vol-spikes">
-      <Segmented label="Show" options={[['all', 'All'], ['watch', 'Watchlist'], ['market', 'Market']]} value={scope} onChange={setScope} />
-      {shown.length === 0 ? <p className="viz-empty">No 5-minute spikes yet today.</p> : (
+      {shown.length === 0 ? <p className="viz-empty">{totalToday > 0 ? 'No 5-minute spikes match the current filters.' : 'No 5-minute spikes yet today.'}</p> : (
         <ul className="vol-spike-list">
           {shown.map(s => {
             const up = (s.ret5ExcessPct ?? 0) >= 0

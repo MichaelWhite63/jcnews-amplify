@@ -7,7 +7,7 @@ import type { VolumeFeed } from './useVolumeFeed'
 import { useSavedSetting } from './useSavedSetting'
 import {
   barFillClass, barFraction, BAR_CAP, buildRow, effectiveSinceMin, fmtMinEt, latestDataMin, normTicker, fmtClockEt, fmtRatio, fmtVol, MARKET_KEEP, MARKET_PAGE,
-  loadTickerSince, RESORT_MS, resolveTickerSince, saveTickerSince, selectRows, SINCE_CHOICES, sinceChoiceText, sinceLabel,
+  filterSpikes, loadTickerSince, RESORT_MS, resolveTickerSince, saveTickerSince, selectRows, SINCE_CHOICES, sinceChoiceText, sinceLabel,
   spikeLabel, spikesByTicker, stableOrder, TIER_NAME, volumeSinceBadge, withTickerSince,
   type FeedState, type NewsFilter, type Phase, type RowQuery, type Scope, type ShowFilter, type SortKey, type SpikeFilter, type TickerSinceMap,
   type VolRow, type VolumeSince,
@@ -272,6 +272,9 @@ export default function VolumePage(p: VolumePageProps) {
   const sinceText = sinceLabel(since, sinceMin)
   const queryKey = JSON.stringify(query)
   const sel = useMemo(() => selectRows(feed.state, feed.watch, query), [feed.version, feed.watch, queryKey])
+  // The Spike feed has no controls of its own: it follows the top SCOPE, NEWS and FIND controls.
+  const filteredSpikes = useMemo(() => filterSpikes(feed.state.spikes, feed.watch, { scope, news, search }),
+    [feed.version, feed.state.spikes, feed.watch, scope, news, search])
 
   // Re-sort at most every 5 s, never while hovering or with a row selected ("Apply sort" forces it).
   const paused = hovering || selected !== null
@@ -448,8 +451,8 @@ export default function VolumePage(p: VolumePageProps) {
         <div className="vol-below">
           {spikes === 'on' && (
             <details className="vol-panel" open>
-              <summary>Spike feed ({feed.state.spikes.length} today)</summary>
-              <SpikeFeed spikes={feed.state.spikes} watch={feed.watch} nowMs={nowMs} displayTicker={displayTicker} onSelect={(t) => setSelected(t)} />
+              <summary>Spike feed ({filteredSpikes.length} today)</summary>
+              <SpikeFeed spikes={filteredSpikes} totalToday={feed.state.spikes.length} watch={feed.watch} nowMs={nowMs} displayTicker={displayTicker} onSelect={(t) => setSelected(t)} />
             </details>
           )}
           <details className="vol-panel">
