@@ -410,6 +410,16 @@ export default function VolumePage(p: VolumePageProps) {
 
       <div className="vol-layout">
         <div className="vol-main">
+          {/* Ratio by time of day is the top table of the left column, open by default. */}
+          <details className="vol-panel vol-heat-panel" open>
+            <summary>Ratio by time of day (top 25)</summary>
+            <VolumeHeatmap rows={[...rows, ...sel.quiet].filter(r => !r.noData).slice(0, 25)} curves={feed.state.curves} displayTicker={displayTicker} onSelect={select} selected={selected}
+              pctOf={(t) => dayChangeNow(feed, t, nowMs)} trendOf={(r) => trendOf(r, feed, nowMs)}
+              newsOf={(r) => {
+                const sig = newsVolSignal(r, recentNews, feed, nowMs)
+                return { thin: r.thin, solid: !!sig || r.signal === 'newsvol', solidTitle: sig?.title, news: r.news, headline: r.alert?.newsHeadline ?? undefined }
+              }} />
+          </details>
           {scope === 'market' && (
             <p className="viz-sub">Top {Math.min(marketLimit, sel.rows.length)} by ratio{count20 !== null ? `; ${count20.toLocaleString()} names at or above 2.0x` : ''}. Watchlist names (★) are flagged at 1.2x.</p>
           )}
@@ -455,15 +465,6 @@ export default function VolumePage(p: VolumePageProps) {
               <SpikeFeed spikes={filteredSpikes} totalToday={feed.state.spikes.length} watch={feed.watch} nowMs={nowMs} displayTicker={displayTicker} onSelect={(t) => setSelected(t)} />
             </details>
           )}
-          <details className="vol-panel">
-            <summary>Ratio by time of day (top 25)</summary>
-            <VolumeHeatmap rows={[...rows, ...sel.quiet].filter(r => !r.noData).slice(0, 25)} curves={feed.state.curves} displayTicker={displayTicker} onSelect={(t) => setSelected(t)}
-              pctOf={(t) => dayChangeNow(feed, t, nowMs)} trendOf={(r) => trendOf(r, feed, nowMs)}
-              newsOf={(r) => {
-                const sig = newsVolSignal(r, recentNews, feed, nowMs)
-                return { thin: r.thin, solid: !!sig || r.signal === 'newsvol', solidTitle: sig?.title, news: r.news, headline: r.alert?.newsHeadline ?? undefined }
-              }} />
-          </details>
         </div>
       </div>
     </div>

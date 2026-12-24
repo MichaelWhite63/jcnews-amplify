@@ -198,12 +198,23 @@
 
 
 /* Ratio-by-time heatmap: Ticker, Ratio, Chg (as the rows at the top), then 25 fifteen-minute slices */
-.vol-heat { display: flex; flex-direction: column; gap: 2px; overflow-x: auto; padding-bottom: 0.5rem; }
-.vol-heat-row { display: grid; grid-template-columns: 60px 64px 54px repeat(var(--heat-cols, 25), minmax(14px, 1fr)) 96px; gap: 2px; align-items: center; min-width: 560px; }
+.vol-heat { display: flex; flex-direction: column; gap: 2px; padding-bottom: 0.5rem; }
+/* Slice columns have no minimum width, so later in the day (more slices) every box shrinks and all stay visible. */
+.vol-heat-row { display: grid; grid-template-columns: 60px 64px 54px repeat(var(--heat-cols, 25), minmax(0, 1fr)) 96px; gap: 2px; align-items: center; }
+/* Past noon (more than 13 slices): tighter gaps between slices keep the narrower boxes distinct. */
+.vol-heat-compact .vol-heat-row { column-gap: 1px; }
+/* Whole row selects the ticker (same hover / selected colours as the bullet-bar rows). */
+.vol-heat-pick { cursor: pointer; border-radius: 3px; }
+.vol-heat-pick:hover { background: var(--bg-hover); }
+.vol-heat-pick.sel { background: var(--accent-dim); }
+.vol-heat-pick:focus-visible { outline: 2px solid var(--vol-t1); outline-offset: -2px; }
+.vol-heat-panel { border-top: 0; margin-bottom: 0.25rem; }
 .vol-heat-news { padding-left: 8px; white-space: nowrap; }
+/* The last slice's hourly label (e.g. 15:45) ends at its column so it does not run into the NEWS header. */
+.vol-heat-head .vol-heat-lbl-end { display: flex; justify-content: flex-end; }
 .vol-heat-head span { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); white-space: nowrap; }
 .vol-heat-head span:nth-child(n+4) { font-weight: 400; letter-spacing: 0; text-transform: none; font-size: 0.6875rem; }
-.vol-heat-tk { border: 0; padding: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 0.8125rem; font-weight: 600; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vol-heat-tk { color: var(--text-primary); font-size: 0.8125rem; font-weight: 600; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vol-heat-ratio { font-size: 0.8125rem; white-space: nowrap; }
 .vol-heat-ratio .vol-trend { margin-left: 0.2rem; }
 .vol-heat-chg { padding-right: 6px; font-size: 0.8125rem; }

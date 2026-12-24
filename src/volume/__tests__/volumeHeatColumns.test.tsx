@@ -55,7 +55,7 @@ const pct: Record<string, number | null> = { 'UP US': 1.8, 'DN US': -2.3, 'FL US
 const displayTicker = (t: string) => t.replace(/ US$/, '')
 
 function heatRows(html: string): string[] {
-  return html.split('<div class="vol-heat-row">').slice(1)
+  return html.split(/<div class="vol-heat-row vol-heat-pick[^"]*"[^>]*>/).slice(1)
 }
 
 test('Ratio by time of day: TICKER, RATIO, CHG headers and values, NEWS on the right, one-hour-ahead slices', () => {
@@ -63,7 +63,7 @@ test('Ratio by time of day: TICKER, RATIO, CHG headers and values, NEWS on the r
   const html = renderToStaticMarkup(<VolumeHeatmap rows={rows} curves={curves} displayTicker={displayTicker} onSelect={() => {}}
     pctOf={t => pct[t] ?? null}
     newsOf={r => ({ thin: false, solid: r.ticker === 'UP US', news: false })} />)
-  const head = html.slice(html.indexOf('vol-heat-head'), html.indexOf('<div class="vol-heat-row">'))
+  const head = html.slice(html.indexOf('vol-heat-head'), html.indexOf('vol-heat-row vol-heat-pick'))
   const labels = [...head.matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map(m => m[1])
   assert.deepEqual(labels.slice(0, 3), ['Ticker', 'Ratio', 'Chg'])
   assert.equal(labels[labels.length - 1], 'News')
@@ -75,7 +75,7 @@ test('Ratio by time of day: TICKER, RATIO, CHG headers and values, NEWS on the r
   const rr = heatRows(html)
   assert.equal(rr.length, 4)
   const up = rr[0]
-  assert.match(up, /<button class="vol-heat-tk">UP<\/button>/)
+  assert.match(up, /<span class="vol-heat-tk">UP<\/span>/)
   assert.match(up, /vol-heat-ratio vol-ratio vol-t\d">2\.4x/)
   assert.match(up, /vol-heat-chg vol-chg vol-up"[^>]*>\+1\.8%/)
   assert.match(up, /vol-heat-news vol-newscol"[^>]*><span class="vol-signal solid"[^>]*>News<\/span>/)
@@ -98,7 +98,7 @@ test('Ratio by time of day cells: green up, red down, slate flat/unknown; lighte
 
 test('Ratio by time of day CSS: grid uses the visible bucket count and a NEWS column; tier colors light to dark', () => {
   const css = readFileSync(new URL('../volume.css', import.meta.url), 'utf8')
-  assert.match(css, /grid-template-columns: 60px 64px 54px repeat\(var\(--heat-cols, 25\), minmax\(14px, 1fr\)\) 96px/)
+  assert.match(css, /grid-template-columns: 60px 64px 54px repeat\(var\(--heat-cols, 25\), minmax\(0, 1fr\)\) 96px/)
   for (const c of ['up1 { background: #86efac', 'up2 { background: #22c55e', 'up3 { background: #15803d',
     'down1 { background: #fca5a5', 'down2 { background: #ef4444', 'down3 { background: #b91c1c',
     'flat1 { background: #cbd5e1', 'flat2 { background: #94a3b8', 'flat3 { background: #475569']) {

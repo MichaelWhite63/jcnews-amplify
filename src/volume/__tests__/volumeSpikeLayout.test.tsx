@@ -41,7 +41,7 @@ const props: VolumePageProps = {
 }
 const css = readFileSync(new URL('../volume.css', import.meta.url), 'utf8')
 
-test('Spike feed and Ratio-by-time panels render inside the two-column layout, in the left column under the rows', () => {
+test('Spike feed renders inside the two-column layout, in the left column under the rows (Ratio by time of day is now the top table)', () => {
   const html = renderToStaticMarkup(<VolumePage {...props} />)
   const layoutStart = html.indexOf('<div class="vol-layout">')
   assert.ok(layoutStart > 0)
@@ -49,9 +49,11 @@ test('Spike feed and Ratio-by-time panels render inside the two-column layout, i
   const heat = html.indexOf('Ratio by time of day')
   const side = html.indexOf('<aside class="viz-side vol-side">')
   const below = html.indexOf('<div class="vol-below">')
-  assert.ok(spike > layoutStart && heat > layoutStart, 'bottom panels are inside .vol-layout')
+  assert.ok(spike > layoutStart && heat > layoutStart, 'panels are inside .vol-layout')
   assert.ok(below > side, '.vol-below follows the detail aside')
-  assert.ok(spike > below && heat > below, 'bottom panels are inside .vol-below')
+  assert.ok(spike > below, 'Spike feed is inside .vol-below')
+  const main = html.indexOf('<div class="vol-main">')
+  assert.ok(heat > main && heat < html.indexOf('class="vol-list"'), 'Ratio by time of day is the top table in .vol-main')
   // Nothing after the layout closes: the layout is the last element of the page.
   const tail = html.slice(heat)
   assert.ok(!tail.includes('vol-layout'), 'no second layout')

@@ -5,7 +5,7 @@ import { isNewArticle } from '../newArticle'
 import { timeTicks } from '../watchlistViz'
 import { fmtTimeET } from '../WatchlistTimeline'
 import {
-  fmtMinEt, fmtRatio, heatCellClass, HEAT_STEP, latestCurveMin, ratioBuckets, visibleHeatBuckets, sparkGeometry, spikeLabel, SPIKE_FEED, tierOf, TIER_NAME,
+  fmtMinEt, fmtRatio, heatCellClass, HEAT_COMPACT_AFTER, HEAT_STEP, latestCurveMin, ratioBuckets, visibleHeatBuckets, sparkGeometry, spikeLabel, SPIKE_FEED, tierOf, TIER_NAME,
   type CurvePoint, type VolRow, type VolumeAlert,
 } from './volumeModel'
 import type { OverlayPoint } from './volumeOverlay'
@@ -255,8 +255,10 @@ export interface HeatNews { thin: boolean; solid: boolean; solidTitle?: string; 
  *  Columns: TICKER, RATIO and CHG (same values, format and colors as the rows at the top of the page), the slices up to
  *  one hour after the current bucket (visibleHeatBuckets), then NEWS on the right (same badges as the top rows).
  *  Spike cells (>= 1.2x) are green / red by the stock's day change (CHG), lighter for smaller spikes, darker for larger. */
-export function VolumeHeatmap({ rows, curves, displayTicker, onSelect, pctOf, trendOf, newsOf }: {
+export function VolumeHeatmap({ rows, curves, displayTicker, onSelect, selected, pctOf, trendOf, newsOf }: {
   rows: VolRow[]; curves: Map<string, CurvePoint[]>; displayTicker: (t: string) => string; onSelect: (t: string) => void
+  /** Ticker shown in the detail panel: its row gets the same selected highlight as the bullet-bar rows. */
+  selected?: string | null
   /** Day price change for the CHG column and the cell colors (VolumePage: dayChangeNow). Absent: CHG shows an em dash. */
   pctOf?: (ticker: string) => number | null
   /** Recent volume pace trend, the arrow after RATIO as in the top rows. */
@@ -269,12 +271,12 @@ export function VolumeHeatmap({ rows, curves, displayTicker, onSelect, pctOf, tr
   const buckets = visibleHeatBuckets(latestCurveMin(curves, rows.map(r => r.ticker)))
   const cols = { ['--heat-cols' as string]: String(buckets.length) } as CSSProperties
   return (
-    <div className="vol-heat" role="group" aria-label="Ratio by time of day" style={cols}>
+    <div className={'vol-heat' + (buckets.length > HEAT_COMPACT_AFTER ? ' vol-heat-compact' : '')} role="group" aria-label="Ratio by time of day" style={cols}>
       <div className="vol-heat-row vol-heat-head" aria-hidden="true">
         <span>Ticker</span>
         <span>Ratio</span>
         <span className="vol-heat-chg">Chg</span>
-        {buckets.map((b, i) => <span key={b}>{i % 4 === 0 ? label(b) : ''}</span>)}
+        {buckets.map((b, i) => <span key={b} className={i > 0 && i === buckets.length - 1 ? 'vol-heat-lbl-end' : undefined}>{i % 4 === 0 ? label(b) : ''}</span>)}
         <span className="vol-heat-news">News</span>
       </div>
       {rows.map(r => {
@@ -285,8 +287,12 @@ export function VolumeHeatmap({ rows, curves, displayTicker, onSelect, pctOf, tr
         const chgKnown = pct !== null && Number.isFinite(pct)
         const chgText = chgKnown ? (pct! >= 0 ? '+' : '') + pct!.toFixed(1) + '%' : '\u2014'
         return (
-          <div key={r.ticker} className="vol-heat-row">
-            <button className="vol-heat-tk" onClick={() => onSelect(r.ticker)}>{displayTicker(r.ticker)}</button>
+          <div key={r.ticker} className={'vol-heat-row vol-heat-pick' + (selected === r.ticker ? ' sel' : '')}
+            role="button" tabIndex={0} aria-pressed={selected === r.ticker}
+            aria-label={'Show details for ' + displayTicker(r.ticker)}
+            onClick={() => onSelect(r.ticker)}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(r.ticker) } }}>
+            <span className="vol-heat-tk">{displayTicker(r.ticker)}</span>
             <span className={'vol-heat-ratio vol-ratio vol-t' + (r.flagged ? r.tier : 0)}>
               {fmtRatio(r.ratio)}
               {trend?.trend && (

@@ -953,6 +953,8 @@ export function latestCurveMin(curves: ReadonlyMap<string, CurvePoint[]>, ticker
 }
 
 export const HEAT_STEP = 15
+/** More visible slices than this (after about noon): the heatmap tightens the gap between slices so all fit. */
+export const HEAT_COMPACT_AFTER = 13
 /** Bucket start minutes: 09:45, 10:00, ... 15:45. */
 export const HEAT_BUCKETS: number[] = Array.from({ length: (CLOSE_MIN - SCORING_START_MIN) / HEAT_STEP }, (_, i) => SCORING_START_MIN + i * HEAT_STEP)
 
