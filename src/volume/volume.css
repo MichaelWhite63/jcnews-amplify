@@ -103,6 +103,10 @@
 .vol-row:hover { background: var(--bg-hover); }
 .vol-row:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: -2px; }
 .vol-row.sel { background: var(--accent-dim); }
+/* Selected bullet-bar row: same indigo band and left stripe as the selected Ratio-by-time row. */
+.vol-row.sel { background: rgba(99, 102, 241, 0.32); box-shadow: inset 3px 0 0 #818cf8; }
+:root.light .vol-row.sel { background: rgba(79, 70, 229, 0.2); box-shadow: inset 3px 0 0 #4f46e5; }
+@media (prefers-color-scheme: light) { :root:not(.dark) .vol-row.sel { background: rgba(79, 70, 229, 0.2); box-shadow: inset 3px 0 0 #4f46e5; } }
 .vol-row.quiet .vol-tk, .vol-row.quiet .vol-crossed { color: var(--text-muted); }
 .vol-row.quiet .vol-fill { opacity: 0.45; }
 .vol-row.new { animation: vol-glow 1.6s ease-in-out infinite; }
@@ -205,9 +209,32 @@
 .vol-heat-compact .vol-heat-row { column-gap: 1px; }
 /* Whole row selects the ticker (same hover / selected colours as the bullet-bar rows). */
 .vol-heat-pick { cursor: pointer; border-radius: 3px; }
-.vol-heat-pick:hover { background: var(--bg-hover); }
-.vol-heat-pick.sel { background: var(--accent-dim); }
-.vol-heat-pick:focus-visible { outline: 2px solid var(--vol-t1); outline-offset: -2px; }
+/* Hover / selected highlight: a bright band across the whole row with a left accent stripe, so the row under the
+   pointer is obvious on the dark background (the old --bg-hover #1e2230 barely differed from the card #181b25). */
+.vol-heat-row { padding-left: 6px; margin-left: -6px; padding-right: 4px; margin-right: -4px; }
+.vol-heat-pick:hover { background: rgba(148, 163, 184, 0.26); box-shadow: inset 3px 0 0 #e2e8f0, inset 0 0 0 1px rgba(203, 213, 225, 0.55); }
+.vol-heat-pick:hover .vol-heat-tk { color: #fff; }
+.vol-heat-pick:hover .vol-heat-cell.empty { background: rgba(226, 232, 240, 0.2); }
+.vol-heat-pick.sel { background: rgba(99, 102, 241, 0.32); box-shadow: inset 3px 0 0 #818cf8, inset 0 0 0 1px rgba(129, 140, 248, 0.75); }
+.vol-heat-pick.sel .vol-heat-cell.empty { background: rgba(165, 180, 252, 0.22); }
+.vol-heat-pick.sel:hover { background: rgba(99, 102, 241, 0.42); box-shadow: inset 3px 0 0 #a5b4fc, inset 0 0 0 1px rgba(165, 180, 252, 0.9); }
+.vol-heat-pick:focus-visible { outline: 2px solid #e2e8f0; outline-offset: -2px; }
+:root.light .vol-heat-pick:hover { background: rgba(71, 85, 105, 0.18); box-shadow: inset 3px 0 0 #334155, inset 0 0 0 1px rgba(51, 65, 85, 0.45); }
+:root.light .vol-heat-pick:hover .vol-heat-tk { color: #000; }
+:root.light .vol-heat-pick:hover .vol-heat-cell.empty { background: rgba(51, 65, 85, 0.18); }
+:root.light .vol-heat-pick.sel { background: rgba(79, 70, 229, 0.2); box-shadow: inset 3px 0 0 #4f46e5, inset 0 0 0 1px rgba(79, 70, 229, 0.6); }
+:root.light .vol-heat-pick.sel .vol-heat-cell.empty { background: rgba(79, 70, 229, 0.16); }
+:root.light .vol-heat-pick.sel:hover { background: rgba(79, 70, 229, 0.28); }
+:root.light .vol-heat-pick:focus-visible { outline-color: #334155; }
+@media (prefers-color-scheme: light) {
+  :root:not(.dark) .vol-heat-pick:hover { background: rgba(71, 85, 105, 0.18); box-shadow: inset 3px 0 0 #334155, inset 0 0 0 1px rgba(51, 65, 85, 0.45); }
+  :root:not(.dark) .vol-heat-pick:hover .vol-heat-tk { color: #000; }
+  :root:not(.dark) .vol-heat-pick:hover .vol-heat-cell.empty { background: rgba(51, 65, 85, 0.18); }
+  :root:not(.dark) .vol-heat-pick.sel { background: rgba(79, 70, 229, 0.2); box-shadow: inset 3px 0 0 #4f46e5, inset 0 0 0 1px rgba(79, 70, 229, 0.6); }
+  :root:not(.dark) .vol-heat-pick.sel .vol-heat-cell.empty { background: rgba(79, 70, 229, 0.16); }
+  :root:not(.dark) .vol-heat-pick.sel:hover { background: rgba(79, 70, 229, 0.28); }
+  :root:not(.dark) .vol-heat-pick:focus-visible { outline-color: #334155; }
+}
 .vol-heat-panel { border-top: 0; margin-bottom: 0.25rem; }
 .vol-heat-news { padding-left: 8px; white-space: nowrap; }
 /* The last slice's hourly label (e.g. 15:45) ends at its column so it does not run into the NEWS header. */

@@ -85,8 +85,8 @@ test('past noon (more than 13 slices) the heatmap is compact; in the morning it 
   assert.match(css, /repeat\(var\(--heat-cols, 25\), minmax\(0, 1fr\)\)/)
   assert.match(css, /\.vol-heat-compact \.vol-heat-row \{ column-gap: 1px; \}/)
   assert.match(css, /\.vol-heat-pick \{ cursor: pointer;/)
-  assert.match(css, /\.vol-heat-pick:hover \{ background: var\(--bg-hover\); \}/)
-  assert.match(css, /\.vol-heat-pick\.sel \{ background: var\(--accent-dim\); \}/)
+  assert.match(css, /\.vol-heat-pick:hover \{ background: rgba\(148, 163, 184, 0\.26\); box-shadow: inset 3px 0 0 #e2e8f0/)
+  assert.match(css, /\.vol-heat-pick\.sel \{ background: rgba\(99, 102, 241, 0\.32\); box-shadow: inset 3px 0 0 #818cf8/)
 })
 
 const watch = new Set(['U', 'QDEL', 'IMMR', 'EPRT', 'MUSA', 'YUM', 'AAPL', 'NVDA', 'TSLA', 'AMD', 'KO', 'BA'].map(n => n + ' US'))
