@@ -148,3 +148,19 @@ test('"News + Vol" from the page\'s own stories: a flagged name with a High/Medi
     { ticker: 'B', level: 'Low', ms: p.nowMs }, { ticker: 'C', level: 'High', ms: p.nowMs + 5 * 60000 },
   ], p.nowMs)], [['A', { ms: p.nowMs - 5 * 60000, level: 'High' }]])
 })
+
+test('Toolbar has no Show or Spikes controls; all rows and the Spike feed are always shown, even with old saved settings', () => {
+  const feed = simulatedFeed(11 * 60)
+  const store = new Map([['volume.show', 'flagged'], ['volume.spikes', 'off']])
+  ;(globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: () => {} }
+  try {
+    const html = renderToStaticMarkup(<VolumePage {...props(feed)} />)
+    assert.doesNotMatch(html, /aria-label="Show"/)
+    assert.doesNotMatch(html, /aria-label="Spikes"/)
+    assert.doesNotMatch(html, /viz-ctl-label">Show</)
+    assert.doesNotMatch(html, /viz-ctl-label">Spikes</)
+    assert.match(html, /aria-label="Scope"/)
+    assert.match(html, /Quiet \(\d+\)/, 'all rows shown, including the quiet group')
+    assert.match(html, /<summary>Spike feed \(\d+ today\)<\/summary>/, 'Spike feed always rendered')
+  } finally { delete (globalThis as any).localStorage }
+})

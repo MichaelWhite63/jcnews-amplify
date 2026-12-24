@@ -9,7 +9,7 @@ import {
   barFillClass, barFraction, BAR_CAP, buildRow, effectiveSinceMin, fmtMinEt, latestDataMin, normTicker, fmtClockEt, fmtRatio, fmtVol, MARKET_KEEP, MARKET_PAGE,
   filterSpikes, loadTickerSince, RESORT_MS, resolveTickerSince, saveTickerSince, selectHeatmapRows, selectRows, SINCE_CHOICES, sinceChoiceText, sinceLabel,
   spikeLabel, spikesByTicker, stableOrder, TIER_NAME, volumeSinceBadge, withTickerSince,
-  type FeedState, type NewsFilter, type Phase, type RowQuery, type Scope, type ShowFilter, type SortKey, type SpikeFilter, type TickerSinceMap,
+  type FeedState, type NewsFilter, type Phase, type RowQuery, type Scope, type SortKey, type TickerSinceMap,
   type VolRow, type VolumeSince,
 } from './volumeModel'
 import { NewsBadges, SpikeFeed, VolumeHeatmap, VolumeSparkline, type SparkLegendItem, type SparkOverlay, type SplitOverlay } from './volumeParts'
@@ -45,8 +45,6 @@ export interface VolumePageProps {
 }
 
 const SCOPES: [Scope, string][] = [['watchlist', 'Watchlist'], ['market', 'Market']]
-const SHOWS: [ShowFilter, string][] = [['all', 'All'], ['flagged', 'Flagged']]
-const SPIKES: [SpikeFilter, string][] = [['on', 'On'], ['off', 'Off']]
 const NEWS: [NewsFilter, string][] = [['any', 'Any'], ['with', 'With news'], ['without', 'No news']]
 const SORTS: [SortKey, string][] = [['ratio', 'Ratio'], ['crossed', 'Crossed'], ['dollar', '$ Vol'], ['pct', '% Chg'], ['az', 'A-Z'], ['news', 'News first']]
 const ids = <T extends string>(o: [T, string][]) => o.map(([v]) => v)
@@ -238,8 +236,6 @@ function rowLabel(r: VolRow, displayTicker: (t: string) => string, sig: NewsVolS
 export default function VolumePage(p: VolumePageProps) {
   const { feed, nowMs, displayTicker } = p
   const [scope, setScope] = useSavedSetting<Scope>('volume.scope', ids(SCOPES), 'watchlist')
-  const [show, setShow] = useSavedSetting<ShowFilter>('volume.show', ids(SHOWS), 'all')
-  const [spikes, setSpikes] = useSavedSetting<SpikeFilter>('volume.spikes', ids(SPIKES), 'on')
   const [news, setNews] = useSavedSetting<NewsFilter>('volume.news', ids(NEWS), 'any')
   const [sort, setSort] = useSavedSetting<SortKey>('volume.sort', ids(SORTS), 'ratio')
   const [search, setSearch] = useState('')
@@ -282,7 +278,7 @@ export default function VolumePage(p: VolumePageProps) {
   const sessionNews = useMemo(() => sessionStories(p.interestFeed.map(a => ({ ticker: normTicker(a.ticker), level: levelOf(a.importance), ms: shownMs(a), headline: a.headline })), nowMs),
     [p.interestFeed, nowMs])
   const sessionNewsTickers = useMemo(() => new Set(sessionNews.keys()), [sessionNews])
-  const query: RowQuery = { scope, show, spikes, news, sort, search, marketLimit, sessionNews: sessionNewsTickers, pctOf: t => dayChangeNow(feed, t, nowMs), since, tickerSince }
+  const query: RowQuery = { scope, show: 'all', spikes: 'on', news, sort, search, marketLimit, sessionNews: sessionNewsTickers, pctOf: t => dayChangeNow(feed, t, nowMs), since, tickerSince }
   const sinceMin = effectiveSinceMin(since, latestDataMin(feed.state))
   const sinceText = sinceLabel(since, sinceMin)
   // A Set serializes as {}, so the session-news tickers are listed explicitly in the key.
@@ -389,8 +385,6 @@ export default function VolumePage(p: VolumePageProps) {
     <div className={`viz vol${dim ? ' vol--dim' : ''}`}>
       <div className="viz-controls">
         <Segmented label="Scope" options={SCOPES} value={scope} onChange={(v) => { setScope(v); setMarketLimit(MARKET_PAGE) }} />
-        <Segmented label="Show" options={SHOWS} value={show} onChange={setShow} />
-        <Segmented label="Spikes" options={SPIKES} value={spikes} onChange={setSpikes} />
         <Segmented label="News" options={NEWS} value={news} onChange={setNews} />
         <Segmented label="Sort" options={SORTS} value={sort} onChange={setSort} />
         <SinceControl value={since} onChange={setSince} />
@@ -474,7 +468,7 @@ export default function VolumePage(p: VolumePageProps) {
         </div>
 
         <aside className="viz-side vol-side">
-          {selected ? <Detail key={selected} ticker={selected} {...p} onClose={() => setSelected(null)} spikesOn={spikes === 'on'} recentNews={recentNews} since={since}
+          {selected ? <Detail key={selected} ticker={selected} {...p} onClose={() => setSelected(null)} spikesOn={true} recentNews={recentNews} since={since}
             tickerSince={tickerSince} onTickerSince={setTickerOverride}
             overlays={{ sectors, toggles: ovlToggles, onToggle: toggleOverlay, metaEnabled: !!p.fetchSecurityMeta }} />
             : <><h3>Details</h3><p className="viz-sub">Select a row for its volume curve, crossing times and news. Use the arrow keys to move between rows.</p></>}
@@ -482,12 +476,10 @@ export default function VolumePage(p: VolumePageProps) {
 
         {/* Below the main rows but still in the left column, so the sticky detail panel keeps floating beside them. */}
         <div className="vol-below">
-          {spikes === 'on' && (
-            <details className="vol-panel" open>
-              <summary>Spike feed ({filteredSpikes.length} today)</summary>
-              <SpikeFeed spikes={filteredSpikes} totalToday={feed.state.spikes.length} watch={feed.watch} nowMs={nowMs} displayTicker={displayTicker} onSelect={(t) => setSelected(t)} />
-            </details>
-          )}
+          <details className="vol-panel" open>
+            <summary>Spike feed ({filteredSpikes.length} today)</summary>
+            <SpikeFeed spikes={filteredSpikes} totalToday={feed.state.spikes.length} watch={feed.watch} nowMs={nowMs} displayTicker={displayTicker} onSelect={(t) => setSelected(t)} />
+          </details>
         </div>
       </div>
     </div>
