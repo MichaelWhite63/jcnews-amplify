@@ -393,3 +393,59 @@ test('helpers: normalizeTicker / tickerSearch never keep the token', () => {
   assert.equal(tickerSearch(`?ticker=X&token=${tok(1)}&email=a%40b`, 'AAPL US'), '?ticker=AAPL+US')
   assert.equal(CHANNEL_NAME, 'jcnews-viewer')
 })
+
+test('handoff forwards ?view=volume from the NEW tab, and the MAIN tab passes it on and puts &view=volume in the URL', async () => {
+  const bus = new Bus(); const locks = new FakeLocks(); const storage = new MemStorage()
+  storage.setItem(STORAGE_KEY, JSON.stringify(stored(42, 3600)))
+  const got: [string, string | undefined][] = []
+  const main = makeTab({ search: '?ticker=MSFT+US', storage, bus, locks })
+  assert.equal((await startHandoff('true', main.deps)).kind, 'main')
+  registerTickerHandler((t, v) => got.push([t, v]))
+
+  const t = makeTab({ search: `?ticker=AMZN+US&view=volume&token=${tok(42)}`, storage, bus, locks })
+  const r = await startHandoff('true', t.deps)
+  assert.deepEqual(r, { kind: 'handed-off', ticker: 'AMZN US' })
+  const sent = bus.posted.find((m) => (m as { type: string }).type === 'ticker') as Record<string, unknown>
+  assert.equal(sent.view, 'volume')
+  assert.deepEqual(Object.keys(sent).sort(), ['nonce', 'ticker', 'type', 'view'])
+  assert.ok(!JSON.stringify(bus.posted).includes(tok(42)))
+  assert.deepEqual(got, [['AMZN US', 'volume']])
+  assert.ok(main.events.includes('replace:?ticker=AMZN+US&view=volume'), main.events.join(' '))
+})
+
+test('handoff without ?view= omits view; the MAIN tab gets undefined and drops an old &view= from the URL', async () => {
+  const bus = new Bus(); const locks = new FakeLocks(); const storage = new MemStorage()
+  storage.setItem(STORAGE_KEY, JSON.stringify(stored(42, 3600)))
+  const got: [string, string | undefined][] = []
+  const main = makeTab({ search: '?ticker=AMZN+US&view=volume', storage, bus, locks })
+  assert.equal((await startHandoff('true', main.deps)).kind, 'main')
+  registerTickerHandler((t, v) => got.push([t, v]))
+
+  const t = makeTab({ search: SEARCH(42), storage, bus, locks })
+  assert.equal((await startHandoff('true', t.deps)).kind, 'handed-off')
+  const sent = bus.posted.find((m) => (m as { type: string }).type === 'ticker') as Record<string, unknown>
+  assert.deepEqual(Object.keys(sent).sort(), ['nonce', 'ticker', 'type'])
+  assert.deepEqual(got, [['AAPL US', undefined]])
+  assert.ok(main.events.includes('replace:?ticker=AAPL+US'), main.events.join(' '))
+})
+
+test('MAIN: unknown or malformed view on a message is ignored (treated as no view)', async () => {
+  const bus = new Bus()
+  const main = makeTab({ search: '?ticker=MSFT+US&view=volume', storage: new MemStorage(), bus })
+  const got: [string, string | undefined][] = []
+  const r = new MainTabReceiver(bus.open(), main.deps)
+  r.setHandler((t, v) => got.push([t, v]))
+  const sender = bus.open()
+  sender.postMessage({ type: 'ticker', ticker: 'AAPL US', nonce: 'nonce-000101', view: 'bogus' })
+  sender.postMessage({ type: 'ticker', ticker: 'NVDA US', nonce: 'nonce-000102', view: { x: 1 } })
+  await tick(50)
+  assert.deepEqual(got, [['AAPL US', undefined], ['NVDA US', undefined]])
+  assert.deepEqual(main.events.filter((e) => e.startsWith('replace:')), ['replace:?ticker=AAPL+US', 'replace:?ticker=NVDA+US'])
+  r.dispose()
+})
+
+test('tickerSearch: view name sets &view=, null removes it, undefined keeps it', () => {
+  assert.equal(tickerSearch('?ticker=X', 'AMZN US', 'volume'), '?ticker=AMZN+US&view=volume')
+  assert.equal(tickerSearch('?ticker=X&view=volume', 'AMZN US', null), '?ticker=AMZN+US')
+  assert.equal(tickerSearch('?ticker=X&view=volume', 'AMZN US'), '?ticker=AMZN+US&view=volume')
+})

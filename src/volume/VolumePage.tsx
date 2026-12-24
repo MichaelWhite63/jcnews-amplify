@@ -39,6 +39,8 @@ export interface VolumePageProps {
   onOpenNews: (ticker: string) => void
   /** Ticker to select when the page opens from a chip. */
   focusTicker: string | null
+  /** Changes when the same focusTicker is requested again (single-tab handoff), so it is re-selected. */
+  focusSeq?: number
   onFocusHandled: () => void
   /** getSecurityMeta (same helper Sector Map uses): ticker -> sector for the detail chart's sector overlay. */
   fetchSecurityMeta?: FetchSecurityMeta
@@ -264,7 +266,8 @@ export default function VolumePage(p: VolumePageProps) {
   }, [sessionDate])
   const customCount = Object.keys(tickerSince).length
   const [marketLimit, setMarketLimit] = useState(MARKET_PAGE)
-  const [selected, setSelected] = useState<string | null>(null)
+  // Opened from a link / chip for a ticker: its detail shows from the first render.
+  const [selected, setSelected] = useState<string | null>(p.focusTicker ?? null)
   const [hovering, setHovering] = useState(false)
   const [resortTick, setResortTick] = useState(0)
   const listRef = useRef<HTMLUListElement>(null)
@@ -310,7 +313,8 @@ export default function VolumePage(p: VolumePageProps) {
     setSelected(p.focusTicker)
     setScope(feed.watch.has(p.focusTicker) ? 'watchlist' : 'market')
     p.onFocusHandled()
-  }, [p.focusTicker])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.focusTicker, p.focusSeq])
 
   // Announce only new crosses of watchlist names (not every update).
   const [announce, setAnnounce] = useState('')

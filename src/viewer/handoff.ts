@@ -14,6 +14,7 @@
  *
  * Framework-free and dependency-injected so it can be unit-tested under node.
  */
+import { isKnownView, knownViewInSearch, normalizeViewParam } from './urlView'
 import { hasFreshSession, isSamePerson, isSamePersonWithFreshSession, parseUrl, readStored, type AccessController, type StorageLike } from '../access/accessSession'
 
 export const LOCK_NAME = 'jcnews-viewer-main'
@@ -30,7 +31,7 @@ export function isHandoffEnabled(flag: string | undefined): boolean {
 
 // ---------------------------------------------------------------- messages
 
-export interface TickerMessage { type: 'ticker'; ticker: string; nonce: string }
+export interface TickerMessage { type: 'ticker'; ticker: string; nonce: string; view?: string }
 export interface AckMessage { type: 'ack'; nonce: string }
 
 const TICKER_RE = /^[A-Za-z0-9][A-Za-z0-9./-]{0,19}( [A-Za-z]{1,8})?$/
@@ -139,14 +140,17 @@ export function accessReadyForHandoff(controller: AccessController, storage: Sto
 // ---------------------------------------------------------------- start
 
 let mainReceiver: MainTabReceiver | null = null
-let pendingHandler: ((ticker: string) => void) | null = null
+/** App's handler: the ticker, plus the known view name the NEW tab asked for (undefined = Equity News). */
+export type TickerHandler = (ticker: string, view?: string) => void
+
+let pendingHandler: TickerHandler | null = null
 
 /**
  * Called by App (MAIN tab) with the same function its Search button uses. Until a handler is registered
  * (e.g. still on the sign-in screen) tickers are not acked, so NEW tabs stay open as normal tabs.
  * No-op when the feature is off.
  */
-export function registerTickerHandler(fn: (ticker: string) => void): () => void {
+export function registerTickerHandler(fn: TickerHandler): () => void {
   pendingHandler = fn
   mainReceiver?.setHandler(fn)
   return () => {
@@ -188,7 +192,7 @@ export async function runNewTab(deps: HandoffDeps): Promise<StartResult> {
     return { kind: 'continue', reason: 'access-not-fresh', controller }
   }
 
-  const acked = await sendTicker(deps, plan.ticker)
+  const acked = await sendTicker(deps, plan.ticker, knownViewInSearch(deps.search))
   if (!acked) return { kind: 'continue', reason: 'no-ack', controller }
 
   controller.dispose() // this tab is going away: no background refresh/rotation from it
@@ -202,7 +206,7 @@ function delay(deps: HandoffDeps, ms: number) {
   return new Promise<void>((r) => { deps.setTimer(r, ms) })
 }
 
-function sendTicker(deps: HandoffDeps, ticker: string): Promise<boolean> {
+function sendTicker(deps: HandoffDeps, ticker: string, view?: string): Promise<boolean> {
   const ch = deps.openChannel!()
   const nonce = (deps.nonce ?? randomNonce)()
   return new Promise<boolean>((resolve) => {
@@ -221,7 +225,7 @@ function sendTicker(deps: HandoffDeps, ticker: string): Promise<boolean> {
     }
     ch.addEventListener('message', onMsg)
     const timer = deps.setTimer(() => finish(false), deps.timing?.ackMs ?? ACK_TIMEOUT_MS)
-    const msg: TickerMessage = { type: 'ticker', ticker, nonce } // never the token
+    const msg: TickerMessage = { type: 'ticker', ticker, nonce, ...(view ? { view } : {}) } // never the token
     ch.postMessage(msg)
   })
 }
@@ -232,7 +236,7 @@ const MAX_SEEN_NONCES = 200
 const FLASH_TOGGLES = 6
 
 export class MainTabReceiver {
-  private handler: ((ticker: string) => void) | null = null
+  private handler: TickerHandler | null = null
   private seen: string[] = []
   private flashTimer: unknown = null
 
@@ -240,7 +244,7 @@ export class MainTabReceiver {
     ch.addEventListener('message', this.onMessage)
   }
 
-  setHandler(fn: (ticker: string) => void) { this.handler = fn }
+  setHandler(fn: TickerHandler) { this.handler = fn }
   clearHandler(fn: (ticker: string) => void) { if (this.handler === fn) this.handler = null }
   dispose() { this.ch.removeEventListener('message', this.onMessage); this.ch.close(); this.stopFlash() }
 
@@ -254,10 +258,12 @@ export class MainTabReceiver {
     this.seen.push(d.nonce)
     if (this.seen.length > MAX_SEEN_NONCES) this.seen.shift()
 
-    this.handler(ticker) // same path as the Search button
+    // Unknown or malformed view names are ignored: the message then opens Equity News, like a link without ?view=.
+    const view = isKnownView(d.view) ? normalizeViewParam(d.view) : undefined
+    this.handler(ticker, view) // same path as the Search button, then the requested view
     const ack: AckMessage = { type: 'ack', nonce: d.nonce }
     this.ch.postMessage(ack)
-    this.deps.replaceUrl(tickerSearch(this.deps.currentSearch?.() ?? this.deps.search, ticker))
+    this.deps.replaceUrl(tickerSearch(this.deps.currentSearch?.() ?? this.deps.search, ticker, view ?? null))
     this.flash(ticker)
   }
 
@@ -284,11 +290,16 @@ export class MainTabReceiver {
   }
 }
 
-/** Current query with ticker set and token/email removed: "?ticker=AAPL+US". */
-export function tickerSearch(currentSearch: string, ticker: string): string {
+/**
+ * Current query with ticker set and token/email removed: "?ticker=AAPL+US".
+ * view: a view name sets &view=; null removes any old view (a link without ?view= opens Equity News); undefined leaves it.
+ */
+export function tickerSearch(currentSearch: string, ticker: string, view?: string | null): string {
   const p = new URLSearchParams(parseUrl(currentSearch).cleanedSearch)
   p.set('ticker', ticker)
-  return `?${p.toString()}`
+  if (view === null) p.delete('view')
+  else if (view) p.set('view', view)
+  return '?' + p.toString()
 }
 
 /** Test hook. */

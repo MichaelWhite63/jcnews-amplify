@@ -3,6 +3,7 @@ import { generateClient } from 'aws-amplify/data'
 import type { Schema } from '../amplify/data/resource'
 import { useAccess } from './access/AccessProvider'
 import { registerTickerHandler } from './viewer/handoff'
+import { viewFromParam, viewFromSearch } from './viewer/urlView'
 import { applyTickerSearch } from './viewer/tickerSearch'
 import NavMenu, { type NavView } from './NavMenu'
 import StoryDetail, { DjMarkers } from './StoryDetail'
@@ -204,7 +205,8 @@ function App() {
   const [showIndustryDropdown, setShowIndustryDropdown] = useState(false)
   const [selectedArticle, setSelectedArticle] = useState<NewsArticle | null>(null)
   const [selectedDjArticle, setSelectedDjArticle] = useState<DowJonesArticle | null>(null)
-  const [activeView, setActiveView] = useState<NavView>('db')
+  // ?view= picks the page to open (e.g. ?ticker=AMZN+US&view=volume from a jcnews volume alert); default Equity News.
+  const [activeView, setActiveView] = useState<NavView>(() => viewFromSearch(window.location.search, VOLUME_PAGE_ON))
   // Signal trial: the backend decides who may see it (SIGNAL_TRIAL_VIEWERS); for everyone else the menu has no item.
   const signalTrial = useSignalTrial(
     !VOLUME_PAGE_ON ? null : VOLUME_DEV_API ? devSignalLoader(VOLUME_DEV_API) : appsyncSignalLoader(client, authOpts),
@@ -270,7 +272,11 @@ function App() {
   })
   // Block trades live at App level too, so the Timeline has its X marks at once when its tab is opened again.
   const blockTrades = useBlockTrades(interestTickers, nowMs)
-  const [volumeFocus, setVolumeFocus] = useState<string | null>(null)
+  const [volumeFocus, setVolumeFocus] = useState<string | null>(() =>
+    VOLUME_PAGE_ON && viewFromSearch(window.location.search, VOLUME_PAGE_ON) === 'volume' && params.get('ticker')
+      ? initialTicker.trim().toUpperCase() : null)
+  // Bumped per incoming ticker so VolumePage re-selects it even when it is the same ticker again.
+  const [volumeFocusSeq, setVolumeFocusSeq] = useState(0)
   const [importanceFilter, setImportanceFilter] = useState<string>('All')
   const [dropdownPosition, setDropdownPosition] = useState({ top: 0, left: 0 })
   // Default-deny: sources come from the verified session; an empty list returns no articles.
@@ -576,7 +582,20 @@ function App() {
     applyTickerSearch(rawTicker, { processTicker, setTicker, setSearchTicker, fetchTickerNews })
   const runSearchRef = useRef(runSearch)
   runSearchRef.current = runSearch
-  useEffect(() => registerTickerHandler((t) => runSearchRef.current(t)), [])
+  // Single-tab handoff: the ticker goes through the Search path (which switches to Equity News), then the view the
+  // NEW tab asked for is applied; no view (a normal TraFix news click) stays on Equity News.
+  const handoffViewRef = useRef<(ticker: string, view?: string) => void>(() => {})
+  handoffViewRef.current = (t, view) => {
+    const full = runSearchRef.current(t)
+    const target = viewFromParam(view, VOLUME_PAGE_ON)
+    if (target === 'volume') {
+      setVolumeFocus((full || t).trim().toUpperCase())
+      setVolumeFocusSeq(n => n + 1)
+      clearUnread('volume')
+    }
+    if (target !== 'db') setActiveView(target)
+  }
+  useEffect(() => registerTickerHandler((t, view) => handoffViewRef.current(t, view)), [])
 
   const fetchTickerNews = async (tickerToFetch?: string, sourcesOverride?: string[]) => {
     const tickerValue = tickerToFetch || searchTicker
@@ -909,6 +928,7 @@ function App() {
                 loadTickerNews={loadTickerNewsForVolume}
                 onOpenNews={(t) => runSearch(t)}
                 focusTicker={volumeFocus}
+                focusSeq={volumeFocusSeq}
                 onFocusHandled={() => setVolumeFocus(null)}
                 fetchSecurityMeta={fetchSecurityMeta}
               />
