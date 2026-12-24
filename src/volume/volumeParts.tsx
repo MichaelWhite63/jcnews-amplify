@@ -298,14 +298,16 @@ export function SpikeFeed({ spikes, watch, nowMs, displayTicker, onSelect }: {
                 <button className={`vol-spike-line${isNew ? ' new' : ''}`} onClick={() => onSelect(s.ticker)} aria-label={`${displayTicker(s.ticker)}: ${spikeLabel(s)}`}>
                   <span className="vol-spike-time">{fmtTimeET(Date.parse(s.detectedAt))}</span>
                   <i className={`vol-diamond${s.strict10 ? ' strict' : ''}`} aria-hidden="true" />
-                  <b>{displayTicker(s.ticker)}</b>
-                  {watch.has(s.ticker) && <span className="vol-star" title="On your watchlist">★</span>}
-                  <span>{s.volMult === null ? '–' : `${s.volMult.toFixed(1)}x vol`}</span>
-                  <span className={up ? 'vol-up' : 'vol-down'}>{up ? '▲' : '▼'} {s.ret5ExcessPct === null ? '–' : `${Math.abs(s.ret5ExcessPct).toFixed(1)}%`} vs SPY</span>
-                  <span>{s.price === null ? '' : `$${s.price.toFixed(2)}`}</span>
-                  {s.strict10 && <span className="vol-tag">10x</span>}
-                  {s.optFlag && <span className="vol-tag">options</span>}
-                  <span className={s.newsPrior120m ? 'vol-news' : 'vol-nonews'}>{s.newsPrior120m ? 'News' : 'Unexplained spike'}</span>
+                  <span className="vol-spike-ticker"><b>{displayTicker(s.ticker)}</b>{watch.has(s.ticker) && <span className="vol-star" title="On your watchlist">★</span>}</span>
+                  <span className="vol-spike-mult">{s.volMult === null ? '–' : `${s.volMult.toFixed(1)}x vol`}</span>
+                  <span className={`vol-spike-move ${up ? 'vol-up' : 'vol-down'}`}>{up ? '▲' : '▼'} {s.ret5ExcessPct === null ? '–' : `${Math.abs(s.ret5ExcessPct).toFixed(1)}%`} vs SPY</span>
+                  <span className="vol-spike-price">{s.price === null ? '' : `$${s.price.toFixed(2)}`}</span>
+                  {/* News / Unexplained spike first, so it starts at the same x on every row; optional 10x / options follow. */}
+                  <span className="vol-spike-tags">
+                    <span className={s.newsPrior120m ? 'vol-news' : 'vol-nonews'}>{s.newsPrior120m ? 'News' : 'Unexplained spike'}</span>
+                    {s.strict10 && <span className="vol-tag">10x</span>}
+                    {s.optFlag && <span className="vol-tag">options</span>}
+                  </span>
                 </button>
               </li>
             )

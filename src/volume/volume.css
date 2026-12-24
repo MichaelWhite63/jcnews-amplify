@@ -260,3 +260,46 @@ html:not(.dark) .vol-spark-ovl--sector, :root:not(.dark) .vol-key.ovl-sector { }
   border-radius: 999px; border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); background: transparent; color: var(--text-secondary); cursor: pointer; }
 .vol-ovl-chip[aria-pressed="true"] { color: var(--text-primary, inherit); border-color: currentColor; background: rgba(255, 255, 255, 0.06); }
 .vol-ovl-chip:focus-visible { outline: 2px solid var(--vol-t1); outline-offset: 1px; }
+
+/* Floating detail panel: the Spike feed and Ratio-by-time panels sit in the left column (.vol-below), so the right
+   column runs the full height of the page and the sticky detail panel follows the viewport down to the Spike feed.
+   The page scrolls the document (no ancestor clips overflow), and the bottom news ticker is fixed, so the panel's
+   max-height stops above it. */
+.vol-layout { display: grid; grid-template-columns: minmax(0, 1fr) 580px; align-items: start; }
+@media (max-width: 1300px) { .vol-layout { grid-template-columns: minmax(0, 1fr) 460px; } }
+.vol-layout > .vol-main { grid-column: 1; grid-row: 1; }
+.vol-layout > .vol-below { grid-column: 1; grid-row: 2; min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; }
+.vol-layout > .viz-side.vol-side {
+  grid-column: 2; grid-row: 1 / span 2;
+  position: sticky; top: 0.75rem; align-self: start;
+  max-height: calc(100vh - 0.75rem - 4.5rem);
+  overflow-y: auto; overscroll-behavior: contain;
+}
+/* Stacked layout: the detail panel goes under the rows and above the Spike feed, and flows normally. */
+@media (max-width: 1024px) {
+  .vol-layout { grid-template-columns: minmax(0, 1fr); }
+  .vol-layout > .vol-main { grid-column: 1; grid-row: 1; }
+  .vol-layout > .viz-side.vol-side { grid-column: 1; grid-row: 2; position: static; max-height: none; overflow-y: visible; }
+  .vol-layout > .vol-below { grid-column: 1; grid-row: 3; }
+}
+
+/* Spike feed columns: Time | diamond | Ticker (+star) | volume multiple | move vs SPY | price | badges.
+   Fixed tracks plus tabular numbers keep every column aligned whatever the ticker length (1-5 chars). */
+.vol-spike-list { overflow-x: auto; }
+.vol-spike-line {
+  display: grid;
+  grid-template-columns: 4rem 1rem 5rem 4.25rem 6.25rem 4.25rem minmax(0, 1fr);
+  column-gap: 0.6rem;
+  font-variant-numeric: tabular-nums;
+}
+.vol-spike-time { text-align: right; white-space: nowrap; }
+.vol-spike-line .vol-diamond { justify-self: center; }
+.vol-spike-ticker { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vol-spike-mult, .vol-spike-move, .vol-spike-price { text-align: right; white-space: nowrap; }
+.vol-spike-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; min-width: 0; }
+@media (max-width: 640px) {
+  .vol-spike-line { grid-template-columns: 4.5rem 1rem 5.75rem 5.5rem minmax(0, 1fr); row-gap: 0.2rem; }
+  .vol-spike-move { grid-column: 3 / span 2; }
+  .vol-spike-price { grid-column: 5; }
+  .vol-spike-tags { grid-column: 3 / -1; }
+}

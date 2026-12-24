@@ -443,18 +443,21 @@ export default function VolumePage(p: VolumePageProps) {
             overlays={{ sectors, toggles: ovlToggles, onToggle: toggleOverlay, metaEnabled: !!p.fetchSecurityMeta }} />
             : <><h3>Details</h3><p className="viz-sub">Select a row for its volume curve, crossing times and news. Use the arrow keys to move between rows.</p></>}
         </aside>
-      </div>
 
-      {spikes === 'on' && (
-        <details className="vol-panel" open>
-          <summary>Spike feed ({feed.state.spikes.length} today)</summary>
-          <SpikeFeed spikes={feed.state.spikes} watch={feed.watch} nowMs={nowMs} displayTicker={displayTicker} onSelect={(t) => setSelected(t)} />
-        </details>
-      )}
-      <details className="vol-panel">
-        <summary>Ratio by time of day (top 25)</summary>
-        <VolumeHeatmap rows={[...rows, ...sel.quiet].filter(r => !r.noData).slice(0, 25)} curves={feed.state.curves} displayTicker={displayTicker} onSelect={(t) => setSelected(t)} />
-      </details>
+        {/* Below the main rows but still in the left column, so the sticky detail panel keeps floating beside them. */}
+        <div className="vol-below">
+          {spikes === 'on' && (
+            <details className="vol-panel" open>
+              <summary>Spike feed ({feed.state.spikes.length} today)</summary>
+              <SpikeFeed spikes={feed.state.spikes} watch={feed.watch} nowMs={nowMs} displayTicker={displayTicker} onSelect={(t) => setSelected(t)} />
+            </details>
+          )}
+          <details className="vol-panel">
+            <summary>Ratio by time of day (top 25)</summary>
+            <VolumeHeatmap rows={[...rows, ...sel.quiet].filter(r => !r.noData).slice(0, 25)} curves={feed.state.curves} displayTicker={displayTicker} onSelect={(t) => setSelected(t)} />
+          </details>
+        </div>
+      </div>
     </div>
   )
 }
