@@ -78,7 +78,7 @@ test('past noon (more than 13 slices) the heatmap is compact; in the morning it 
   const m = renderToStaticMarkup(<VolumeHeatmap {...morning} displayTicker={t => t} onSelect={() => {}} />)
   const l = renderToStaticMarkup(<VolumeHeatmap {...late} displayTicker={t => t} onSelect={() => {}} />)
   assert.match(m, /class="vol-heat" /)
-  assert.match(m, /--heat-cols:9/)
+  assert.match(m, /--heat-cols:7/)
   assert.match(l, /class="vol-heat vol-heat-compact"/)
   assert.match(l, /--heat-cols:25/)
   const css = readFileSync(new URL('../volume.css', import.meta.url), 'utf8')

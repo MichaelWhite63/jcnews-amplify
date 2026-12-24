@@ -942,17 +942,17 @@ export function sparkGeometry(
 }
 
 /**
- * Bucket start minutes shown in Ratio by time of day: 09:45 through the bucket one hour after the current bucket,
+ * Bucket start minutes shown in Ratio by time of day: 09:45 through the bucket 30 minutes after the current bucket,
  * so early in the day the table does not stretch to 15:45 (the saved space holds the NEWS column).
  * latestMin: latest data minute (ET) across the rows; null / before 09:45 counts as 09:45.
- * The last bucket shown is min(15:45, max(10:45, currentBucketStart + 60)): at 10:55 (current bucket 10:45) it ends at
- * 11:45; from about 14:45 on it ends at 15:45.
+ * The last bucket shown is min(15:45, max(10:15, currentBucketStart + 30)): at 10:55 (current bucket 10:45) it ends at
+ * 11:15; at 12:05 (current bucket 12:00) it ends at 12:30; from about 15:15 on it ends at 15:45.
  */
 export function visibleHeatBuckets(latestMin: number | null): number[] {
   const m = latestMin === null || !Number.isFinite(latestMin) ? SCORING_START_MIN : latestMin
   const current = Math.max(SCORING_START_MIN, Math.floor((m - SCORING_START_MIN) / HEAT_STEP) * HEAT_STEP + SCORING_START_MIN)
   const lastShown = HEAT_BUCKETS[HEAT_BUCKETS.length - 1]
-  const end = Math.min(lastShown, Math.max(SCORING_START_MIN + 60, current + 60))
+  const end = Math.min(lastShown, Math.max(SCORING_START_MIN + 30, current + 30))
   return HEAT_BUCKETS.filter(b => b <= end)
 }
 

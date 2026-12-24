@@ -462,16 +462,20 @@ test('day change formatting: one decimal, arrow for direction, real minus sign, 
 const hm = (h: number, m: number) => h * 60 + m
 const lastLabel = (bs: number[]) => String(Math.floor(bs[bs.length - 1] / 60)) + ':' + String(bs[bs.length - 1] % 60).padStart(2, '0')
 
-test('visibleHeatBuckets: shows 09:45 through one hour after the current bucket, capped at 15:45', () => {
+test('visibleHeatBuckets: shows 09:45 through 30 minutes after the current bucket, capped at 15:45', () => {
   const morning = visibleHeatBuckets(hm(10, 55))
   assert.equal(morning[0], 585)
-  assert.equal(lastLabel(morning), '11:45')
-  assert.equal(morning.length, 9)
+  assert.equal(lastLabel(morning), '11:15')
+  assert.equal(morning.length, 7)
+  const noon = visibleHeatBuckets(hm(12, 5))
+  assert.equal(lastLabel(noon), '12:30')
+  assert.equal(noon.length, 12)
   const empty = visibleHeatBuckets(null)
-  assert.equal(lastLabel(empty), '10:45')
+  assert.equal(lastLabel(empty), '10:15')
   assert.equal(visibleHeatBuckets(hm(9, 20)).length, empty.length)
-  assert.equal(lastLabel(visibleHeatBuckets(hm(9, 50))), '10:45')
-  assert.equal(lastLabel(visibleHeatBuckets(hm(10, 0))), '11:00')
+  assert.equal(lastLabel(visibleHeatBuckets(hm(9, 50))), '10:15')
+  assert.equal(lastLabel(visibleHeatBuckets(hm(10, 0))), '10:30')
+  assert.equal(lastLabel(visibleHeatBuckets(hm(15, 0))), '15:30')
   const late = visibleHeatBuckets(hm(15, 20))
   assert.equal(lastLabel(late), '15:45')
   assert.equal(late.length, 25)

@@ -271,7 +271,7 @@ export function NewsBadges({ thin, level, levelTitle, solid, solidTitle, news }:
 
 /** Rows = tickers, columns = 15-minute slices from 09:45, cell = standalone ratio of volume traded in that slice.
  *  Columns: TICKER, RATIO and CHG (same values, format and colors as the rows at the top of the page), the slices up to
- *  one hour after the current bucket (visibleHeatBuckets), then NEWS on the right (same badges as the top rows).
+ *  30 minutes after the current bucket (visibleHeatBuckets), then NEWS on the right (same badges as the top rows).
  *  Spike cells (>= 1.2x) are green / red by the stock's day change (CHG), lighter for smaller spikes, darker for larger. */
 export function VolumeHeatmap({ rows, curves, displayTicker, onSelect, selected, pctOf, trendOf, newsOf }: {
   rows: VolRow[]; curves: Map<string, CurvePoint[]>; displayTicker: (t: string) => string; onSelect: (t: string) => void

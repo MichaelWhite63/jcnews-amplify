@@ -1,5 +1,5 @@
 
-// Volume page: Ratio by time of day shows TICKER, RATIO, CHG (as the top rows), the 15-minute slices up to one hour
+// Volume page: Ratio by time of day shows TICKER, RATIO, CHG (as the top rows), the 15-minute slices up to 30 minutes
 // ahead, and NEWS on the right; spike cells are green / red by the stock's day change, lighter for smaller spikes.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -58,7 +58,7 @@ function heatRows(html: string): string[] {
   return html.split(/<div class="vol-heat-row vol-heat-pick[^"]*"[^>]*>/).slice(1)
 }
 
-test('Ratio by time of day: TICKER, RATIO, CHG headers and values, NEWS on the right, one-hour-ahead slices', () => {
+test('Ratio by time of day: TICKER, RATIO, CHG headers and values, NEWS on the right, 30-minute-ahead slices', () => {
   const { rows, curves } = rowsAndCurves()
   const html = renderToStaticMarkup(<VolumeHeatmap rows={rows} curves={curves} displayTicker={displayTicker} onSelect={() => {}}
     pctOf={t => pct[t] ?? null}
@@ -69,7 +69,7 @@ test('Ratio by time of day: TICKER, RATIO, CHG headers and values, NEWS on the r
   assert.equal(labels[labels.length - 1], 'News')
   const buckets = visibleHeatBuckets(645)
   assert.equal(labels.length, 3 + buckets.length + 1)
-  assert.equal(buckets[buckets.length - 1], 11 * 60 + 45)
+  assert.equal(buckets[buckets.length - 1], 11 * 60 + 15)
   assert.ok(html.includes('--heat-cols:' + buckets.length), html.slice(0, 200))
 
   const rr = heatRows(html)
