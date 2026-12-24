@@ -522,7 +522,7 @@ function App() {
           console.error('[interest] getTickersOfInterest error:', err)
         }
       }
-      fetchTickerNews(undefined, sources)
+      fetchTickerNews(undefined, sources, true)
     }
     loadPermissionsAndNews()
   }, [])
@@ -597,14 +597,15 @@ function App() {
   }
   useEffect(() => registerTickerHandler((t, view) => handoffViewRef.current(t, view)), [])
 
-  const fetchTickerNews = async (tickerToFetch?: string, sourcesOverride?: string[]) => {
+  const fetchTickerNews = async (tickerToFetch?: string, sourcesOverride?: string[], keepView = false) => {
     const tickerValue = tickerToFetch || searchTicker
     const sources = sourcesOverride !== undefined ? sourcesOverride : allowedSources
     setLoading(true)
     setError(null)
     setShowIndustryDropdown(false)
     setSelectedArticle(null)
-    setActiveView('db')
+    // The initial load keeps the page chosen by ?view= (e.g. ?view=volume); searches and clicks go to Equity News.
+    if (!keepView) setActiveView('db')
     setImportanceFilter('All')
     clearUnread(tickerValue)
     if (userEmail) {
