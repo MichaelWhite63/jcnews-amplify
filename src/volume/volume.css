@@ -202,16 +202,20 @@
 
 
 /* Ratio-by-time heatmap: Ticker, Ratio, Chg (as the rows at the top), then 25 fifteen-minute slices */
-.vol-heat { display: flex; flex-direction: column; gap: 2px; padding-bottom: 0.5rem; }
+/* Same framing as the bullet-bar list (.vol-list): bordered, rounded card; rows divided by 1px borders. */
+.vol-heat { display: flex; flex-direction: column; gap: 0; margin-bottom: 0.5rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); overflow: hidden; }
 /* Slice columns have no minimum width, so later in the day (more slices) every box shrinks and all stay visible. */
 .vol-heat-row { display: grid; grid-template-columns: 60px 64px 54px repeat(var(--heat-cols, 25), minmax(0, 1fr)) 96px; gap: 2px; align-items: center; }
 /* Past noon (more than 13 slices): tighter gaps between slices keep the narrower boxes distinct. */
 .vol-heat-compact .vol-heat-row { column-gap: 1px; }
 /* Whole row selects the ticker (same hover / selected colours as the bullet-bar rows). */
-.vol-heat-pick { cursor: pointer; border-radius: 3px; }
+.vol-heat-pick { cursor: pointer; }
 /* Hover / selected highlight: a bright band across the whole row with a left accent stripe, so the row under the
    pointer is obvious on the dark background (the old --bg-hover #1e2230 barely differed from the card #181b25). */
-.vol-heat-row { padding-left: 6px; margin-left: -6px; padding-right: 4px; margin-right: -4px; }
+/* Same row spacing as .vol-row: min-height 40px, padding 0.25rem 0.75rem. */
+.vol-heat-row { min-height: 40px; padding: 0.25rem 0.75rem; box-sizing: border-box; }
+.vol-heat-pick + .vol-heat-pick { border-top: 1px solid var(--border); }
+.vol-heat-head { min-height: 0; padding-top: 0.4rem; padding-bottom: 0.4rem; }
 .vol-heat-pick:hover { background: rgba(148, 163, 184, 0.26); box-shadow: inset 3px 0 0 #e2e8f0, inset 0 0 0 1px rgba(203, 213, 225, 0.55); }
 .vol-heat-pick:hover .vol-heat-tk { color: #fff; }
 .vol-heat-pick:hover .vol-heat-cell.empty { background: rgba(226, 232, 240, 0.2); }
