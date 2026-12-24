@@ -1,13 +1,15 @@
 // Hand-built SVG/CSS pieces of the Volume page: sparkline, ratio-by-time heatmap, spike feed (sections 2.3, 2.10).
+import type { CSSProperties } from 'react'
 import { CLOSE_MIN, etParts, etToUtcMs, OPEN_MIN } from '../../amplify/functions/volume-ingest/volumeCore'
 import { isNewArticle } from '../newArticle'
 import { timeTicks } from '../watchlistViz'
 import { fmtTimeET } from '../WatchlistTimeline'
 import {
-  fmtMinEt, fmtRatio, HEAT_BUCKETS, HEAT_STEP, ratioBuckets, sparkGeometry, spikeLabel, SPIKE_FEED, tierOf, TIER_NAME,
+  fmtMinEt, fmtRatio, heatCellClass, HEAT_STEP, latestCurveMin, ratioBuckets, visibleHeatBuckets, sparkGeometry, spikeLabel, SPIKE_FEED, tierOf, TIER_NAME,
   type CurvePoint, type VolRow, type VolumeAlert,
 } from './volumeModel'
 import type { OverlayPoint } from './volumeOverlay'
+import { TREND_ARROW, type VolumeTrend } from './volumeTrend'
 import { canSplitChart, curveAt, leftOverlayPoints, splitCurveAtStart } from './volumeSplit'
 
 /** A benchmark overlay line on the cumulative chart (Volume page detail). */
@@ -246,27 +248,64 @@ export function VolumeSparkline({ points, spikes, sessionDate, ticker, news, sta
   )
 }
 
-/** Rows = tickers, columns = 15-minute slices from 09:45, cell = standalone ratio of volume traded in that slice (tier colors). */
-export function VolumeHeatmap({ rows, curves, displayTicker, onSelect }: {
+/** What the top rows show in their NEWS column for a row (same badges, same order). */
+export interface HeatNews { thin: boolean; solid: boolean; solidTitle?: string; news: boolean; headline?: string }
+
+/** Rows = tickers, columns = 15-minute slices from 09:45, cell = standalone ratio of volume traded in that slice.
+ *  Columns: TICKER, RATIO and CHG (same values, format and colors as the rows at the top of the page), the slices up to
+ *  one hour after the current bucket (visibleHeatBuckets), then NEWS on the right (same badges as the top rows).
+ *  Spike cells (>= 1.2x) are green / red by the stock's day change (CHG), lighter for smaller spikes, darker for larger. */
+export function VolumeHeatmap({ rows, curves, displayTicker, onSelect, pctOf, trendOf, newsOf }: {
   rows: VolRow[]; curves: Map<string, CurvePoint[]>; displayTicker: (t: string) => string; onSelect: (t: string) => void
+  /** Day price change for the CHG column and the cell colors (VolumePage: dayChangeNow). Absent: CHG shows an em dash. */
+  pctOf?: (ticker: string) => number | null
+  /** Recent volume pace trend, the arrow after RATIO as in the top rows. */
+  trendOf?: (r: VolRow) => VolumeTrend | null
+  /** NEWS column content, as the top rows. Absent: the NEWS column stays empty. */
+  newsOf?: (r: VolRow) => HeatNews
 }) {
   if (!rows.length) return <p className="viz-empty">No rows to show.</p>
-  const label = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`
+  const label = (m: number) => String(Math.floor(m / 60)) + ':' + String(m % 60).padStart(2, '0')
+  const buckets = visibleHeatBuckets(latestCurveMin(curves, rows.map(r => r.ticker)))
+  const cols = { ['--heat-cols' as string]: String(buckets.length) } as CSSProperties
   return (
-    <div className="vol-heat" role="group" aria-label="Ratio by time of day">
+    <div className="vol-heat" role="group" aria-label="Ratio by time of day" style={cols}>
       <div className="vol-heat-row vol-heat-head" aria-hidden="true">
-        <span />
-        {HEAT_BUCKETS.map((b, i) => <span key={b}>{i % 4 === 0 ? label(b) : ''}</span>)}
+        <span>Ticker</span>
+        <span>Ratio</span>
+        <span className="vol-heat-chg">Chg</span>
+        {buckets.map((b, i) => <span key={b}>{i % 4 === 0 ? label(b) : ''}</span>)}
+        <span className="vol-heat-news">News</span>
       </div>
       {rows.map(r => {
-        const cells = ratioBuckets(curves.get(r.ticker) ?? [])
+        const cells = ratioBuckets(curves.get(r.ticker) ?? [], buckets)
+        const pct = pctOf ? pctOf(r.ticker) : null
+        const trend = trendOf ? trendOf(r) : null
+        const n = newsOf ? newsOf(r) : null
+        const chgKnown = pct !== null && Number.isFinite(pct)
+        const chgText = chgKnown ? (pct! >= 0 ? '+' : '') + pct!.toFixed(1) + '%' : '\u2014'
         return (
           <div key={r.ticker} className="vol-heat-row">
             <button className="vol-heat-tk" onClick={() => onSelect(r.ticker)}>{displayTicker(r.ticker)}</button>
+            <span className={'vol-heat-ratio vol-ratio vol-t' + (r.flagged ? r.tier : 0)}>
+              {fmtRatio(r.ratio)}
+              {trend?.trend && (
+                <span className={'vol-trend trend-' + trend.trend} title={trend.text} aria-label={trend.text}>
+                  <span aria-hidden="true">{TREND_ARROW[trend.trend]}</span>
+                </span>
+              )}
+            </span>
+            <span className={'vol-heat-chg vol-chg ' + (chgKnown ? (pct! >= 0 ? 'vol-up' : 'vol-down') : 'vol-chg--none')}
+              aria-label={chgKnown ? 'Price change ' + chgText : 'Price change not available'}>{chgText}</span>
             {cells.map((v, i) => (
-              <span key={HEAT_BUCKETS[i]} className={`vol-heat-cell${v === null ? ' empty' : ` vol-bg${tierOf(v)}`}`}
-                title={v === null ? undefined : `${displayTicker(r.ticker)} ${label(HEAT_BUCKETS[i])}\u2013${label(HEAT_BUCKETS[i] + HEAT_STEP)} ET: ${fmtRatio(v)} (${TIER_NAME[tierOf(v)]})`} />
+              <span key={buckets[i]} className={'vol-heat-cell ' + heatCellClass(v, pct)}
+                title={v === null ? undefined : displayTicker(r.ticker) + ' ' + label(buckets[i]) + '\u2013' + label(buckets[i] + HEAT_STEP) + ' ET: ' + fmtRatio(v) + ' (' + TIER_NAME[tierOf(v)] + ')'} />
             ))}
+            <span className="vol-heat-news vol-newscol" title={n?.headline}>
+              {n?.thin && <span className="vol-tag">thin</span>}
+              {n?.solid ? <span className="vol-signal solid" title={n.solidTitle}>News</span>
+                : n?.news ? <span className="vol-news">News</span> : null}
+            </span>
           </div>
         )
       })}

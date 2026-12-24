@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   applyBatch, applySnapshot, barFraction, BAR_BELOW_ONE, chipFor, contrastRatio, cumAt, dayChangeOf, emptyFeed, fmtDayChange, formatTitle, isVolumePageEnabled,
   marketPhase, nextFlag, pruneMarket, ratioBuckets, recomputeFlags, selectRows, sparkGeometry, stableOrder,
-  tierOf, TIER_TEXT, titleCount, watchFlaggedCount, type FeedState, type RowQuery, type VolumeAlert,
+  HEAT_BUCKETS, heatCellClass, latestCurveMin, tierOf, TIER_TEXT, visibleHeatBuckets, titleCount, watchFlaggedCount, type FeedState, type RowQuery, type VolumeAlert,
   type VolumeBatch, type VolumeStatus,
 } from '../volumeModel'
 
@@ -457,4 +457,59 @@ test('day change formatting: one decimal, arrow for direction, real minus sign, 
   assert.deepEqual(fmtDayChange(-0.05), { arrow: '', num: '0.0%' })
   assert.deepEqual(fmtDayChange(-0.06), { arrow: '▼', num: '−0.1%' })
   assert.deepEqual(fmtDayChange(123.45), { arrow: '▲', num: '+123.5%' })
+})
+
+const hm = (h: number, m: number) => h * 60 + m
+const lastLabel = (bs: number[]) => String(Math.floor(bs[bs.length - 1] / 60)) + ':' + String(bs[bs.length - 1] % 60).padStart(2, '0')
+
+test('visibleHeatBuckets: shows 09:45 through one hour after the current bucket, capped at 15:45', () => {
+  const morning = visibleHeatBuckets(hm(10, 55))
+  assert.equal(morning[0], 585)
+  assert.equal(lastLabel(morning), '11:45')
+  assert.equal(morning.length, 9)
+  const empty = visibleHeatBuckets(null)
+  assert.equal(lastLabel(empty), '10:45')
+  assert.equal(visibleHeatBuckets(hm(9, 20)).length, empty.length)
+  assert.equal(lastLabel(visibleHeatBuckets(hm(9, 50))), '10:45')
+  assert.equal(lastLabel(visibleHeatBuckets(hm(10, 0))), '11:00')
+  const late = visibleHeatBuckets(hm(15, 20))
+  assert.equal(lastLabel(late), '15:45')
+  assert.equal(late.length, 25)
+  assert.equal(visibleHeatBuckets(hm(16, 30)).length, 25)
+  assert.deepEqual(late, HEAT_BUCKETS)
+})
+
+test('latestCurveMin: latest minute across the listed tickers only', () => {
+  const curves = new Map([['A US', [{ m: 590, cum: 1, base: 1 }, { m: 655, cum: 2, base: 1 }]], ['B US', [{ m: 640, cum: 1, base: 1 }]], ['C US', [{ m: 900, cum: 1, base: 1 }]]])
+  assert.equal(latestCurveMin(curves, ['A US', 'B US']), 655)
+  assert.equal(latestCurveMin(curves, ['Z US']), null)
+})
+
+test('ratioBuckets: a bucket subset gives the same values as the full day', () => {
+  const pts = [{ m: 590, cum: 12, base: 10 }, { m: 600, cum: 30, base: 15 }, { m: 625, cum: 60, base: 20 }, { m: 655, cum: 70, base: 30 }]
+  const all = ratioBuckets(pts)
+  const sub = visibleHeatBuckets(655)
+  assert.deepEqual(ratioBuckets(pts, sub), all.slice(0, sub.length))
+  assert.deepEqual(ratioBuckets(pts, HEAT_BUCKETS), all)
+})
+
+test('heatCellClass: empty, normal slate, green/red/flat by day change, lighter for smaller spikes', () => {
+  assert.equal(heatCellClass(null, 2), 'empty')
+  assert.equal(heatCellClass(1.19, 2), 'vol-bg0')
+  assert.equal(heatCellClass(0.4, -3), 'vol-bg0')
+  assert.equal(heatCellClass(1.2, 1.5), 'vol-heat-up1')
+  assert.equal(heatCellClass(1.99, 1.5), 'vol-heat-up1')
+  assert.equal(heatCellClass(2, 1.5), 'vol-heat-up2')
+  assert.equal(heatCellClass(4.99, 1.5), 'vol-heat-up2')
+  assert.equal(heatCellClass(5, 1.5), 'vol-heat-up3')
+  assert.equal(heatCellClass(1.5, -1.5), 'vol-heat-down1')
+  assert.equal(heatCellClass(3, -1.5), 'vol-heat-down2')
+  assert.equal(heatCellClass(7, -1.5), 'vol-heat-down3')
+  for (const pct of [0, 0.04, -0.04, null, undefined, NaN]) {
+    assert.equal(heatCellClass(1.5, pct), 'vol-heat-flat1')
+    assert.equal(heatCellClass(3, pct), 'vol-heat-flat2')
+    assert.equal(heatCellClass(7, pct), 'vol-heat-flat3')
+  }
+  assert.equal(heatCellClass(1.5, 0.05), 'vol-heat-up1')
+  assert.equal(heatCellClass(1.5, -0.05), 'vol-heat-down1')
 })

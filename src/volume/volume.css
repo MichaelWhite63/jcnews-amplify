@@ -195,15 +195,33 @@
 .vol-detail-spikes { margin: 0.25rem 0; padding-left: 1rem; font-size: 0.8125rem; color: var(--text-secondary); }
 .vol-open-news { margin: 0.75rem 0 0; }
 
-/* Ratio-by-time heatmap */
+
+
+/* Ratio-by-time heatmap: Ticker, Ratio, Chg (as the rows at the top), then 25 fifteen-minute slices */
 .vol-heat { display: flex; flex-direction: column; gap: 2px; overflow-x: auto; padding-bottom: 0.5rem; }
-.vol-heat-row { display: grid; grid-template-columns: 72px repeat(25, minmax(14px, 1fr)); gap: 2px; align-items: center; min-width: 520px; }
-.vol-heat-head span { font-size: 0.6875rem; color: var(--text-secondary); white-space: nowrap; }
-.vol-heat-tk { border: 0; padding: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 0.8125rem; font-weight: 600; text-align: left; cursor: pointer; }
+.vol-heat-row { display: grid; grid-template-columns: 60px 64px 54px repeat(var(--heat-cols, 25), minmax(14px, 1fr)) 96px; gap: 2px; align-items: center; min-width: 560px; }
+.vol-heat-news { padding-left: 8px; white-space: nowrap; }
+.vol-heat-head span { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); white-space: nowrap; }
+.vol-heat-head span:nth-child(n+4) { font-weight: 400; letter-spacing: 0; text-transform: none; font-size: 0.6875rem; }
+.vol-heat-tk { border: 0; padding: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 0.8125rem; font-weight: 600; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vol-heat-ratio { font-size: 0.8125rem; white-space: nowrap; }
+.vol-heat-ratio .vol-trend { margin-left: 0.2rem; }
+.vol-heat-chg { padding-right: 6px; font-size: 0.8125rem; }
+.vol-heat-head .vol-heat-chg { text-align: right; }
 .vol-heat-cell { height: 16px; border-radius: 2px; }
 .vol-heat-cell.vol-bg0 { opacity: 0.25; }
 .vol-heat-cell.empty { background: var(--vol-track); }
-
+/* Spike cells (>= 1.2x): green when the stock is up on the day, red when down, slate when flat / unknown.
+   Lighter for smaller spikes, darker for larger spikes: tier 1 (1.2x-2x) lightest, tier 2 (2x-5x) medium, tier 3 (>= 5x) darkest. */
+.vol-heat-up1 { background: #86efac; }
+.vol-heat-up2 { background: #22c55e; }
+.vol-heat-up3 { background: #15803d; }
+.vol-heat-down1 { background: #fca5a5; }
+.vol-heat-down2 { background: #ef4444; }
+.vol-heat-down3 { background: #b91c1c; }
+.vol-heat-flat1 { background: #cbd5e1; }
+.vol-heat-flat2 { background: #94a3b8; }
+.vol-heat-flat3 { background: #475569; }
 /* Spike feed */
 .vol-spikes { display: flex; flex-direction: column; gap: 0.5rem; }
 .vol-spike-list { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); }

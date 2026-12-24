@@ -49,6 +49,23 @@ export function tierOf(ratio: number | null): Tier {
 export const TIER_NAME: Record<Tier, string> = { 0: 'Normal', 1: 'Elevated', 2: 'High', 3: 'Extreme' }
 export const TIER_MARK: Record<Tier, string> = { 0: '', 1: '▲', 2: '▲▲', 3: '▲▲▲' }
 
+/**
+ * CSS class for a Ratio-by-time-of-day cell (standalone 15-minute slice ratio):
+ * - null: 'empty' (dark empty track);
+ * - tier 0 (< 1.2x, Normal): 'vol-bg0' (faint neutral slate, not a volume spike);
+ * - tiers 1-3 (1.2x-2x Elevated, 2x-5x High, >= 5x Extreme): 'vol-heat-{up|down|flat}{tier}', green when the stock's
+ *   day change is up, red when down, slate when flat / unknown (same threshold as barFillClass: |pctChange| < 0.05).
+ *   Lighter for smaller spikes, darker for larger spikes (tier 1 lightest, tier 3 darkest).
+ */
+export function heatCellClass(ratio: number | null, pctChange: number | null | undefined): string {
+  if (ratio === null || !Number.isFinite(ratio)) return 'empty'
+  const tier = tierOf(ratio)
+  if (tier === 0) return 'vol-bg0'
+  const flat = pctChange == null || !Number.isFinite(pctChange) || Math.abs(pctChange) < 0.05
+  const dir = flat ? 'flat' : pctChange! > 0 ? 'up' : 'down'
+  return `vol-heat-${dir}${tier}`
+}
+
 export const BAR_CAP = 6
 /**
  * CSS fill class for a Volume page bullet bar: grey when below the row's flag threshold,
@@ -913,6 +930,28 @@ export function sparkGeometry(
   }
 }
 
+/**
+ * Bucket start minutes shown in Ratio by time of day: 09:45 through the bucket one hour after the current bucket,
+ * so early in the day the table does not stretch to 15:45 (the saved space holds the NEWS column).
+ * latestMin: latest data minute (ET) across the rows; null / before 09:45 counts as 09:45.
+ * The last bucket shown is min(15:45, max(10:45, currentBucketStart + 60)): at 10:55 (current bucket 10:45) it ends at
+ * 11:45; from about 14:45 on it ends at 15:45.
+ */
+export function visibleHeatBuckets(latestMin: number | null): number[] {
+  const m = latestMin === null || !Number.isFinite(latestMin) ? SCORING_START_MIN : latestMin
+  const current = Math.max(SCORING_START_MIN, Math.floor((m - SCORING_START_MIN) / HEAT_STEP) * HEAT_STEP + SCORING_START_MIN)
+  const lastShown = HEAT_BUCKETS[HEAT_BUCKETS.length - 1]
+  const end = Math.min(lastShown, Math.max(SCORING_START_MIN + 60, current + 60))
+  return HEAT_BUCKETS.filter(b => b <= end)
+}
+
+/** Latest curve minute across the given tickers, or null when none has points. */
+export function latestCurveMin(curves: ReadonlyMap<string, CurvePoint[]>, tickers: readonly string[]): number | null {
+  let m: number | null = null
+  for (const t of tickers) for (const p of curves.get(t) ?? []) if (m === null || p.m > m) m = p.m
+  return m
+}
+
 export const HEAT_STEP = 15
 /** Bucket start minutes: 09:45, 10:00, ... 15:45. */
 export const HEAT_BUCKETS: number[] = Array.from({ length: (CLOSE_MIN - SCORING_START_MIN) / HEAT_STEP }, (_, i) => SCORING_START_MIN + i * HEAT_STEP)
@@ -941,17 +980,17 @@ function curveAtMin(points: CurvePoint[], m: number): { cum: number; base: numbe
  * - null when no data has reached the slice, when the curve has no point inside (b, b + 15] (a gap is not filled
  *   with a stale ratio), when a later slice has no point at or before b, or when the normal increment is not positive.
  */
-export function ratioBuckets(points: CurvePoint[]): (number | null)[] {
+export function ratioBuckets(points: CurvePoint[], buckets: readonly number[] = HEAT_BUCKETS): (number | null)[] {
   const pts = points.length > 1 && points.some((p, i) => i > 0 && p.m < points[i - 1].m)
     ? [...points].sort((a, b) => a.m - b.m) : points
   const last = pts.length ? pts[pts.length - 1].m : -1
-  return HEAT_BUCKETS.map((b, i) => {
+  return buckets.map((b) => {
     const end = b + HEAT_STEP
     if (last <= b) return null
     if (!pts.some(p => p.m > b && p.m <= end)) return null
     let start: { cum: number; base: number } | null
     if (pts[0].m > b) {
-      if (i > 0) return null
+      if (b > SCORING_START_MIN) return null
       start = { cum: 0, base: 0 }
     } else start = curveAtMin(pts, b)
     if (!start) return null

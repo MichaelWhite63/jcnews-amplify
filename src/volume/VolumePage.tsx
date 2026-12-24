@@ -457,7 +457,12 @@ export default function VolumePage(p: VolumePageProps) {
           )}
           <details className="vol-panel">
             <summary>Ratio by time of day (top 25)</summary>
-            <VolumeHeatmap rows={[...rows, ...sel.quiet].filter(r => !r.noData).slice(0, 25)} curves={feed.state.curves} displayTicker={displayTicker} onSelect={(t) => setSelected(t)} />
+            <VolumeHeatmap rows={[...rows, ...sel.quiet].filter(r => !r.noData).slice(0, 25)} curves={feed.state.curves} displayTicker={displayTicker} onSelect={(t) => setSelected(t)}
+              pctOf={(t) => dayChangeNow(feed, t, nowMs)} trendOf={(r) => trendOf(r, feed, nowMs)}
+              newsOf={(r) => {
+                const sig = newsVolSignal(r, recentNews, feed, nowMs)
+                return { thin: r.thin, solid: !!sig || r.signal === 'newsvol', solidTitle: sig?.title, news: r.news, headline: r.alert?.newsHeadline ?? undefined }
+              }} />
           </details>
         </div>
       </div>
