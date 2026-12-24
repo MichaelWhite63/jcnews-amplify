@@ -4,7 +4,7 @@ import { isNewArticle } from '../newArticle'
 import { timeTicks } from '../watchlistViz'
 import { fmtTimeET } from '../WatchlistTimeline'
 import {
-  fmtMinEt, fmtRatio, HEAT_BUCKETS, ratioBuckets, sparkGeometry, spikeLabel, SPIKE_FEED, tierOf, TIER_NAME,
+  fmtMinEt, fmtRatio, HEAT_BUCKETS, HEAT_STEP, ratioBuckets, sparkGeometry, spikeLabel, SPIKE_FEED, tierOf, TIER_NAME,
   type CurvePoint, type VolRow, type VolumeAlert,
 } from './volumeModel'
 import type { OverlayPoint } from './volumeOverlay'
@@ -246,7 +246,7 @@ export function VolumeSparkline({ points, spikes, sessionDate, ticker, news, sta
   )
 }
 
-/** Rows = tickers, columns = 15-minute buckets from 09:45, cell = ratio at the bucket end (tier colors). */
+/** Rows = tickers, columns = 15-minute slices from 09:45, cell = standalone ratio of volume traded in that slice (tier colors). */
 export function VolumeHeatmap({ rows, curves, displayTicker, onSelect }: {
   rows: VolRow[]; curves: Map<string, CurvePoint[]>; displayTicker: (t: string) => string; onSelect: (t: string) => void
 }) {
@@ -265,7 +265,7 @@ export function VolumeHeatmap({ rows, curves, displayTicker, onSelect }: {
             <button className="vol-heat-tk" onClick={() => onSelect(r.ticker)}>{displayTicker(r.ticker)}</button>
             {cells.map((v, i) => (
               <span key={HEAT_BUCKETS[i]} className={`vol-heat-cell${v === null ? ' empty' : ` vol-bg${tierOf(v)}`}`}
-                title={v === null ? undefined : `${displayTicker(r.ticker)} ${label(HEAT_BUCKETS[i] + 15)} ET: ${fmtRatio(v)} (${TIER_NAME[tierOf(v)]})`} />
+                title={v === null ? undefined : `${displayTicker(r.ticker)} ${label(HEAT_BUCKETS[i])}\u2013${label(HEAT_BUCKETS[i] + HEAT_STEP)} ET: ${fmtRatio(v)} (${TIER_NAME[tierOf(v)]})`} />
             ))}
           </div>
         )

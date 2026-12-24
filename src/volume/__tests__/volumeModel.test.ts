@@ -338,11 +338,85 @@ test('spike markers sit on the cumulative curve at the spike minute', () => {
   assert.equal(g.above.length, 1, 'one shaded run where today is above normal')
 })
 
-test('heatmap buckets: ratio at each 15-minute bucket end, empty after the latest data', () => {
+test('heatmap slices: each 15-minute cell is the standalone ratio of that slice, empty after the latest data', () => {
   const pts = [{ m: 590, cum: 12, base: 10 }, { m: 600, cum: 30, base: 15 }, { m: 625, cum: 60, base: 20 }]
   const b = ratioBuckets(pts)
   assert.equal(b.length, 25)
-  assert.deepEqual(b.slice(0, 4), [2, 2, 3, null], '10:00 bucket ends 10:15: last point is still 10:00')
+  // 09:45 slice: from the open (0, 0) to 10:00 -> 30 / 15 = 2
+  // 10:00 slice: no point in (10:00, 10:15] -> gap, null (not the stale cumulative 2)
+  // 10:15 slice (in progress, latest 10:25): start interpolated at 10:15 = (48, 18), end (60, 20) -> 12 / 2 = 6
+  assert.deepEqual(b.slice(0, 4), [2, null, 6, null])
+})
+
+// Curve with a point every 5 minutes from 09:49, plus a point on every 15-minute slice edge; normal grows 1 per
+// minute from the open; sliceRatios[k] is the volume-vs-normal pace of slice k (0 = open..10:00, 1 = 10:00..10:15, ...).
+function paced(sliceRatios: number[], until: number): { m: number; cum: number; base: number }[] {
+  const paceAt = (t: number) => sliceRatios[Math.min(t < 600 ? 0 : Math.floor((t - 600) / 15) + 1, sliceRatios.length - 1)]
+  const cumAtMin = (m: number) => { let c = 0; for (let t = 570; t < m; t++) c += paceAt(t); return c }
+  const mins = new Set<number>()
+  for (let m = 589; m <= until; m += 5) mins.add(m)
+  for (let e = 600; e <= until; e += 15) mins.add(e)
+  return [...mins].sort((x, y) => x - y).map(m => ({ m, cum: cumAtMin(m), base: m - 570 }))
+}
+
+test('heatmap slices: a 5x open followed by 1.0x trading is elevated only in the first slice', () => {
+  const b = ratioBuckets(paced([5, 1, 1, 1], 660))
+  assert.equal(b[0], 5)
+  assert.equal(b[1], 1)
+  assert.equal(tierOf(b[1]), tierOf(1))
+  assert.deepEqual(b.slice(2, 5), [1, 1, 1])
+  assert.ok(b.slice(5).every(v => v === null), 'future slices are empty')
+})
+
+test('heatmap slices: a quiet morning with a 13:00-13:15 surge lights up only that slice', () => {
+  const ratios = Array.from({ length: 25 }, () => 0.8)
+  ratios[13] = 4 // 13:00 is slice index 13 (09:45 -> 0, 10:00 -> 1, ...)
+  assert.equal(585 + 13 * 15, 780)
+  const b = ratioBuckets(paced(ratios, 960))
+  assert.equal(b[13], 4)
+  b.forEach((v, i) => { if (i !== 13) assert.equal(v, 0.8, 'slice ' + i) })
+})
+
+test('heatmap slices: live 09:49 start, 5-minute cadence, in-progress current slice', () => {
+  const pts = paced([2, 1.5, 3], 609) // latest 10:09, inside 10:00-10:15
+  assert.equal(pts[0].m, 589)
+  const b = ratioBuckets(pts)
+  assert.equal(b[0], 2)
+  assert.equal(b[1], 1.5, 'in-progress slice uses the latest point inside it')
+  assert.ok(b.slice(2).every(v => v === null))
+  // latest exactly on a slice edge: that slice is complete, the next one has no data yet
+  const edge = ratioBuckets(paced([2, 1.5, 3], 615))
+  assert.equal(edge[1], 1.5)
+  assert.equal(edge[2], null)
+  // pure 5-minute cadence with no edge points (09:49, 09:54, ... 10:09): edges are interpolated, close to the pace
+  const off = [589, 594, 599, 604, 609].map(m => ({ m, cum: 0, base: m - 570 }))
+  let c = 0
+  for (let k = 0; k < off.length; k++) {
+    if (k > 0) for (let t = off[k - 1].m; t < off[k].m; t++) c += t < 600 ? 2 : 1.5
+    else c = 2 * (589 - 570)
+    off[k].cum = c
+  }
+  const o = ratioBuckets(off)
+  assert.ok(o[0] !== null && Math.abs(o[0] - 2) < 0.1, 'first slice ' + o[0])
+  assert.ok(o[1] !== null && Math.abs(o[1] - 1.5) < 0.1, 'in-progress slice ' + o[1])
+})
+
+test('heatmap slices: sparse curves leave unmeasured gaps empty', () => {
+  const pts = [{ m: 590, cum: 40, base: 20 }, { m: 690, cum: 200, base: 120 }, { m: 695, cum: 210, base: 125 }]
+  const b = ratioBuckets(pts)
+  // 09:45 slice ends at 10:00, interpolated across 09:50 -> 11:30: (56, 30) -> 56 / 30 = 1.87
+  assert.equal(b[0], 1.87)
+  for (let i = 1; i <= 5; i++) assert.equal(b[i], null, 'gap slice ' + i)
+  // 11:15-11:30 contains 11:30: start interpolated at 11:15 between 09:50 and 11:30
+  const f = (675 - 590) / (690 - 590)
+  const sCum = 40 + 160 * f, sBase = 20 + 100 * f
+  assert.equal(b[6], Math.round(((200 - sCum) / (120 - sBase)) * 100) / 100)
+  assert.equal(b[7], 2, '11:30-11:45 in progress: (210-200)/(125-120)')
+  assert.ok(b.slice(8).every(v => v === null))
+  // a curve that starts after the first slice: later slices with no point at or before their start are empty
+  const late = ratioBuckets([{ m: 700, cum: 100, base: 50 }, { m: 705, cum: 110, base: 55 }])
+  assert.ok(late.every(v => v === null))
+  assert.ok(ratioBuckets([]).every(v => v === null))
 })
 
 // ── Day price change ─────────────────────────────────────────────────────────

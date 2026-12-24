@@ -917,13 +917,55 @@ export const HEAT_STEP = 15
 /** Bucket start minutes: 09:45, 10:00, ... 15:45. */
 export const HEAT_BUCKETS: number[] = Array.from({ length: (CLOSE_MIN - SCORING_START_MIN) / HEAT_STEP }, (_, i) => SCORING_START_MIN + i * HEAT_STEP)
 
-/** Ratio at each bucket end (last point at or before it), null for buckets after the latest data. */
+/** cum and normal linearly interpolated at minute m; null before the first point, the last point after the last. */
+function curveAtMin(points: CurvePoint[], m: number): { cum: number; base: number } | null {
+  if (!points.length || m < points[0].m) return null
+  const last = points[points.length - 1]
+  if (m >= last.m) return { cum: last.cum, base: last.base }
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i]
+    if (m <= b.m) {
+      const f = b.m === a.m ? 0 : (m - a.m) / (b.m - a.m)
+      return { cum: a.cum + (b.cum - a.cum) * f, base: a.base + (b.base - a.base) * f }
+    }
+  }
+  return null
+}
+
+/**
+ * Standalone volume ratio of each 15-minute slice [b, b + 15): volume traded in the slice / normal volume for the
+ * slice = (cum(end) - cum(b)) / (normal(end) - normal(b)), with cum/normal linearly interpolated at the slice edges.
+ * - First slice (09:45): live curves start around 09:49, so with no point at or before 09:45 the start is (0, 0) and
+ *   the slice covers the open through 10:00.
+ * - In-progress slice (latest point before b + 15): the end is the latest point inside the slice.
+ * - null when no data has reached the slice, when the curve has no point inside (b, b + 15] (a gap is not filled
+ *   with a stale ratio), when a later slice has no point at or before b, or when the normal increment is not positive.
+ */
 export function ratioBuckets(points: CurvePoint[]): (number | null)[] {
-  const last = points.length ? points[points.length - 1].m : -1
-  return HEAT_BUCKETS.map(b => {
-    if (b > last) return null
-    let v: CurvePoint | null = null
-    for (const p of points) { if (p.m <= b + HEAT_STEP) v = p; else break }
-    return v && v.base > 0 ? Math.round((v.cum / v.base) * 100) / 100 : null
+  const pts = points.length > 1 && points.some((p, i) => i > 0 && p.m < points[i - 1].m)
+    ? [...points].sort((a, b) => a.m - b.m) : points
+  const last = pts.length ? pts[pts.length - 1].m : -1
+  return HEAT_BUCKETS.map((b, i) => {
+    const end = b + HEAT_STEP
+    if (last <= b) return null
+    if (!pts.some(p => p.m > b && p.m <= end)) return null
+    let start: { cum: number; base: number } | null
+    if (pts[0].m > b) {
+      if (i > 0) return null
+      start = { cum: 0, base: 0 }
+    } else start = curveAtMin(pts, b)
+    if (!start) return null
+    let stop: { cum: number; base: number } | null
+    if (last >= end) stop = curveAtMin(pts, end)
+    else {
+      let v: CurvePoint | null = null
+      for (const p of pts) { if (p.m > b && p.m <= end) v = p }
+      stop = v ? { cum: v.cum, base: v.base } : null
+    }
+    if (!stop) return null
+    const dCum = Math.max(0, stop.cum - start.cum)
+    const dBase = stop.base - start.base
+    if (!(dBase > 0)) return null
+    return Math.round((dCum / dBase) * 100) / 100
   })
 }
