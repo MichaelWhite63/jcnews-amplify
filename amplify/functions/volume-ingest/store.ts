@@ -10,10 +10,11 @@
  * latest session date.
  */
 import type { BlockStore } from './blockService'
+import type { SignalTrialStore } from './signalTrial'
 import { supersedes, type BlockTrade } from './blockTrades'
 import type { CurvePoint, TickerCurve, VolumeAlert, VolumeStatus } from './types'
 
-export interface VolumeStore extends BlockStore {
+export interface VolumeStore extends BlockStore, SignalTrialStore {
   /** Session date of the newest status written, or null if nothing was ever written. */
   latestSessionDate(): Promise<string | null>
   getStatus(sessionDate: string): Promise<VolumeStatus | null>
@@ -40,12 +41,15 @@ interface Day {
 export interface MemoryDump {
   latestSessionDate: string | null
   days: Record<string, { status: VolumeStatus | null; latest: VolumeAlert[]; curves: TickerCurve[]; spikes: VolumeAlert[]; blocks?: BlockTrade[] }>
+  /** Signal trial documents by session date. */
+  signals?: Record<string, string>
 }
 
 /** In-memory store. Keeps the last `keepDays` session dates (like the ~3 day TTL of the table). */
 export class MemoryVolumeStore implements VolumeStore {
   protected days = new Map<string, Day>()
   protected latestDate: string | null = null
+  protected signals = new Map<string, string>()
 
   constructor(private keepDays = 3) {}
 
@@ -117,6 +121,10 @@ export class MemoryVolumeStore implements VolumeStore {
     return [...this.days].filter(([, d]) => d.blocks.size).map(([date]) => date).sort().pop() ?? null
   }
 
+  async putSignalDoc(date: string, doc: string) { this.signals.set(date, doc); this.changed() }
+  async getSignalDoc(date: string) { return this.signals.get(date) ?? null }
+  async latestSignalDate() { return [...this.signals.keys()].sort().pop() ?? null }
+
   dump(): MemoryDump {
     const days: MemoryDump['days'] = {}
     for (const [date, d] of this.days) {
@@ -128,12 +136,13 @@ export class MemoryVolumeStore implements VolumeStore {
         blocks: [...d.blocks.values()],
       }
     }
-    return { latestSessionDate: this.latestDate, days }
+    return { latestSessionDate: this.latestDate, days, ...(this.signals.size ? { signals: Object.fromEntries(this.signals) } : {}) }
   }
 
   load(dump: MemoryDump): void {
     this.days.clear()
     this.latestDate = dump.latestSessionDate ?? null
+    this.signals = new Map(Object.entries(dump.signals ?? {}))
     for (const [date, d] of Object.entries(dump.days ?? {})) {
       this.days.set(date, {
         status: d.status ?? null,

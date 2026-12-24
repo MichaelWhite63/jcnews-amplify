@@ -445,6 +445,33 @@ export const schema = a.schema({
     .returns(a.ref('BlockTradeBatch'))
     .authorization((allow) => [allow.custom()])
     .handler(a.handler.function(volumeIngest)),
+
+  // ── Signal trial (functions/volume-ingest/signalTrial.ts): one JSON document per session, not shown to traders ──
+  SignalTrialAck: a.customType({
+    sessionDate: a.date(),
+    stored:      a.boolean(),
+  }),
+
+  SignalTrialResult: a.customType({
+    allowed:     a.boolean().required(),       // false: this person is not in SIGNAL_TRIAL_VIEWERS; the UI shows nothing
+    sessionDate: a.date(),
+    doc:         a.json(),
+  }),
+
+  // Mac -> AppSync. IAM only, and the handler checks the caller's ARN (like publishVolumeBatch).
+  publishSignalTrial: a
+    .mutation()
+    .arguments({ sessionDate: a.date().required(), doc: a.json().required() })
+    .returns(a.ref('SignalTrialAck'))
+    .authorization((allow) => [allow.guest()])
+    .handler(a.handler.function(volumeIngest)),
+
+  getSignalTrial: a
+    .query()
+    .arguments({ sessionDate: a.date() })
+    .returns(a.ref('SignalTrialResult'))
+    .authorization((allow) => [allow.custom()])
+    .handler(a.handler.function(volumeIngest)),
 });
 
 export type Schema = ClientSchema<typeof schema>;

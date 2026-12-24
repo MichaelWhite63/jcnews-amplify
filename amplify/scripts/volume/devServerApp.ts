@@ -5,6 +5,8 @@
  *   POST /getVolumeSnapshot    UI page load -> { tickers, scope, sessionDate } -> VolumeSnapshot
  *   POST /publishBlockTrades   block-trade producer -> { sessionDate, blocks } -> validate, store by tradeId, push new ones
  *   POST /getBlockTrades       Watchlist Timeline load -> { sessionDate, tickers } -> { sessionDate, blocks }
+ *   POST /publishSignalTrial   signal trial -> { sessionDate, doc } -> validate, store
+ *   POST /getSignalTrial       Signal Trial page -> { sessionDate } -> { allowed, sessionDate, doc } (always allowed here)
  *   GET  /events               UI live updates as Server-Sent Events ("batch" events, one per poll; "blocks" events with
  *                              new, corrected or cancelled block trades)
  *   GET  /health               store kind, connected clients
@@ -15,6 +17,7 @@ import { createServer, Server, type IncomingMessage, type ServerResponse } from 
 import { ingestBlocks, readBlocks } from '../../functions/volume-ingest/blockService'
 import { validateBlockBatch } from '../../functions/volume-ingest/blockTrades'
 import { ingestBatch, readSnapshot } from '../../functions/volume-ingest/service'
+import { readSignals, validateSignalPublish } from '../../functions/volume-ingest/signalTrial'
 import type { VolumeStore } from '../../functions/volume-ingest/store'
 import type { VolumeBatch } from '../../functions/volume-ingest/types'
 import { validateBatch } from '../../functions/volume-ingest/volumeCore'
@@ -142,6 +145,27 @@ export function createVolumeDevServer(opts: DevServerOptions): Server & { client
         let args: any
         try { args = JSON.parse(body || '{}') } catch { json(res, 400, { error: 'body is not JSON' }); return }
         json(res, 200, await readBlocks(opts.store, args ?? {}))
+        return
+      }
+
+      if (path === '/publishSignalTrial') {
+        const body = await readBody(req, MAX_PUBLISH_BYTES)
+        if (body === null) { json(res, 413, { ok: false, errors: ['document too large'] }); return }
+        let input: unknown
+        try { input = JSON.parse(body) } catch { json(res, 400, { ok: false, errors: ['body is not JSON'] }); return }
+        const v = validateSignalPublish(input)
+        if (!v.ok) { json(res, 400, { ok: false, errors: [v.error] }); return }
+        await opts.store.putSignalDoc(v.sessionDate, v.doc)
+        json(res, 200, { ok: true, sessionDate: v.sessionDate })
+        return
+      }
+
+      if (path === '/getSignalTrial') {
+        const body = await readBody(req, MAX_QUERY_BYTES)
+        if (body === null) { json(res, 413, { error: 'request too large' }); return }
+        let args: any
+        try { args = JSON.parse(body || '{}') } catch { json(res, 400, { error: 'body is not JSON' }); return }
+        json(res, 200, await readSignals(opts.store, args ?? {}))
         return
       }
 
