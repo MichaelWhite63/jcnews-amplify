@@ -2,8 +2,8 @@
 import type { CSSProperties } from 'react'
 import type { BlockTrade } from '../../amplify/functions/volume-ingest/blockTrades'
 import { BlockX } from './timeline/BlockX'
-import { laneKey, xSize } from './timeline/blockModel'
-import { blockDetailLabel, blockMinute, blocksBySlice, largestBlock, sliceTitle } from './volumeBlocks'
+import { blockMs, laneKey, xSize } from './timeline/blockModel'
+import { blockDetailLabel, blockMinute, blocksBySlice, sliceOffsetPct } from './volumeBlocks'
 import './timeline/timelineBlocks.css'
 import { CLOSE_MIN, etParts, etToUtcMs, OPEN_MIN } from '../../amplify/functions/volume-ingest/volumeCore'
 import { isNewArticle } from '../newArticle'
@@ -133,7 +133,7 @@ function SplitSpark({ points, spikes, sessionDate, ticker, start, overlays, over
             <title>{spikeLabel(m.spike)}</title>
           </g>
         ))}
-        <SparkBlocks marks={(blocks ?? []).flatMap(b => {
+        <SparkBlocks marks={[...(blocks ?? [])].sort(byTime).flatMap(b => {
           const m = blockMinute(b)
           if (m < OPEN_MIN || m > CLOSE_MIN) return []
           const y = m < start ? interp(split.left, Math.max(m, split.left[0]?.m ?? m)) : interp(split.right, m)
@@ -170,9 +170,12 @@ function SplitSpark({ points, spikes, sessionDate, ticker, start, overlays, over
  * (Watchlist Heatmap III only) adds story flags and a band; absent, the markup is exactly as before. `split` (Volume
  * page detail only) splits the chart at a start after the open into before-start and after-start (restarting at 0).
  */
+const byTime = (a: BlockTrade, b: BlockTrade) => blockMs(a) - blockMs(b) || (a.tradeId < b.tradeId ? -1 : a.tradeId > b.tradeId ? 1 : 0)
+
 /** Marks for blocks printed between 09:30 and 16:00 ET, on the cumulative curve at the print minute. */
 function sparkBlockMarks(blocks: readonly BlockTrade[] | undefined, ticker: string, points: CurvePoint[], xOf: (m: number) => number, yOf: (v: number) => number) {
-  return (blocks ?? []).flatMap(b => {
+  // Oldest first, so newer prints are drawn after (on top of) older ones.
+  return [...(blocks ?? [])].sort(byTime).flatMap(b => {
     const m = blockMinute(b)
     if (m < OPEN_MIN || m > CLOSE_MIN) return []
     return [{ b, x: xOf(m), y: yOf(cumAt(points, m) ?? 0), label: blockDetailLabel(b, ticker) }]
@@ -372,11 +375,15 @@ export function VolumeHeatmap({ rows, curves, displayTicker, onSelect, selected,
               const mine = blocksByKey && (!blocksWatch || blocksWatch.has(k)) ? blocksByKey.get(k) : undefined
               const inSlice = mine ? blocksBySlice(mine, buckets).get(buckets[i]) : undefined
               if (!inSlice || !inSlice.length) return <span key={buckets[i]} className={'vol-heat-cell ' + heatCellClass(v, pct)} title={base} />
-              const top = largestBlock(inSlice)
+              // Every print in the slice, oldest first, each placed at its own time within the 15 minutes.
               return (
-                <span key={buckets[i]} className={'vol-heat-cell vol-heat-block ' + heatCellClass(v, pct)}
-                  title={sliceTitle(base, displayTicker(r.ticker), buckets[i], inSlice)}>
-                  <BlockX block={top} contrast />
+                <span key={buckets[i]} className={'vol-heat-cell vol-heat-block ' + heatCellClass(v, pct)} title={base}>
+                  {inSlice.map(b => (
+                    <span key={b.tradeId} className="vol-heat-x" style={{ left: sliceOffsetPct(b, buckets[i]) + '%' }}
+                      title={blockDetailLabel(b, displayTicker(r.ticker))}>
+                      <BlockX block={b} contrast />
+                    </span>
+                  ))}
                 </span>
               )
             })}

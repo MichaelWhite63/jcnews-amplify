@@ -8,7 +8,7 @@ import type { BlockTrade } from '../../../amplify/functions/volume-ingest/blockT
 import type { VolumeFeed } from '../useVolumeFeed'
 import VolumePage, { Detail, type VolumePageProps } from '../VolumePage'
 import { applyBatch, emptyFeed, marketPhase, pruneMarket, recomputeFlags, selectHeatmapRows, selectRows, type RowQuery } from '../volumeModel'
-import { blocksBySlice, blocksByTicker, largestBlock, sliceOf } from '../volumeBlocks'
+import { blocksBySlice, blocksByTicker, largestBlock, sliceOf, sliceOffsetPct } from '../volumeBlocks'
 
 const DATE = '2026-12-11'
 const at = (h: number, m: number, s = 0) => new Date(etToUtcMs(DATE, h * 60 + m) + s * 1000).toISOString()
@@ -80,10 +80,10 @@ test('heatmap: X on slices with blocks (largest print, contrast halo), all block
   const withX = cells.filter(c => c.includes('tlb-x'))
   assert.equal(withX.length, 1, 'only the 10:00 slice has qualifying blocks (11:05 print is 30k < 50k)')
   assert.match(withX[0], /tlb-contrast/, 'contrast halo')
-  assert.match(withX[0], /tlb-sell tlb-contrast tlb-dashed/, 'largest print (240k sell, dark pool) drawn')
+  assert.equal((withX[0].match(/class="vol-heat-x"/g) ?? []).length, 2, 'every print in the slice drawn')
+  assert.match(withX[0], /tlb-sell tlb-contrast tlb-dashed/, '240k sell, dark pool drawn')
   assert.match(withX[0], /width="17"/, "4-step size for 240k shares")
-  assert.match(withX[0], /2 blocks:/)
-  assert.ok(withX[0].includes('60,000 shares') && withX[0].includes('240,000 shares'))
+  assert.ok(withX[0].includes('60,000 shares') && withX[0].includes('240,000 shares'), 'each X titled with its own print')
   assert.match(withX[0], /10:00\u201310:15 ET: [\d.]+x/, 'existing ratio info kept')
   const legendAt = html.indexOf('vol-block-legend')
   assert.ok(legendAt > html.indexOf('Ratio by time of day'), 'legend after the heatmap')
@@ -123,4 +123,67 @@ test('Detail: chart plots each block at its time with a contrast halo, and Block
   assert.match(empty, /Blocks today<\/h4><p class="viz-sub">No block trades of 50k sh or more today.<\/p>/)
   const other = render(<Detail {...props(feed, blocks)} ticker="ZZZZ US" onClose={() => {}} spikesOn />)
   assert.ok(!other.includes('Blocks today'), 'non-watchlist ticker: no blocks section')
+})
+
+test('sliceOffsetPct: position by exact time within the slice, clamped to 8..92', () => {
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 0.01, a + ' vs ' + b)
+  const b07 = block('p1', 'AMZN US', at(10, 7), 55_000)
+  const b13 = block('p2', 'AMZN US', at(10, 13), 55_000)
+  near(sliceOffsetPct(b07, 600), 7 / 15 * 100)
+  near(sliceOffsetPct(b13, 600), 13 / 15 * 100)
+  assert.ok(sliceOffsetPct(b07, 600) < sliceOffsetPct(b13, 600))
+  near(sliceOffsetPct(block('p3', 'AMZN US', at(10, 7, 30), 55_000), 600), 7.5 / 15 * 100)
+  assert.equal(sliceOffsetPct(block('p4', 'AMZN US', at(10, 0), 55_000), 600), 8, 'slice start clamped')
+  assert.equal(sliceOffsetPct(block('p5', 'AMZN US', at(10, 14, 59), 55_000), 600), 92, 'slice end clamped')
+  assert.equal(sliceOffsetPct(block('p6', 'AMZN US', at(9, 31), 55_000), 585), 8, 'early print in the first slice clamped')
+})
+
+test('blocksBySlice: each slice oldest first regardless of input order, ties by tradeId', () => {
+  const list = [block('b', 'KO US', at(10, 13), 55_000), block('c', 'KO US', at(10, 7), 55_000), block('a', 'KO US', at(10, 7), 55_000)]
+  assert.deepEqual(blocksBySlice(list, [585, 600, 615]).get(600)!.map(b => b.tradeId), ['a', 'c', 'b'])
+})
+
+const lefts = (cell: string) => [...cell.matchAll(/class="vol-heat-x" style="left:([\d.]+)%"/g)].map(m => Number(m[1]))
+
+test('heatmap: AAPL 10:07 and 10:13 each get their own X in the 10:00-10:15 cell, in time order', () => {
+  const feed = simulatedFeed(15 * 60)
+  const blocks = [
+    block('d', 'AAPL US', at(10, 20), 140_000, { side: 'sell', isDarkPool: true }),
+    block('c', 'AAPL US', at(10, 13), 55_000),
+    block('b', 'AAPL US', at(10, 7), 55_000, { side: 'sell', isDarkPool: true }),
+    block('a', 'AAPL US', at(9, 53), 140_000, { side: 'sell' }),
+  ]
+  const html = render(<VolumePage {...props(feed, blocks)} />)
+  const row = heatRow(html, 'AAPL')
+  assert.ok(row, 'AAPL row in heatmap')
+  const cells = row.split('<span class="vol-heat-cell').slice(1)
+  const cell1000 = cells.find(c => c.includes('10:07 AM') || c.includes('10:13 AM')) ?? ''
+  const xs = lefts(cell1000)
+  assert.equal(xs.length, 2, 'both prints drawn')
+  assert.ok(xs[0] < xs[1], 'left(10:07) < left(10:13)')
+  assert.ok(cell1000.indexOf('10:07 AM') < cell1000.indexOf('10:13 AM'), 'oldest first in DOM')
+  assert.match(cell1000, /title="AAPL, 10:07 AM ET,[^"]*"/)
+  assert.match(cell1000, /title="AAPL, 10:13 AM ET,[^"]*"/)
+})
+
+test('heatmap: X marks still drawn in an uncolored (no volume yet) slice', () => {
+  const feed = simulatedFeed(10 * 60 + 15)
+  const blocks = [block('a', 'AMD US', at(10, 6), 60_000), block('b', 'AMD US', at(10, 17), 140_000), block('c', 'AMD US', at(10, 21), 55_000, { side: 'sell' })]
+  const html = render(<VolumePage {...props(feed, blocks)} nowMs={etToUtcMs(DATE, 10 * 60 + 22)} />)
+  const row = heatRow(html, 'AMD')
+  assert.ok(row, 'AMD row')
+  const cells = row.split('<span class="vol-heat-cell').slice(1)
+  const late = cells.find(c => c.includes('10:17 AM')) ?? ''
+  assert.ok(late, '10:17 print drawn')
+  assert.match(late, /^ vol-heat-block empty"/, 'slice has no volume ratio yet')
+  assert.equal(lefts(late).length, 2)
+  assert.ok(lefts(late)[0] < lefts(late)[1])
+})
+
+test('detail chart: marks rendered oldest first so newer prints layer on top', () => {
+  const feed = simulatedFeed(15 * 60)
+  const blocks = [block('d', 'AAPL US', at(10, 20), 140_000), block('c', 'AAPL US', at(10, 13), 55_000), block('b', 'AAPL US', at(10, 7), 55_000), block('a', 'AAPL US', at(9, 53), 140_000)]
+  const html = render(<Detail {...props(feed, blocks)} ticker="AAPL US" onClose={() => {}} spikesOn />)
+  const order = [...html.matchAll(/class="vol-spark-block"[^>]*aria-label="AAPL, ([^"]*?) ET,/g)].map(m => m[1])
+  assert.deepEqual(order, ['9:53 AM', '10:07 AM', '10:13 AM', '10:20 AM'])
 })

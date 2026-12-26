@@ -5,6 +5,7 @@
 import type { BlockTrade } from '../../amplify/functions/volume-ingest/blockTrades'
 import { etParts } from '../../amplify/functions/volume-ingest/volumeCore'
 import { fmtTimeET } from '../timelineParts'
+import { HEAT_STEP } from './volumeModel'
 import { advText, blockLabel, blockMs, laneKey, notionalText, poolWord, priceText, sharesText, sideWord } from './timeline/blockModel'
 
 /** Qualifying blocks (size >= minShares) of watchlist tickers, grouped by laneKey, each list oldest first. */
@@ -48,7 +49,17 @@ export function blocksBySlice(list: readonly BlockTrade[], buckets: readonly num
     if (arr) arr.push(b)
     else out.set(s, [b])
   }
+  // Oldest first, so later prints are drawn after (on top of) earlier ones.
+  for (const arr of out.values()) arr.sort((a, b) => blockMs(a) - blockMs(b) || (a.tradeId < b.tradeId ? -1 : a.tradeId > b.tradeId ? 1 : 0))
   return out
+}
+
+/** Horizontal position (%) of a print inside its 15-minute slice [sliceStartMin, sliceStartMin + stepMin), by its
+ *  exact ET minute and seconds. Clamped to 8..92 so an X near the slice start or end stays inside the cell. */
+export function sliceOffsetPct(block: BlockTrade, sliceStartMin: number, stepMin = HEAT_STEP): number {
+  const pct = ((blockMinute(block) - sliceStartMin) / stepMin) * 100
+  if (!Number.isFinite(pct)) return 50
+  return Math.round(Math.min(92, Math.max(8, pct)) * 100) / 100
 }
 
 /** The largest print (by shares) of a slice: the one the slice's X stands for. */
