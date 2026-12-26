@@ -134,3 +134,25 @@ test('Detail with a start after the open: split chart, SPY / sector restart at t
   assert.equal((html.match(/<polyline class="vol-spark-ovl vol-spark-ovl--sector"/g) ?? []).length, 2)
   assert.match(html, /class="viz-sub vol-split-before">Before 11:00 AM: [\d.]+[kKMB]? vs normal [\d.]+[kKMB]?/)
 })
+
+test('Detail: Overlay chips (Sector, SPY, QQQ) render below the sparkline graphic and its legend', () => {
+  for (const since of [undefined, 660] as (number | undefined)[]) {
+    const html = renderToStaticMarkup(<Detail {...props} ticker="AAPL US" onClose={() => {}} spikesOn since={since} tickerSince={{}} onTickerSince={() => {}}
+      overlays={{ sectors, toggles: OVERLAY_DEFAULTS, onToggle: () => {}, metaEnabled: true }} />)
+    const chips = html.indexOf('class="vol-ovl-chips"')
+    const fig = html.indexOf('<figure class="vol-spark')
+    const legend = html.indexOf('vol-spark-legend')
+    const figEnd = html.indexOf('</figure>', fig)
+    assert.ok(fig >= 0 && chips >= 0 && legend > fig, 'chart, legend and chips present (since ' + since + ')')
+    assert.ok(chips > figEnd && chips > legend, 'Overlay chips come after the chart and its legend (since ' + since + ')')
+    assert.equal(html.indexOf('class="vol-ovl-chips"', chips + 1), -1, 'chips rendered once')
+  }
+})
+
+test('sparkline: top inset leaves room for a block X on the highest point', () => {
+  const pts: CurvePoint[] = [{ m: 589, cum: 10, base: 8 }, { m: 600, cum: 40, base: 20 }, { m: 615, cum: 90, base: 35 }]
+  const g = sparkGeometry(pts, [], 320, 120)
+  // largest X is 20px plus a contrast halo reaching ~2.3px past its box: needs >= 12.3px above the point
+  assert.ok(g.yOf(g.maxY) >= 12.5, 'top of chart has room for the X: ' + g.yOf(g.maxY))
+  assert.ok(Math.abs(g.yOf(0) - 116) < 1e-9, 'bottom inset unchanged')
+})

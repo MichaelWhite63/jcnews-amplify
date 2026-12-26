@@ -10,7 +10,7 @@ import { isNewArticle } from '../newArticle'
 import { timeTicks } from '../watchlistViz'
 import { fmtTimeET } from '../WatchlistTimeline'
 import {
-  cumAt, fmtMinEt, fmtRatio, heatCellClass, HEAT_COMPACT_AFTER, HEAT_STEP, latestCurveMin, ratioBuckets, visibleHeatBuckets, sparkGeometry, spikeLabel, SPIKE_FEED, tierOf, TIER_NAME,
+  cumAt, fmtMinEt, fmtRatio, heatCellClass, HEAT_COMPACT_AFTER, HEAT_STEP, latestCurveMin, ratioBuckets, visibleHeatBuckets, sparkGeometry, SPARK_PAD_TOP, spikeLabel, SPIKE_FEED, tierOf, TIER_NAME,
   type CurvePoint, type VolRow, type VolumeAlert,
 } from './volumeModel'
 import type { OverlayPoint } from './volumeOverlay'
@@ -54,7 +54,7 @@ function SplitSpark({ points, spikes, sessionDate, ticker, start, overlays, over
   const maxY = Math.max(1, ...vals.filter(v => Number.isFinite(v)))
   const pad = 4
   const xOf = (m: number) => pad + ((Math.min(CLOSE_MIN, Math.max(OPEN_MIN, m)) - OPEN_MIN) / (CLOSE_MIN - OPEN_MIN)) * (W - 2 * pad)
-  const yOf = (v: number) => H - pad - (Math.max(0, v) / maxY) * (H - 2 * pad)
+  const yOf = (v: number) => H - pad - (Math.max(0, v) / maxY) * (H - pad - SPARK_PAD_TOP)
   const pt = (m: number, v: number) => `${xOf(m).toFixed(1)},${yOf(v).toFixed(1)}`
   const line = (ps: CurvePoint[], k: 'cum' | 'base') => ps.map(p => pt(p.m, p[k])).join(' ')
   const ovl = (ps: OverlayPoint[]) => ps.map(p => pt(p.m, p.v)).join(' ')

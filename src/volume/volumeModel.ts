@@ -913,6 +913,9 @@ export function cumAt(points: CurvePoint[], minuteEt: number): number | null {
   return points[points.length - 1].cum
 }
 
+/** Top inset of the detail sparkline: room for a block X (up to 20px plus its contrast halo) sitting on the highest point. */
+export const SPARK_PAD_TOP = 14
+
 /** SVG geometry for the cumulative-volume-vs-normal sparkline on a fixed 09:30-16:00 axis. */
 export function sparkGeometry(
   points: CurvePoint[], spikes: VolumeAlert[], w: number, h: number, pad = 4,
@@ -921,7 +924,7 @@ export function sparkGeometry(
 ): SparkGeometry & { yOf: (v: number) => number; pt: (m: number, v: number) => string } {
   const maxY = Math.max(1, ...points.map(p => Math.max(p.cum, p.base)), ...extraValues.filter(v => Number.isFinite(v)))
   const xOf = (m: number) => pad + ((Math.min(CLOSE_MIN, Math.max(OPEN_MIN, m)) - OPEN_MIN) / (CLOSE_MIN - OPEN_MIN)) * (w - 2 * pad)
-  const yOf = (v: number) => h - pad - (v / maxY) * (h - 2 * pad)
+  const yOf = (v: number) => h - pad - (v / maxY) * (h - pad - SPARK_PAD_TOP)
   const pt = (m: number, v: number) => `${xOf(m).toFixed(1)},${yOf(v).toFixed(1)}`
   const above: string[] = []
   let run: CurvePoint[] = []

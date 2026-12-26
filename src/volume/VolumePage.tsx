@@ -667,9 +667,9 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
       {overlays && (() => {
         const ov = buildDetailOverlays(ticker, feed, overlays.sectors, overlays.toggles, overlays.metaEnabled, sinceMin)
         return <>
-          <OverlayChips toggles={overlays.toggles} onToggle={overlays.onToggle} />
           <VolumeSparkline points={curve} spikes={row.spikes} sessionDate={feed.state.sessionDate} ticker={displayTicker(ticker)} startMin={sinceMin}
             overlays={ov.lines} overlayLegend={ov.legend} split splitOverlays={ov.splitLines} blocks={myBlocks} blockTicker={displayTicker(ticker)} />
+          <OverlayChips toggles={overlays.toggles} onToggle={overlays.onToggle} />
         </>
       })()}
       {!overlays && <VolumeSparkline points={curve} spikes={row.spikes} sessionDate={feed.state.sessionDate} ticker={displayTicker(ticker)} startMin={sinceMin} blocks={myBlocks} blockTicker={displayTicker(ticker)} />}

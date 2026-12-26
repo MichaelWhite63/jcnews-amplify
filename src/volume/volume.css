@@ -314,7 +314,7 @@
 .vol-key.ovl-spy { color: #c4b5fd; border-top-style: dotted; }
 .vol-key.ovl-qqq { color: #fb923c; }
 .vol-ovl-na { opacity: 0.6; font-style: italic; }
-.vol-ovl-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin: 0.1rem 0 0.35rem; }
+.vol-ovl-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin: 0.35rem 0 0.1rem; }
 .vol-ovl-label { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); margin-right: 0.15rem; }
 .vol-ovl-chip { display: inline-flex; align-items: center; gap: 0.3rem; font: inherit; font-size: 0.75rem; padding: 0.05rem 0.55rem;
   border-radius: 999px; border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); background: transparent; color: var(--text-secondary); cursor: pointer; }
@@ -332,7 +332,7 @@ html:not(.dark) .vol-spark-ovl--sector, :root:not(.dark) .vol-key.ovl-sector { }
 .vol-key.ovl-spy { color: #c4b5fd; border-top-style: dotted; }
 .vol-key.ovl-qqq { color: #fb923c; }
 .vol-ovl-na { opacity: 0.6; font-style: italic; }
-.vol-ovl-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin: 0.1rem 0 0.35rem; }
+.vol-ovl-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin: 0.35rem 0 0.1rem; }
 .vol-ovl-label { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); margin-right: 0.15rem; }
 .vol-ovl-chip { display: inline-flex; align-items: center; gap: 0.3rem; font: inherit; font-size: 0.75rem; padding: 0.05rem 0.55rem;
   border-radius: 999px; border: 1px solid var(--border, rgba(255, 255, 255, 0.18)); background: transparent; color: var(--text-secondary); cursor: pointer; }

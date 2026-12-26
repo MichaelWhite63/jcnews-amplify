@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {
   applyBatch, applySnapshot, barFraction, BAR_BELOW_ONE, chipFor, contrastRatio, cumAt, dayChangeOf, emptyFeed, fmtDayChange, formatTitle, isVolumePageEnabled,
   marketPhase, nextFlag, pruneMarket, ratioBuckets, recomputeFlags, selectRows, sparkGeometry, stableOrder,
-  HEAT_BUCKETS, heatCellClass, latestCurveMin, tierOf, TIER_TEXT, visibleHeatBuckets, titleCount, watchFlaggedCount, type FeedState, type RowQuery, type VolumeAlert,
+  SPARK_PAD_TOP, HEAT_BUCKETS, heatCellClass, latestCurveMin, tierOf, TIER_TEXT, visibleHeatBuckets, titleCount, watchFlaggedCount, type FeedState, type RowQuery, type VolumeAlert,
   type VolumeBatch, type VolumeStatus,
 } from '../volumeModel'
 
@@ -334,7 +334,7 @@ test('spike markers sit on the cumulative curve at the spike minute', () => {
   assert.equal(g.markers[0].x, g.xOf(610))
   assert.equal(g.xOf(570), 4)
   assert.equal(g.xOf(960), 394)
-  assert.equal(g.markers[0].y, 108 - 4 - (200 / 500) * 100, 'y of the interpolated cum at 10:10')
+  assert.equal(g.markers[0].y, 108 - 4 - (200 / 500) * (108 - 4 - SPARK_PAD_TOP), 'y of the interpolated cum at 10:10')
   assert.equal(g.above.length, 1, 'one shaded run where today is above normal')
 })
 
