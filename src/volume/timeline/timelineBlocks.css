@@ -19,6 +19,15 @@
 .tlb-x { display: block; flex: none; overflow: visible; }
 .tlb-x path { fill: none; }
 .tlb-halo { stroke: var(--tlb-lane); stroke-width: 6; stroke-linecap: round; }
+/* Volume page contrast halo: a wide dark outline with a light edge, legible on green / red cells in both themes. */
+.tlb-halo-contrast { stroke: rgba(2, 6, 23, 0.92); stroke-width: 8.5; stroke-linecap: round; paint-order: stroke; }
+.tlb-contrast { filter: drop-shadow(0 0 1px rgba(255, 255, 255, 0.95)) drop-shadow(0 0 0.5px rgba(255, 255, 255, 0.9)); }
+:root.light .tlb-halo-contrast { stroke: rgba(255, 255, 255, 0.95); }
+:root.light .tlb-contrast { filter: drop-shadow(0 0 1px rgba(15, 23, 42, 0.85)); }
+@media (prefers-color-scheme: light) {
+  :root:not(.dark) .tlb-halo-contrast { stroke: rgba(255, 255, 255, 0.95); }
+  :root:not(.dark) .tlb-contrast { filter: drop-shadow(0 0 1px rgba(15, 23, 42, 0.85)); }
+}
 .tlb-stroke { stroke: var(--tlb-side); stroke-width: 2.75; stroke-linecap: round; }
 .tlb-dashed .tlb-stroke { stroke-width: 2.4; stroke-linecap: butt; stroke-dasharray: 30 11 18 11 30 0; }
 /* The button is as big as its X, so close neighbours and the dot under a raised X stay clickable. */

@@ -929,6 +929,7 @@ function App() {
                 loadTickerNews={loadTickerNewsForVolume}
                 onOpenNews={(t) => runSearch(t)}
                 focusTicker={volumeFocus}
+                blocks={blockTrades}
                 focusSeq={volumeFocusSeq}
                 onFocusHandled={() => setVolumeFocus(null)}
                 fetchSecurityMeta={fetchSecurityMeta}

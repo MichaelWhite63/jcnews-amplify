@@ -25,6 +25,10 @@ import { dayChangeNow, preMarketPriceFor, preMarketRunning } from './preMarketPr
 import { TREND_ARROW, TREND_NAME, trendMinute, volumeTrend, type VolumeTrend } from './volumeTrend'
 import '../watchlistViz.css'
 import './volume.css'
+import type { BlockTrade } from '../../amplify/functions/volume-ingest/blockTrades'
+import { BlockLegend, BlockX } from './timeline/BlockX'
+import { DEFAULT_MIN_BLOCK, laneKey, MIN_BLOCKS, poolWord, priceText, sharesText, sideWord, type MinBlock } from './timeline/blockModel'
+import { blockDetailLabel, blocksByTicker, tickerBlocks } from './volumeBlocks'
 
 export interface VolumePageProps {
   feed: VolumeFeed
@@ -44,6 +48,8 @@ export interface VolumePageProps {
   onFocusHandled: () => void
   /** getSecurityMeta (same helper Sector Map uses): ticker -> sector for the detail chart's sector overlay. */
   fetchSecurityMeta?: FetchSecurityMeta
+  /** Today's block trades of the watchlist (App: useBlockTrades(interestTickers)); null while there is no block data. */
+  blocks?: BlockTrade[] | null
 }
 
 const SCOPES: [Scope, string][] = [['watchlist', 'Watchlist'], ['market', 'Market']]
@@ -238,6 +244,10 @@ function rowLabel(r: VolRow, displayTicker: (t: string) => string, sig: NewsVolS
 export default function VolumePage(p: VolumePageProps) {
   const { feed, nowMs, displayTicker } = p
   const [scope, setScope] = useSavedSetting<Scope>('volume.scope', ids(SCOPES), 'watchlist')
+  // Same saved setting as the Watchlist Timeline's Min block, so both screens agree.
+  const [minBlock, setMinBlock] = useSavedSetting<MinBlock>('watchlistTimelineMinBlock', MIN_BLOCKS.map(([v]) => v), DEFAULT_MIN_BLOCK)
+  const blocksByKey = useMemo(() => blocksByTicker(p.blocks, feed.watch, Number(minBlock)), [p.blocks, feed.watch, minBlock])
+  const blocksWatch = useMemo(() => new Set([...feed.watch].map(laneKey)), [feed.watch])
   const [news, setNews] = useSavedSetting<NewsFilter>('volume.news', ids(NEWS), 'any')
   const [sort, setSort] = useSavedSetting<SortKey>('volume.sort', ids(SORTS), 'ratio')
   const [search, setSearch] = useState('')
@@ -392,6 +402,7 @@ export default function VolumePage(p: VolumePageProps) {
         <Segmented label="News" options={NEWS} value={news} onChange={setNews} />
         <Segmented label="Sort" options={SORTS} value={sort} onChange={setSort} />
         <SinceControl value={since} onChange={setSince} />
+        <Segmented label="Blocks" options={MIN_BLOCKS} value={minBlock} onChange={setMinBlock} />
         <label className="viz-ctl">
           <span className="viz-ctl-label">Find</span>
           <input className="vol-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Ticker" aria-label="Find ticker" />
@@ -435,7 +446,12 @@ export default function VolumePage(p: VolumePageProps) {
                 const sig = newsVolSignal(r, recentNews, feed, nowMs)
                 const ses = sessionNewsSignal(r.ticker, sessionNews, feed, nowMs, r.ratio)
                 return { thin: r.thin, solid: !!sig || r.signal === 'newsvol', solidTitle: sig?.title, news: r.news, headline: r.alert?.newsHeadline ?? undefined, level: ses?.level ?? null, levelTitle: ses?.title }
-              }} />
+              }} blocksByKey={p.blocks ? blocksByKey : undefined} blocksWatch={blocksWatch} />
+              {p.blocks && (
+                <div className="viz-legend vol-block-legend tlb" aria-label="Block trade marks">
+                  <BlockLegend />
+                </div>
+              )}
             </section>
           )}
           {scope === 'market' && (
@@ -472,7 +488,7 @@ export default function VolumePage(p: VolumePageProps) {
         </div>
 
         <aside className="viz-side vol-side">
-          {selected ? <Detail key={selected} ticker={selected} {...p} onClose={() => setSelected(null)} spikesOn={true} recentNews={recentNews} since={since}
+          {selected ? <Detail key={selected} ticker={selected} {...p} onClose={() => setSelected(null)} spikesOn={true} recentNews={recentNews} since={since} blocks={p.blocks} minBlock={minBlock}
             tickerSince={tickerSince} onTickerSince={setTickerOverride}
             overlays={{ sectors, toggles: ovlToggles, onToggle: toggleOverlay, metaEnabled: !!p.fetchSecurityMeta }} />
             : <><h3>Details</h3><p className="viz-sub">Select a row for its volume curve, crossing times and news. Use the arrow keys to move between rows.</p></>}
@@ -577,12 +593,13 @@ function OverlayChips({ toggles, onToggle }: { toggles: OverlayToggles; onToggle
 }
 
 /** Detail pane for one ticker (exported for the render test). */
-export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, renderStory, loadTickerNews, onOpenNews, onClose, spikesOn, recentNews, since: sinceProp, tickerSince, onTickerSince, overlays }: VolumePageProps & {
+export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, renderStory, loadTickerNews, onOpenNews, onClose, spikesOn, recentNews, since: sinceProp, tickerSince, onTickerSince, overlays, blocks, minBlock = DEFAULT_MIN_BLOCK }: VolumePageProps & {
   ticker: string; onClose: () => void; spikesOn: boolean; recentNews?: NewsByTicker; since?: VolumeSince
   /** Per-ticker start times and the setter (null: back to Default). Without the setter no Start time control is shown. */
   tickerSince?: TickerSinceMap; onTickerSince?: (ticker: string, value: VolumeSince | null) => void
   /** Benchmark overlays (Volume page only; absent = chart as before). */
   overlays?: { sectors: ReadonlyMap<string, string>; toggles: OverlayToggles; onToggle: (k: OverlayKey) => void; metaEnabled: boolean }
+  blocks?: BlockTrade[] | null; minBlock?: MinBlock
 }) {
   const globalSince = sinceProp ?? 'open'
   const resolved = resolveTickerSince(ticker, globalSince, tickerSince)
@@ -592,6 +609,9 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
   const sinceText = sinceLabel(since, sinceMin)
   const row = buildRow(feed.state, ticker, feed.watch, spikesOn ? spikesByTicker(feed.state.spikes) : new Map(), sinceMin)
   const curve = feed.state.curves.get(ticker) ?? []
+  // Block trades: watchlist tickers only, at or above the Blocks threshold.
+  const myBlocks = blocks && feed.watch.has(ticker) ? tickerBlocks(blocks, ticker, feed.watch, Number(minBlock)) : []
+  const blocksApply = !!blocks && feed.watch.has(ticker)
   // The chart always draws the full day (09:30 on); a start after the open is shown as a vertical line on it.
   // The numbers below stay measured from the effective start time.
   const sig = recentNews ? newsVolSignal(row, recentNews, feed, nowMs) : null
@@ -649,10 +669,32 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
         return <>
           <OverlayChips toggles={overlays.toggles} onToggle={overlays.onToggle} />
           <VolumeSparkline points={curve} spikes={row.spikes} sessionDate={feed.state.sessionDate} ticker={displayTicker(ticker)} startMin={sinceMin}
-            overlays={ov.lines} overlayLegend={ov.legend} split splitOverlays={ov.splitLines} />
+            overlays={ov.lines} overlayLegend={ov.legend} split splitOverlays={ov.splitLines} blocks={myBlocks} blockTicker={displayTicker(ticker)} />
         </>
       })()}
-      {!overlays && <VolumeSparkline points={curve} spikes={row.spikes} sessionDate={feed.state.sessionDate} ticker={displayTicker(ticker)} startMin={sinceMin} />}
+      {!overlays && <VolumeSparkline points={curve} spikes={row.spikes} sessionDate={feed.state.sessionDate} ticker={displayTicker(ticker)} startMin={sinceMin} blocks={myBlocks} blockTicker={displayTicker(ticker)} />}
+      {blocksApply && (
+        <div className="vol-blocks-today tlb">
+          <h4>Blocks today{myBlocks.length ? ' (' + myBlocks.length + ')' : ''}</h4>
+          {myBlocks.length === 0 ? (
+            <p className="viz-sub">No block trades{Number(minBlock) > 0 ? ' of ' + MIN_BLOCKS.find(([v]) => v === minBlock)![1].replace('≥ ', '') + ' or more' : ''} today.</p>
+          ) : (
+            <ul className="vol-blocks-list">
+              {myBlocks.map(b => (
+                <li key={b.tradeId} title={blockDetailLabel(b, displayTicker(ticker))}>
+                  <BlockX block={b} contrast />
+                  <span>{fmtTimeET(Date.parse(b.timestamp))} ET</span>
+                  <span>{sharesText(b.size)}</span>
+                  <span>{priceText(b.price)}</span>
+                  <span>{sideWord(b)}</span>
+                  <span>{poolWord(b)}</span>
+                  <span>{b.pctAdv == null ? '' : (b.pctAdv < 0.1 ? b.pctAdv.toFixed(3) : b.pctAdv.toFixed(1)) + '% ADV'}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
       <p className="viz-sub">
         {sinceMin === null ? <>
           {crossed.length ? `Crossed ${crossed.join(', ')} ET.` : 'Has not crossed 1.2x today.'}

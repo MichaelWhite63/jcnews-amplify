@@ -9,7 +9,7 @@ import { EmptyFeed, FILTERS, fmtTimeET, LEVEL_CLASS, Segmented, useSavedWindow, 
 import { shownMs, timeTicks, type LevelFilter } from '../../watchlistViz'
 import { useSavedSetting } from '../useSavedSetting'
 import type { VolumeFeed } from '../useVolumeFeed'
-import { BlockX } from './BlockX'
+import { BlockLegend, BlockX } from './BlockX'
 import {
   blockKey, blockLabel, blockMs, buildTimelineLanes, clusterOf, DEFAULT_LAYERS, DEFAULT_MIN_BLOCK, firstMarkMs, LAYERS,
   MIN_BLOCKS, newsKey, type TimelineLane,
@@ -125,11 +125,7 @@ export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTi
         <span><i className="viz-dot low" />Low</span>
         <span><i className="viz-dot mid viz-pulse" />New (last 2 min)</span>
         <span><i className="viz-dot low viz-ring" />Selected story, in every lane it is tagged to</span>
-        <span><BlockX block={{ side: 'buy', isDarkPool: false, size: 50_000 }} />Buy, lit</span>
-        <span><BlockX block={{ side: 'buy', isDarkPool: true, size: 50_000 }} />Buy, dark pool</span>
-        <span><BlockX block={{ side: 'sell', isDarkPool: false, size: 50_000 }} />Sell (dashed = dark pool)</span>
-        <span><BlockX block={{ side: 'unknown', isDarkPool: false, size: 50_000 }} />Midpoint / unknown side</span>
-        <span>X size = shares</span>
+        <BlockLegend />
       </div>
 
       <div className="tlb-layout">

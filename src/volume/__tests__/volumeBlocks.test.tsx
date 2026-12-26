@@ -1,0 +1,126 @@
+// Volume page: block trade X marks (watchlist tickers only) on Ratio by time of day, the detail chart and Blocks today.
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { buildUniverse, DetectorSim, generateSpikes } from '../../../amplify/scripts/volume/fakeModel'
+import { etToUtcMs } from '../../../amplify/functions/volume-ingest/volumeCore'
+import type { BlockTrade } from '../../../amplify/functions/volume-ingest/blockTrades'
+import type { VolumeFeed } from '../useVolumeFeed'
+import VolumePage, { Detail, type VolumePageProps } from '../VolumePage'
+import { applyBatch, emptyFeed, marketPhase, pruneMarket, recomputeFlags, selectHeatmapRows, selectRows, type RowQuery } from '../volumeModel'
+import { blocksBySlice, blocksByTicker, largestBlock, sliceOf } from '../volumeBlocks'
+
+const DATE = '2026-12-11'
+const at = (h: number, m: number, s = 0) => new Date(etToUtcMs(DATE, h * 60 + m) + s * 1000).toISOString()
+const watchNames = ['U', 'QDEL', 'IMMR', 'EPRT', 'MUSA', 'YUM', 'AAPL', 'NVDA', 'TSLA', 'AMD', 'KO', 'BA']
+const watch = new Set(watchNames.map(n => n + ' US'))
+function simulatedFeed(untilMinute: number): VolumeFeed {
+  const universe = buildUniverse({ size: 300, seed: 7, scenario: 'normal', include: watch })
+  const sim = new DetectorSim({ date: DATE, scenario: 'normal', universe, spikes: generateSpikes(DATE, universe, 60, 7) })
+  const s = emptyFeed()
+  s.loaded = true
+  let last = 0
+  for (let m = 585; m <= untilMinute; m++) {
+    last = etToUtcMs(DATE, m)
+    applyBatch(s, sim.poll(last, watch), last)
+    recomputeFlags(s, watch)
+    pruneMarket(s, watch)
+  }
+  return {
+    enabled: true, version: 1, state: s, watch, phase: marketPhase(s, last + 5000),
+    flaggedWatchCount: 0, titleCount: 0, crossSeq: 0, lastCrossed: [], error: null, transportKind: 'dev',
+  } as unknown as VolumeFeed
+}
+const block = (id: string, ticker: string, iso: string, size: number, o: Partial<BlockTrade> = {}): BlockTrade => ({
+  tradeId: id, ticker, timestamp: iso, size, price: 180.4, notional: size * 180.4, exchange: 12, isDarkPool: false, conditions: null,
+  pctAdv: 1.2, source: 'test', session: 'rth', side: 'buy', sideMethod: 'nbbo', correction: null, ...o,
+} as BlockTrade)
+
+function render(el: React.ReactElement, store = new Map<string, string>()) {
+  ;(globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: () => {} }
+  try { return renderToStaticMarkup(el) } finally { delete (globalThis as any).localStorage }
+}
+import type React from 'react'
+const props = (feed: VolumeFeed, blocks: BlockTrade[] | null): VolumePageProps => ({
+  feed, nowMs: etToUtcMs(DATE, 15 * 60), displayTicker: t => t.replace(/ US$/, ''), interestFeed: [],
+  renderStory: () => null, loadTickerNews: async () => [], onOpenNews: () => {}, focusTicker: null, onFocusHandled: () => {}, blocks,
+})
+const heatRow = (html: string, t: string) => html.split(/<div class="vol-heat-row vol-heat-pick[^"]*"[^>]*>/).slice(1)
+  .find(p => p.startsWith('<span class="vol-heat-tk">' + t + '</span>')) ?? ''
+
+test('slice bucketing: 15-minute ET slices, early prints in the first slice, largest print picked', () => {
+  assert.equal(sliceOf(Date.parse(at(9, 31)), 585), 585)
+  assert.equal(sliceOf(Date.parse(at(10, 2)), 585), 600)
+  assert.equal(sliceOf(Date.parse(at(10, 0)), 585), 600)
+  const list = [block('a', 'KO US', at(10, 1), 60_000), block('b', 'KO US', at(10, 12), 240_000), block('c', 'KO US', at(11, 0), 30_000)]
+  const m = blocksBySlice(list, [585, 600, 615, 630, 645, 660])
+  assert.deepEqual([...m.keys()], [600, 660])
+  assert.equal(largestBlock(m.get(600)!).tradeId, 'b')
+  const grouped = blocksByTicker([...list, block('d', 'ZZZZ US', at(10, 3), 90_000), block('e', 'KO US', at(10, 4), 20_000)], watch, 50_000)
+  assert.deepEqual(grouped.get('KO US')!.map(b => b.tradeId), ['a', 'b'], 'non-watchlist and small prints dropped')
+  assert.equal(grouped.has('ZZZZ US'), false)
+})
+
+test('heatmap: X on slices with blocks (largest print, contrast halo), all blocks in the tooltip, legend beneath; watchlist only', () => {
+  const feed = simulatedFeed(15 * 60)
+  const q: RowQuery = { scope: 'watchlist', show: 'all', spikes: 'on', news: 'any', sort: 'ratio', search: '', marketLimit: 100 }
+  const sel = selectRows(feed.state, feed.watch, q)
+  const heat = selectHeatmapRows(sel.rows, sel.quiet, feed.state.curves)
+  assert.ok(heat.length >= 1)
+  const tk = heat[0].ticker
+  const blocks = [
+    block('a', tk, at(10, 1), 60_000), block('b', tk, at(10, 12), 240_000, { side: 'sell', isDarkPool: true }),
+    block('c', tk, at(11, 5), 30_000),
+    block('z', 'ZZZZ US', at(10, 3), 500_000),
+  ]
+  const html = render(<VolumePage {...props(feed, blocks)} />)
+  const row = heatRow(html, tk.replace(' US', ''))
+  assert.ok(row, 'row in heatmap')
+  const cells = row.split('<span class="vol-heat-cell').slice(1)
+  const withX = cells.filter(c => c.includes('tlb-x'))
+  assert.equal(withX.length, 1, 'only the 10:00 slice has qualifying blocks (11:05 print is 30k < 50k)')
+  assert.match(withX[0], /tlb-contrast/, 'contrast halo')
+  assert.match(withX[0], /tlb-sell tlb-contrast tlb-dashed/, 'largest print (240k sell, dark pool) drawn')
+  assert.match(withX[0], /width="17"/, "4-step size for 240k shares")
+  assert.match(withX[0], /2 blocks:/)
+  assert.ok(withX[0].includes('60,000 shares') && withX[0].includes('240,000 shares'))
+  assert.match(withX[0], /10:00\u201310:15 ET: [\d.]+x/, 'existing ratio info kept')
+  const legendAt = html.indexOf('vol-block-legend')
+  assert.ok(legendAt > html.indexOf('Ratio by time of day'), 'legend after the heatmap')
+  for (const s of ['Buy, lit', 'Buy, dark pool', 'Sell (dashed = dark pool)', 'Midpoint / unknown side', 'X size = shares']) assert.ok(html.slice(legendAt).includes(s), s)
+  const none = render(<VolumePage {...props(feed, null)} />)
+  assert.ok(!none.includes('tlb-x') && !none.includes('vol-block-legend'), 'no block data: no marks, no legend')
+})
+
+test('Blocks threshold: defaults to 50k, saved 25k shows a 25k print; toolbar control present', () => {
+  const feed = simulatedFeed(15 * 60)
+  const sel = selectRows(feed.state, feed.watch, { scope: 'watchlist', show: 'all', spikes: 'on', news: 'any', sort: 'ratio', search: '', marketLimit: 100 })
+  const tk = selectHeatmapRows(sel.rows, sel.quiet, feed.state.curves)[0].ticker
+  const blocks = [block('c', tk, at(11, 5), 30_000)]
+  const def = render(<VolumePage {...props(feed, blocks)} />)
+  assert.match(def, /aria-label="Blocks"/)
+  assert.match(def, /aria-pressed="true"[^>]*>\u2265 50k sh</)
+  assert.ok(!heatRow(def, tk.replace(' US', '')).includes('tlb-x'), '30k hidden at 50k')
+  const low = render(<VolumePage {...props(feed, blocks)} />, new Map([['watchlistTimelineMinBlock', '25000']]))
+  assert.ok(heatRow(low, tk.replace(' US', '')).includes('tlb-x'), '30k shown at 25k')
+})
+
+test('Detail: chart plots each block at its time with a contrast halo, and Blocks today lists them newest first', () => {
+  const feed = simulatedFeed(15 * 60)
+  const tk = 'KO US'
+  const blocks = [block('a', tk, at(10, 1, 30), 60_000), block('b', tk, at(13, 12), 240_000, { side: 'sell' }), block('c', tk, at(11, 5), 30_000)]
+  const html = render(<Detail {...props(feed, blocks)} ticker={tk} onClose={() => {}} spikesOn />)
+  assert.equal((html.match(/class="vol-spark-block"/g) ?? []).length, 2)
+  assert.match(html, /class="vol-spark-block"[^>]*aria-label="KO, 10:01 AM ET, buy block, 60,000 shares at \$180.40, lit, \$10.8M, 1.2% of ADV"/)
+  assert.match(html, /tlb-contrast/)
+  const list = html.slice(html.indexOf('Blocks today'))
+  assert.match(html, /Blocks today \(2\)/)
+  assert.ok(list.indexOf('1:12 PM ET') < list.indexOf('10:01 AM ET'), 'newest first')
+  assert.ok(!list.includes('30,000 shares'), '30k below 50k')
+  const low = render(<Detail {...props(feed, blocks)} ticker={tk} onClose={() => {}} spikesOn minBlock="25000" />)
+  assert.equal((low.match(/class="vol-spark-block"/g) ?? []).length, 3)
+  const empty = render(<Detail {...props(feed, [])} ticker={tk} onClose={() => {}} spikesOn />)
+  assert.match(empty, /Blocks today<\/h4><p class="viz-sub">No block trades of 50k sh or more today.<\/p>/)
+  const other = render(<Detail {...props(feed, blocks)} ticker="ZZZZ US" onClose={() => {}} spikesOn />)
+  assert.ok(!other.includes('Blocks today'), 'non-watchlist ticker: no blocks section')
+})

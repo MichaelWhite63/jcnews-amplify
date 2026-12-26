@@ -1,11 +1,16 @@
 // Hand-built SVG/CSS pieces of the Volume page: sparkline, ratio-by-time heatmap, spike feed (sections 2.3, 2.10).
 import type { CSSProperties } from 'react'
+import type { BlockTrade } from '../../amplify/functions/volume-ingest/blockTrades'
+import { BlockX } from './timeline/BlockX'
+import { laneKey, xSize } from './timeline/blockModel'
+import { blockDetailLabel, blockMinute, blocksBySlice, largestBlock, sliceTitle } from './volumeBlocks'
+import './timeline/timelineBlocks.css'
 import { CLOSE_MIN, etParts, etToUtcMs, OPEN_MIN } from '../../amplify/functions/volume-ingest/volumeCore'
 import { isNewArticle } from '../newArticle'
 import { timeTicks } from '../watchlistViz'
 import { fmtTimeET } from '../WatchlistTimeline'
 import {
-  fmtMinEt, fmtRatio, heatCellClass, HEAT_COMPACT_AFTER, HEAT_STEP, latestCurveMin, ratioBuckets, visibleHeatBuckets, sparkGeometry, spikeLabel, SPIKE_FEED, tierOf, TIER_NAME,
+  cumAt, fmtMinEt, fmtRatio, heatCellClass, HEAT_COMPACT_AFTER, HEAT_STEP, latestCurveMin, ratioBuckets, visibleHeatBuckets, sparkGeometry, spikeLabel, SPIKE_FEED, tierOf, TIER_NAME,
   type CurvePoint, type VolRow, type VolumeAlert,
 } from './volumeModel'
 import type { OverlayPoint } from './volumeOverlay'
@@ -33,9 +38,10 @@ export interface SparkNews { flags: SparkFlag[]; bandFrom: number | null }
  * Split detail chart (Volume page only): left of the start line, volume traded before the start (dimmed); right of it,
  * volume traded after the start, both curves restarting at 0. One shared Y scale.
  */
-function SplitSpark({ points, spikes, sessionDate, ticker, start, overlays, overlayLegend, splitOverlays }: {
+function SplitSpark({ points, spikes, sessionDate, ticker, start, overlays, overlayLegend, splitOverlays, blocks, blockTicker }: {
   points: CurvePoint[]; spikes: VolumeAlert[]; sessionDate: string | null; ticker: string; start: number
   overlays?: SparkOverlay[]; overlayLegend?: SparkLegendItem[]; splitOverlays?: SplitOverlay[]
+  blocks?: readonly BlockTrade[]; blockTicker?: string
 }) {
   const split = splitCurveAtStart(points, start)!
   const drawn = (overlays ?? []).filter(o => o.points.length >= 2)
@@ -127,6 +133,12 @@ function SplitSpark({ points, spikes, sessionDate, ticker, start, overlays, over
             <title>{spikeLabel(m.spike)}</title>
           </g>
         ))}
+        <SparkBlocks marks={(blocks ?? []).flatMap(b => {
+          const m = blockMinute(b)
+          if (m < OPEN_MIN || m > CLOSE_MIN) return []
+          const y = m < start ? interp(split.left, Math.max(m, split.left[0]?.m ?? m)) : interp(split.right, m)
+          return [{ b, x: xOf(m), y: yOf(y), label: blockDetailLabel(b, blockTicker ?? ticker) }]
+        })} />
         {leftW >= 16 && <text className="vol-spark-zero-label" x={2} y={(y0 - 2.5).toFixed(1)}>0</text>}
         {callout && (
           <g className="vol-spark-callout" aria-hidden="true">
@@ -158,7 +170,32 @@ function SplitSpark({ points, spikes, sessionDate, ticker, start, overlays, over
  * (Watchlist Heatmap III only) adds story flags and a band; absent, the markup is exactly as before. `split` (Volume
  * page detail only) splits the chart at a start after the open into before-start and after-start (restarting at 0).
  */
-export function VolumeSparkline({ points, spikes, sessionDate, ticker, news, startMin = null, overlays, overlayLegend, split = false, splitOverlays }: {
+/** Marks for blocks printed between 09:30 and 16:00 ET, on the cumulative curve at the print minute. */
+function sparkBlockMarks(blocks: readonly BlockTrade[] | undefined, ticker: string, points: CurvePoint[], xOf: (m: number) => number, yOf: (v: number) => number) {
+  return (blocks ?? []).flatMap(b => {
+    const m = blockMinute(b)
+    if (m < OPEN_MIN || m > CLOSE_MIN) return []
+    return [{ b, x: xOf(m), y: yOf(cumAt(points, m) ?? 0), label: blockDetailLabel(b, ticker) }]
+  })
+}
+
+/** Block trade X marks on the detail chart: nested <svg> centred on (x, y), with the contrast halo and a hover title. */
+function SparkBlocks({ marks }: { marks: { b: BlockTrade; x: number; y: number; label: string }[] }) {
+  return <>
+    {marks.map(({ b, x, y, label }) => {
+      const size = xSize(b.size)
+      return (
+        <svg key={b.tradeId} className="vol-spark-block" x={(x - size / 2).toFixed(1)} y={(y - size / 2).toFixed(1)} width={size} height={size}
+          viewBox={`0 0 ${size} ${size}`} overflow="visible" role="img" aria-label={label}>
+          <title>{label}</title>
+          <BlockX block={b} size={size} contrast />
+        </svg>
+      )
+    })}
+  </>
+}
+
+export function VolumeSparkline({ points, spikes, sessionDate, ticker, news, startMin = null, overlays, overlayLegend, split = false, splitOverlays, blocks, blockTicker }: {
   points: CurvePoint[]; spikes: VolumeAlert[]; sessionDate: string | null; ticker: string; news?: SparkNews
   /** Volume page detail: the row's effective start time (minute ET) when it is after the open. Draws a vertical
    *  start line with its time, and dims the part of the day before it. null / open: no marker. */
@@ -171,12 +208,15 @@ export function VolumeSparkline({ points, spikes, sessionDate, ticker, news, sta
   split?: boolean
   /** Volume page detail only, with split: right-section overlays (period ratio x normal since the start). */
   splitOverlays?: SplitOverlay[]
+  /** Block trades of this ticker (already filtered by the Blocks threshold), plotted at their print time. */
+  blocks?: readonly BlockTrade[]
+  blockTicker?: string
 }) {
   if (points.length < 2) return <p className="viz-sub">Not enough data yet for a volume curve.</p>
   const start0 = startMin !== null && startMin > OPEN_MIN && startMin < CLOSE_MIN ? startMin : null
   if (split && start0 !== null && canSplitChart(points, start0)) {
     return <SplitSpark points={points} spikes={spikes} sessionDate={sessionDate} ticker={ticker} start={start0}
-      overlays={overlays} overlayLegend={overlayLegend} splitOverlays={splitOverlays} />
+      overlays={overlays} overlayLegend={overlayLegend} splitOverlays={splitOverlays} blocks={blocks} blockTicker={blockTicker} />
   }
   if (points.length < 2) return <p className="viz-sub">Not enough data yet for a volume curve.</p>
   const drawn = (overlays ?? []).filter(o => o.points.length >= 2)
@@ -218,6 +258,7 @@ export function VolumeSparkline({ points, spikes, sessionDate, ticker, news, sta
             <title>{spikeLabel(m.spike)}</title>
           </g>
         ))}
+        <SparkBlocks marks={sparkBlockMarks(blocks, blockTicker ?? ticker, points, m => g.xOf(m), v => g.yOf(v))} />
         {news?.flags.map(f => {
           const x = g.xOf(f.m).toFixed(1)
           return (
@@ -273,7 +314,11 @@ export function NewsBadges({ thin, level, levelTitle, solid, solidTitle, news }:
  *  Columns: TICKER, RATIO and CHG (same values, format and colors as the rows at the top of the page), the slices up to
  *  30 minutes after the current bucket (visibleHeatBuckets), then NEWS on the right (same badges as the top rows).
  *  Spike cells (>= 1.2x) are green / red by the stock's day change (CHG), lighter for smaller spikes, darker for larger. */
-export function VolumeHeatmap({ rows, curves, displayTicker, onSelect, selected, pctOf, trendOf, newsOf }: {
+export function VolumeHeatmap({ rows, curves, displayTicker, onSelect, selected, pctOf, trendOf, newsOf, blocksByKey, blocksWatch }: {
+  /** Block trades (watchlist tickers only) by laneKey, oldest first: a slice with blocks gets an X for its largest print. */
+  blocksByKey?: ReadonlyMap<string, BlockTrade[]>
+  /** Watchlist tickers (laneKey): only these rows get block marks. */
+  blocksWatch?: ReadonlySet<string>
   rows: VolRow[]; curves: Map<string, CurvePoint[]>; displayTicker: (t: string) => string; onSelect: (t: string) => void
   /** Ticker shown in the detail panel: its row gets the same selected highlight as the bullet-bar rows. */
   selected?: string | null
@@ -321,10 +366,20 @@ export function VolumeHeatmap({ rows, curves, displayTicker, onSelect, selected,
             </span>
             <span className={'vol-heat-chg vol-chg ' + (chgKnown ? (pct! >= 0 ? 'vol-up' : 'vol-down') : 'vol-chg--none')}
               aria-label={chgKnown ? 'Price change ' + chgText : 'Price change not available'}>{chgText}</span>
-            {cells.map((v, i) => (
-              <span key={buckets[i]} className={'vol-heat-cell ' + heatCellClass(v, pct)}
-                title={v === null ? undefined : displayTicker(r.ticker) + ' ' + label(buckets[i]) + '\u2013' + label(buckets[i] + HEAT_STEP) + ' ET: ' + fmtRatio(v) + ' (' + TIER_NAME[tierOf(v)] + ')'} />
-            ))}
+            {cells.map((v, i) => {
+              const base = v === null ? undefined : displayTicker(r.ticker) + ' ' + label(buckets[i]) + '\u2013' + label(buckets[i] + HEAT_STEP) + ' ET: ' + fmtRatio(v) + ' (' + TIER_NAME[tierOf(v)] + ')'
+              const k = laneKey(r.ticker)
+              const mine = blocksByKey && (!blocksWatch || blocksWatch.has(k)) ? blocksByKey.get(k) : undefined
+              const inSlice = mine ? blocksBySlice(mine, buckets).get(buckets[i]) : undefined
+              if (!inSlice || !inSlice.length) return <span key={buckets[i]} className={'vol-heat-cell ' + heatCellClass(v, pct)} title={base} />
+              const top = largestBlock(inSlice)
+              return (
+                <span key={buckets[i]} className={'vol-heat-cell vol-heat-block ' + heatCellClass(v, pct)}
+                  title={sliceTitle(base, displayTicker(r.ticker), buckets[i], inSlice)}>
+                  <BlockX block={top} contrast />
+                </span>
+              )
+            })}
             <span className="vol-heat-news vol-newscol" title={n?.headline}>
               {n && <NewsBadges thin={n.thin} level={n.level} levelTitle={n.levelTitle} solid={n.solid} solidTitle={n.solidTitle} news={n.news} />}
             </span>
