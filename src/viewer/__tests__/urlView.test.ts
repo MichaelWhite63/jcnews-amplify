@@ -16,6 +16,7 @@ test('?view= aliases for the other main views; missing or unknown -> Equity News
   assert.equal(viewFromParam('sector', true), 'sector_map')
   assert.equal(viewFromParam('sector_map', true), 'sector_map')
   assert.equal(viewFromParam('heatmap', true), 'watchlist_heatmap3')
+  assert.equal(viewFromParam('usage', true), 'usage')
   assert.equal(viewFromSearch('?ticker=AMZN+US', true), 'db')
   assert.equal(viewFromParam('bogus', true), 'db')
   assert.equal(viewFromParam('<script>', true), 'db')

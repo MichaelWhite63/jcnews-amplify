@@ -9,6 +9,7 @@
     "test:news": "node --import tsx --test functions/news-query/__tests__/*.test.ts",
     "test:valkey": "node --import tsx --test functions/valkey-query/__tests__/*.test.ts",
     "test:volume": "node --import tsx --test functions/volume-ingest/__tests__/*.test.ts scripts/volume/__tests__/*.test.ts volume/__tests__/*.test.ts",
+    "test:usage": "node --import tsx --test functions/usage-query/__tests__/*.test.ts usage/__tests__/*.test.ts",
     "volume:publish": "tsx scripts/volume/publish-detector.ts",
     "volume:watchlist": "tsx scripts/volume/watchlist-consumer.ts"
   },

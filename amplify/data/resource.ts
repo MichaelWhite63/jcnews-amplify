@@ -4,6 +4,7 @@ import { valkeyQuery } from '../functions/valkey-query/resource';
 import { accessExchange } from '../functions/access-exchange/resource';
 import { accessAuthorizer } from '../functions/access-authorizer/resource';
 import { volumeIngest } from '../functions/volume-ingest/resource';
+import { usageQuery } from '../functions/usage-query/resource';
 import { parseDuration } from '../functions/access-shared/config';
 
 /**
@@ -472,6 +473,74 @@ export const schema = a.schema({
     .returns(a.ref('SignalTrialResult'))
     .authorization((allow) => [allow.custom()])
     .handler(a.handler.function(volumeIngest)),
+
+  // ── Usage tracking (docs/usage/USAGE_DASHBOARD.md). Session identity only; admin allowlist on the dashboard. ──
+  UsageAck: a.customType({
+    ok: a.boolean().required(),
+  }),
+
+  UsageAccess: a.customType({
+    admin: a.boolean().required(),
+  }),
+
+  UsageScreenStat: a.customType({
+    screen:    a.string().required(),
+    opens:     a.integer().required(),
+    visibleMs: a.float().required(),
+    lastAt:    a.float(),
+  }),
+
+  UsageUser: a.customType({
+    personId:  a.integer().required(),
+    email:     a.string().required(),
+    lastAt:    a.float().required(),
+    opens:     a.integer().required(),
+    visibleMs: a.float().required(),
+    screens:   a.ref('UsageScreenStat').array(),
+  }),
+
+  UsageScreenTotal: a.customType({
+    screen:    a.string().required(),
+    opens:     a.integer().required(),
+    visibleMs: a.float().required(),
+    users:     a.integer().required(),
+  }),
+
+  UsageDashboard: a.customType({
+    from:        a.string().required(),
+    to:          a.string().required(),
+    generatedAt: a.float().required(),
+    users:       a.ref('UsageUser').array(),
+    screens:     a.ref('UsageScreenTotal').array(),
+  }),
+
+  recordUsageEvent: a
+    .mutation()
+    .arguments({
+      eventId:   a.string().required(),
+      screen:    a.string().required(),
+      kind:      a.string().required(),
+      visibleMs: a.float(),
+    })
+    .returns(a.ref('UsageAck'))
+    .authorization((allow) => [allow.custom()])
+    .handler(a.handler.function(usageQuery)),
+
+  getUsageAccess: a
+    .query()
+    .returns(a.ref('UsageAccess'))
+    .authorization((allow) => [allow.custom()])
+    .handler(a.handler.function(usageQuery)),
+
+  getUsageDashboard: a
+    .query()
+    .arguments({
+      from: a.string(),
+      to:   a.string(),
+    })
+    .returns(a.ref('UsageDashboard'))
+    .authorization((allow) => [allow.custom()])
+    .handler(a.handler.function(usageQuery)),
 });
 
 export type Schema = ClientSchema<typeof schema>;
