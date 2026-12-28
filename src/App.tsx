@@ -31,6 +31,8 @@ import { useVolumeFeed } from './volume/useVolumeFeed'
 import { appsyncSignalLoader, devSignalLoader, useSignalTrial } from './volume/signals/useSignalTrial'
 import { appsyncTransport, devTransport } from './volume/volumeTransport'
 import { consensusSummary, earningsHighlight, estimateRows, exDivHighlight, formatCalendarDate, formatMarketCap, priceTargetSummary, quoteCurrency, ratingChangeSummary, ratingHighlight, securityHighlights, type AnalystFields, type Highlight } from './securityCard'
+import { useUsageAdmin } from './usage/useUsageAdmin'
+import { useUsageTracking } from './usage/useUsageTracking'
 import './App.css'
 import './access/access.css'
 
@@ -136,9 +138,10 @@ const SignalTrialPage = VOLUME_PAGE_ON ? lazy(() => import('./volume/signals/Sig
 const EquityNewsTicker = lazy(() => import('./volume/heatmap3/EquityNewsTicker'))
 const VolumeChip = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip')) : null
 const VolumeNavCount = VOLUME_PAGE_ON ? lazy(() => import('./volume/VolumeChip').then(m => ({ default: m.VolumeNavCount }))) : null
+const UsageScreen = lazy(() => import('./usage/UsageScreen'))
 
 /** Views with no title or search bar above them, only the view menu: Watchlist, Timeline, Heatmap and Volume. */
-const WATCHLIST_VIEWS = new Set(['interest_list', 'watchlist_timeline', 'watchlist_heatmap3', 'volume', 'sector_map', 'signal_trial'])
+const WATCHLIST_VIEWS = new Set(['interest_list', 'watchlist_timeline', 'watchlist_heatmap3', 'volume', 'sector_map', 'signal_trial', 'usage'])
 
 const VIEW_TO_SCREEN_KEY: Record<string, string> = {
   oil_news:        'oil',
@@ -212,6 +215,12 @@ function App() {
     !VOLUME_PAGE_ON ? null : VOLUME_DEV_API ? devSignalLoader(VOLUME_DEV_API) : appsyncSignalLoader(client, authOpts),
     activeView === 'signal_trial',
   )
+  // Usage dashboard: the backend decides who is an admin (USAGE_ADMIN_EMAILS). Hidden for everyone else.
+  const usageAdmin = useUsageAdmin(client, authOpts)
+  useUsageTracking(activeView, client, authOpts)
+  useEffect(() => {
+    if (activeView === 'usage' && usageAdmin.ready && !usageAdmin.admin) setActiveView('db')
+  }, [activeView, usageAdmin.admin, usageAdmin.ready])
   const [interestTickers, setInterestTickers] = useState<string[]>(() => {
     const fromUrl = parseStaticWatchlist(params.get('watchlist'), initialCountryCode)
     if (fromUrl) {
@@ -679,7 +688,7 @@ function App() {
   }
 
   useEffect(() => {
-    if (activeView !== 'db' && activeView !== 'interest_list' && activeView !== 'watchlist_timeline' && activeView !== 'watchlist_heatmap3' && activeView !== 'volume' && activeView !== 'sector_map' && activeView !== 'signal_trial') {
+    if (activeView !== 'db' && activeView !== 'interest_list' && activeView !== 'watchlist_timeline' && activeView !== 'watchlist_heatmap3' && activeView !== 'volume' && activeView !== 'sector_map' && activeView !== 'signal_trial' && activeView !== 'usage') {
       // Wait for permissions to resolve before fetching when a userEmail is present
       if (!userEmail || allowedSources !== undefined) {
         fetchMacroNews(activeView)
@@ -864,6 +873,7 @@ function App() {
         clearUnread={clearUnread}
         volumeOn={VOLUME_PAGE_ON}
         signalTrialOn={signalTrial.allowed}
+        usageOn={usageAdmin.admin}
         volumeCount={VolumeNavCount && (
           <Suspense fallback={null}><VolumeNavCount count={volumeFeed.flaggedWatchCount} /></Suspense>
         )}
@@ -951,6 +961,12 @@ function App() {
             <Suspense fallback={<p className="viz-empty">Loading…</p>}>
               <SignalTrialPage trial={signalTrial} onSelectTicker={(t) => runSearch(t)} />
             </Suspense>
+          ) : activeView === 'usage' && usageAdmin.admin ? (
+            <Suspense fallback={<p className="viz-empty">Loading…</p>}>
+              <UsageScreen client={client} authOpts={authOpts} />
+            </Suspense>
+          ) : activeView === 'usage' ? (
+            <p className="viz-empty">Loading…</p>
           ) : activeView === 'watchlist_heatmap3' && WatchlistHeatmapIII ? (
             <Suspense fallback={<p className="viz-empty">Loading…</p>}>
               <WatchlistHeatmapIII

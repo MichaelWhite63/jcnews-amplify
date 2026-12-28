@@ -6,7 +6,9 @@ import { valkeyQuery } from './functions/valkey-query/resource';
 import { accessExchange } from './functions/access-exchange/resource';
 import { accessAuthorizer } from './functions/access-authorizer/resource';
 import { volumeIngest } from './functions/volume-ingest/resource';
+import { usageQuery } from './functions/usage-query/resource';
 import { addVolumeResources } from './volume/volumeResources';
+import { addUsageResources } from './usage/usageResources';
 import { articlePublisherArns } from './functions/news-query/articlePublishers';
 import { Stack } from 'aws-cdk-lib';
 import { CfnWebACL, CfnWebACLAssociation } from 'aws-cdk-lib/aws-wafv2';
@@ -22,6 +24,7 @@ const backend = defineBackend({
   accessExchange,
   accessAuthorizer,
   volumeIngest,
+  usageQuery,
 });
 
 // Existing: allow newsQuery Lambda to read RDS credentials from Secrets Manager
@@ -167,6 +170,14 @@ addVolumeResources({
 // Signal trial: who may read it (comma separated emails, set as an Amplify Hosting environment variable, never in git).
 // Unset or empty = nobody sees it.
 backend.volumeIngest.addEnvironment('SIGNAL_TRIAL_VIEWERS', process.env.SIGNAL_TRIAL_VIEWERS ?? '');
+
+// Usage dashboard: separate DynamoDB table (90-day TTL). Admin allowlist from the deploy environment; empty = nobody.
+addUsageResources({
+  usageStack: backend.createStack('UsageStack'),
+  lambda: backend.usageQuery.resources.lambda,
+  setEnv: (key, value) => backend.usageQuery.addEnvironment(key, value),
+});
+backend.usageQuery.addEnvironment('USAGE_ADMIN_EMAILS', process.env.USAGE_ADMIN_EMAILS ?? '');
 
 // publishNewArticle lock: the newsQuery handler accepts a publish only from these IAM ARNs (fail closed when unset).
 // Must ship in the same deploy as the handler check, or live Dow Jones news stops. Additive only.

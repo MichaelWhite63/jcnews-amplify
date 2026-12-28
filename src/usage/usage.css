@@ -1,0 +1,145 @@
+.usage-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 0.25rem 0 2rem;
+  color: var(--text-primary);
+  width: 100%;
+}
+
+.usage-sample-banner {
+  padding: 0.65rem 0.9rem;
+  border: 1px solid #EF9F27;
+  border-radius: var(--radius-sm);
+  background: rgba(239, 159, 39, 0.12);
+  color: #EF9F27;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.usage-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: flex-end;
+}
+
+.usage-page h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.usage-page h3 {
+  margin: 0 0 0.6rem;
+  font-size: 0.95rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.usage-sub, .usage-empty, .usage-generated {
+  margin: 0.35rem 0 0;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.usage-error {
+  color: var(--red);
+  margin: 0;
+}
+
+.usage-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: flex-end;
+}
+
+.usage-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.usage-filters input[type="date"] {
+  padding: 0.45rem 0.6rem;
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.usage-filters button {
+  padding: 0.5rem 1rem;
+  font: inherit;
+  font-weight: 600;
+  background: var(--accent);
+  color: white;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.usage-filters button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.usage-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.usage-table th, .usage-table td {
+  text-align: left;
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-table th {
+  font-size: 0.72rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  background: var(--bg-secondary);
+}
+
+.usage-user-row {
+  cursor: pointer;
+}
+
+.usage-user-row:hover {
+  background: var(--bg-hover);
+}
+
+.usage-user-toggle {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.usage-table--nested {
+  margin: 0.25rem 0 0.5rem;
+}
+
+.usage-preview-shell {
+  min-height: 100vh;
+  padding: 1.5rem 2rem;
+  background: var(--bg-primary);
+}

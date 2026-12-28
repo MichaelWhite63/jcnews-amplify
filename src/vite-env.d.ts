@@ -20,5 +20,7 @@ interface ImportMetaEnv {
    * (the bypass is a guest, which AppSync refuses on volume). Ignored in production builds.
    */
   readonly VITE_VOLUME_SOURCE?: string
+  /** LOCAL PREVIEW ONLY: '1' = usage dashboard with labeled sample data, no AWS (vite dev). */
+  readonly VITE_USAGE_SAMPLE?: string
 }
 interface ImportMeta { readonly env: ImportMetaEnv }

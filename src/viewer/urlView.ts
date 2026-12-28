@@ -12,6 +12,7 @@ const VIEW_ALIASES: Record<string, NavView> = {
   watchlist: 'interest_list', interest_list: 'interest_list',
   sector: 'sector_map', sector_map: 'sector_map',
   heatmap: 'watchlist_heatmap3', watchlist_heatmap3: 'watchlist_heatmap3',
+  usage: 'usage',
 }
 
 const VIEW_RE = /^[a-z0-9_]{1,32}$/
