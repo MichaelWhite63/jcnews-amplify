@@ -30,7 +30,7 @@ export function tickerBlocks(blocks: readonly BlockTrade[] | null | undefined, t
 }
 
 /** 15-minute slice start (ET minute) a print belongs to; bucket b covers [b, b + 15).
- *  Prints before the first bucket (09:30-09:44, or pre-market) fall in the first slice (09:45). */
+ *  Prints before the first bucket (pre-market) clamp to the first slice (09:30). */
 export function sliceOf(ms: number, firstBucket: number): number {
   const m = etParts(ms).minute
   const b = Math.floor(m / 15) * 15

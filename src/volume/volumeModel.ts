@@ -945,17 +945,18 @@ export function sparkGeometry(
 }
 
 /**
- * Bucket start minutes shown in Ratio by time of day: 09:45 through the bucket 30 minutes after the current bucket,
+ * Bucket start minutes shown in Ratio by time of day: 09:30 through the bucket 30 minutes after the current bucket,
  * so early in the day the table does not stretch to 15:45 (the saved space holds the NEWS column).
- * latestMin: latest data minute (ET) across the rows; null / before 09:45 counts as 09:45.
- * The last bucket shown is min(15:45, max(10:15, currentBucketStart + 30)): at 10:55 (current bucket 10:45) it ends at
- * 11:15; at 12:05 (current bucket 12:00) it ends at 12:30; from about 15:15 on it ends at 15:45.
+ * latestMin: latest data minute (ET) across the rows; null / before 09:30 counts as 09:30.
+ * The last bucket shown is min(15:45, max(10:00, currentBucketStart + 30)): at 09:45 (current bucket 09:45) it ends at
+ * 10:15 and includes 09:30; at 10:55 (current bucket 10:45) it ends at 11:15; at 12:05 (current bucket 12:00) it ends
+ * at 12:30; from about 15:15 on it ends at 15:45.
  */
 export function visibleHeatBuckets(latestMin: number | null): number[] {
-  const m = latestMin === null || !Number.isFinite(latestMin) ? SCORING_START_MIN : latestMin
-  const current = Math.max(SCORING_START_MIN, Math.floor((m - SCORING_START_MIN) / HEAT_STEP) * HEAT_STEP + SCORING_START_MIN)
+  const m = latestMin === null || !Number.isFinite(latestMin) ? OPEN_MIN : latestMin
+  const current = Math.max(OPEN_MIN, Math.floor((m - OPEN_MIN) / HEAT_STEP) * HEAT_STEP + OPEN_MIN)
   const lastShown = HEAT_BUCKETS[HEAT_BUCKETS.length - 1]
-  const end = Math.min(lastShown, Math.max(SCORING_START_MIN + 30, current + 30))
+  const end = Math.min(lastShown, Math.max(OPEN_MIN + 30, current + 30))
   return HEAT_BUCKETS.filter(b => b <= end)
 }
 
@@ -987,9 +988,9 @@ export function selectHeatmapRows(rows: readonly VolRow[], quiet: readonly VolRo
 
 export const HEAT_STEP = 15
 /** More visible slices than this (after about noon): the heatmap tightens the gap between slices so all fit. */
-export const HEAT_COMPACT_AFTER = 13
-/** Bucket start minutes: 09:45, 10:00, ... 15:45. */
-export const HEAT_BUCKETS: number[] = Array.from({ length: (CLOSE_MIN - SCORING_START_MIN) / HEAT_STEP }, (_, i) => SCORING_START_MIN + i * HEAT_STEP)
+export const HEAT_COMPACT_AFTER = 14
+/** Bucket start minutes: 09:30, 09:45, 10:00, ... 15:45. */
+export const HEAT_BUCKETS: number[] = Array.from({ length: (CLOSE_MIN - OPEN_MIN) / HEAT_STEP }, (_, i) => OPEN_MIN + i * HEAT_STEP)
 
 /** cum and normal linearly interpolated at minute m; null before the first point, the last point after the last. */
 function curveAtMin(points: CurvePoint[], m: number): { cum: number; base: number } | null {
@@ -1009,8 +1010,11 @@ function curveAtMin(points: CurvePoint[], m: number): { cum: number; base: numbe
 /**
  * Standalone volume ratio of each 15-minute slice [b, b + 15): volume traded in the slice / normal volume for the
  * slice = (cum(end) - cum(b)) / (normal(end) - normal(b)), with cum/normal linearly interpolated at the slice edges.
- * - First slice (09:45): live curves start around 09:49, so with no point at or before 09:45 the start is (0, 0) and
- *   the slice covers the open through 10:00.
+ * - First slice (09:30): start is (0, 0) at the open. A point at 09:45 (m = 585) is inside (09:30, 09:45], so the
+ *   cell colors as soon as that snapshot arrives.
+ * - 09:45 slice: with a point at or before 09:45, start is curveAtMin(pts, 09:45). Live curves sometimes start
+ *   around 09:49; with no point at or before 09:45 the 09:30 slice stays null and 09:45 starts from (0, 0), covering
+ *   the open through 10:00.
  * - In-progress slice (latest point before b + 15): the end is the latest point inside the slice.
  * - null when no data has reached the slice, when the curve has no point inside (b, b + 15] (a gap is not filled
  *   with a stale ratio), when a later slice has no point at or before b, or when the normal increment is not positive.
@@ -1024,7 +1028,8 @@ export function ratioBuckets(points: CurvePoint[], buckets: readonly number[] = 
     if (last <= b) return null
     if (!pts.some(p => p.m > b && p.m <= end)) return null
     let start: { cum: number; base: number } | null
-    if (pts[0].m > b) {
+    if (b === OPEN_MIN) start = { cum: 0, base: 0 }
+    else if (pts[0].m > b) {
       if (b > SCORING_START_MIN) return null
       start = { cum: 0, base: 0 }
     } else start = curveAtMin(pts, b)

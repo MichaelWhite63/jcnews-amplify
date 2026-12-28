@@ -313,7 +313,7 @@ export function NewsBadges({ thin, level, levelTitle, solid, solidTitle, news }:
   )
 }
 
-/** Rows = tickers, columns = 15-minute slices from 09:45, cell = standalone ratio of volume traded in that slice.
+/** Rows = tickers, columns = 15-minute slices from 09:30, cell = standalone ratio of volume traded in that slice.
  *  Columns: TICKER, RATIO and CHG (same values, format and colors as the rows at the top of the page), the slices up to
  *  30 minutes after the current bucket (visibleHeatBuckets), then NEWS on the right (same badges as the top rows).
  *  Spike cells (>= 1.2x) are green / red by the stock's day change (CHG), lighter for smaller spikes, darker for larger. */
@@ -342,7 +342,12 @@ export function VolumeHeatmap({ rows, curves, displayTicker, onSelect, selected,
         <span>Ticker</span>
         <span>Ratio</span>
         <span className="vol-heat-chg">Chg</span>
-        {buckets.map((b, i) => <span key={b} className={i > 0 && i === buckets.length - 1 ? 'vol-heat-lbl-end' : undefined}>{i % 4 === 0 ? label(b) : ''}</span>)}
+        {buckets.map((b, i) => {
+          // Hour marks (10:00, 11:00, ...) plus the open (09:30) and the last visible slice, so the axis stays
+          // readable now that the first column is 09:30 rather than 09:45.
+          const show = i === 0 || b % 60 === 0 || i === buckets.length - 1
+          return <span key={b} className={i > 0 && i === buckets.length - 1 ? 'vol-heat-lbl-end' : undefined}>{show ? label(b) : ''}</span>
+        })}
         <span className="vol-heat-news">News</span>
       </div>
       {rows.map(r => {

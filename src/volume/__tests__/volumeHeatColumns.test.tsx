@@ -69,8 +69,13 @@ test('Ratio by time of day: TICKER, RATIO, CHG headers and values, NEWS on the r
   assert.equal(labels[labels.length - 1], 'News')
   const buckets = visibleHeatBuckets(645)
   assert.equal(labels.length, 3 + buckets.length + 1)
+  assert.equal(buckets[0], 9 * 60 + 30)
   assert.equal(buckets[buckets.length - 1], 11 * 60 + 15)
   assert.ok(html.includes('--heat-cols:' + buckets.length), html.slice(0, 200))
+  const timeLabels = labels.slice(3, -1)
+  assert.equal(timeLabels[0], '9:30')
+  assert.ok(timeLabels.includes('10:00') && timeLabels.includes('11:00'), 'hour marks labeled')
+  assert.equal(timeLabels[timeLabels.length - 1], '11:15', 'last visible slice labeled')
 
   const rr = heatRows(html)
   assert.equal(rr.length, 4)
@@ -89,16 +94,17 @@ test('Ratio by time of day cells: green up, red down, slate flat/unknown; lighte
   const { rows, curves } = rowsAndCurves()
   const html = renderToStaticMarkup(<VolumeHeatmap rows={rows} curves={curves} displayTicker={displayTicker} onSelect={() => {}} pctOf={t => pct[t] ?? null} />)
   const cls = heatRows(html).map(r => [...r.matchAll(/vol-heat-cell ([^"]+)"/g)].map(m => m[1]))
-  assert.deepEqual(cls[0].slice(0, 5), ['vol-heat-up1', 'vol-heat-up2', 'vol-heat-up3', 'vol-bg0', 'empty'])
-  assert.deepEqual(cls[1].slice(0, 5), ['vol-heat-down1', 'vol-heat-down2', 'vol-heat-down3', 'vol-bg0', 'empty'])
-  assert.deepEqual(cls[2].slice(0, 5), ['vol-heat-flat1', 'vol-heat-flat2', 'vol-heat-flat3', 'vol-bg0', 'empty'])
-  assert.deepEqual(cls[3].slice(0, 5), ['vol-heat-flat1', 'vol-heat-flat2', 'vol-heat-flat3', 'vol-bg0', 'empty'])
+  // dense() starts at 09:45 with (0, 0), so 09:30-09:45 has no normal increment and stays empty.
+  assert.deepEqual(cls[0].slice(0, 6), ['empty', 'vol-heat-up1', 'vol-heat-up2', 'vol-heat-up3', 'vol-bg0', 'empty'])
+  assert.deepEqual(cls[1].slice(0, 6), ['empty', 'vol-heat-down1', 'vol-heat-down2', 'vol-heat-down3', 'vol-bg0', 'empty'])
+  assert.deepEqual(cls[2].slice(0, 6), ['empty', 'vol-heat-flat1', 'vol-heat-flat2', 'vol-heat-flat3', 'vol-bg0', 'empty'])
+  assert.deepEqual(cls[3].slice(0, 6), ['empty', 'vol-heat-flat1', 'vol-heat-flat2', 'vol-heat-flat3', 'vol-bg0', 'empty'])
   assert.match(heatRows(html)[0], /title="UP 9:45\u201310:00 ET: 1\.5x \(Elevated\)"/)
 })
 
 test('Ratio by time of day CSS: grid uses the visible bucket count and a NEWS column; tier colors light to dark', () => {
   const css = readFileSync(new URL('../volume.css', import.meta.url), 'utf8')
-  assert.match(css, /grid-template-columns: 60px 64px 54px repeat\(var\(--heat-cols, 25\), minmax\(0, 1fr\)\) 96px/)
+  assert.match(css, /grid-template-columns: 60px 64px 54px repeat\(var\(--heat-cols, 26\), minmax\(0, 1fr\)\) 96px/)
   for (const c of ['up1 { background: #86efac', 'up2 { background: #22c55e', 'up3 { background: #15803d',
     'down1 { background: #fca5a5', 'down2 { background: #ef4444', 'down3 { background: #b91c1c',
     'flat1 { background: #cbd5e1', 'flat2 { background: #94a3b8', 'flat3 { background: #475569']) {

@@ -72,17 +72,17 @@ test('every heatmap row is a keyboard-focusable button; clicking anywhere on it 
   assert.equal(hrs[0].props['aria-pressed'], false)
 })
 
-test('past noon (more than 13 slices) the heatmap is compact; in the morning it is not', () => {
+test('past noon (more than 14 slices) the heatmap is compact; in the morning it is not', () => {
   const morning = rowsAndCurves(655)
   const late = rowsAndCurves(930)
   const m = renderToStaticMarkup(<VolumeHeatmap {...morning} displayTicker={t => t} onSelect={() => {}} />)
   const l = renderToStaticMarkup(<VolumeHeatmap {...late} displayTicker={t => t} onSelect={() => {}} />)
   assert.match(m, /class="vol-heat" /)
-  assert.match(m, /--heat-cols:7/)
+  assert.match(m, /--heat-cols:8/)
   assert.match(l, /class="vol-heat vol-heat-compact"/)
-  assert.match(l, /--heat-cols:25/)
+  assert.match(l, /--heat-cols:26/)
   const css = readFileSync(new URL('../volume.css', import.meta.url), 'utf8')
-  assert.match(css, /repeat\(var\(--heat-cols, 25\), minmax\(0, 1fr\)\)/)
+  assert.match(css, /repeat\(var\(--heat-cols, 26\), minmax\(0, 1fr\)\)/)
   assert.match(css, /\.vol-heat-compact \.vol-heat-row \{ column-gap: 1px; \}/)
   assert.match(css, /\.vol-heat-pick \{ cursor: pointer;/)
   assert.match(css, /\.vol-heat-pick:hover \{ background: rgba\(148, 163, 184, 0\.26\); box-shadow: inset 3px 0 0 #e2e8f0/)
