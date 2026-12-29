@@ -207,12 +207,16 @@ test('phases: loading, offline, warm-up, live, stale, closed, pre-market, yester
   const none = emptyFeed(); none.loaded = true
   assert.equal(marketPhase(none, ms('15:00:00')), 'offline')
 
-  // 09:40 ET: a heartbeat alone is pre-open data (the previous session stays until 09:45, NPT-16); a spike starts the day.
+  // 09:40 ET: a heartbeat alone is pre-open data (the previous session stays until the first ratio or 09:45); a spike starts the day.
   const hb = feed([], new Set(), '14:40:00')
   assert.equal(marketPhase(hb, ms('14:40:10')), 'premarket')
   assert.equal(hb.sessionDate, null, 'no new day from a heartbeat before 09:45')
+  const early = feed([], new Set(), '14:32:00')
+  assert.equal(marketPhase(early, ms('14:32:10')), 'premarket')
+  const warm = feed([spike('MEI US', T('14:31:30'))], new Set(), '14:32:00')
+  assert.equal(marketPhase(warm, ms('14:32:10')), 'warmup')
   const s = feed([spike('MEI US', T('14:39:30'))], new Set(), '14:40:00')
-  assert.equal(marketPhase(s, ms('14:40:10')), 'warmup')
+  assert.equal(marketPhase(s, ms('14:40:10')), 'live', 'scoring has started at 09:35')
   applyBatch(s, batch(T('15:42:15'), []), ms('15:42:15'))
   assert.equal(marketPhase(s, ms('15:43:44')), 'live', '89 s')
   assert.equal(marketPhase(s, ms('15:43:46')), 'stale', 'no batch for more than 90 s')
@@ -447,6 +451,21 @@ test('heatmap slices: first point at 09:49 leaves 09:30-09:45 empty and starts 0
   assert.equal(b[0], null)
   assert.equal(b[1], 2, '09:45-10:00 from the open through the 09:49 point')
   assert.ok(b.slice(2).every(v => v === null))
+})
+
+test('heatmap slices: a 09:35 point colors 09:30-09:45 in progress; 09:40 and 09:45 update it', () => {
+  const at35 = ratioBuckets([{ m: 575, cum: 20, base: 10 }])
+  assert.equal(at35[0], 2, '09:30-09:45 from (0, 0) to the 09:35 point')
+  assert.equal(at35[1], null, '09:45-10:00 has no point in (09:45, 10:00]')
+  const at40 = ratioBuckets([{ m: 575, cum: 20, base: 10 }, { m: 580, cum: 30, base: 12 }])
+  assert.equal(at40[0], 2.5, 'later 09:40 point updates the in-progress 09:30 slice')
+  assert.equal(at40[1], null)
+  const at45 = ratioBuckets([{ m: 575, cum: 20, base: 10 }, { m: 580, cum: 30, base: 12 }, { m: 585, cum: 40, base: 16 }])
+  assert.equal(at45[0], 2.5, '09:45 snapshot completes 09:30-09:45')
+  assert.equal(at45[1], null, '09:45-10:00 still empty until a later point')
+  const first40 = ratioBuckets([{ m: 580, cum: 24, base: 8 }])
+  assert.equal(first40[0], 3, 'first point at 09:40 colors 09:30-09:45')
+  assert.equal(first40[1], null)
 })
 
 // ── Day price change ─────────────────────────────────────────────────────────

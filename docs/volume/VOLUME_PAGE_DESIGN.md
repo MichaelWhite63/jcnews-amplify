@@ -165,8 +165,9 @@ Legend: |1.0x normal  ¦threshold (1.2x watchlist / 2.0x others)  ▲ 1.2-2x  �
 2. **Cumulative volume vs normal sparkline** (per row on hover/select, large in the detail pane). Two SVG
    polylines on a fixed 09:30-16:00 x-axis: today's cumulative volume and the baseline curve; area between is
    shaded where today is above normal. 5-minute points (78 max). Hand-written SVG, no chart lib.
-3. **Ratio-by-time heatmap.** Rows = tickers, columns = 15-minute buckets from 09:45, cell = ratio at the bucket
-   end on the same tier ramp. Shows when the surge began and whether it is still building.
+3. **Ratio-by-time heatmap.** Rows = tickers, columns = 15-minute buckets from 09:30, cell = standalone slice
+   ratio on the same tier ramp. The 09:30-09:45 cell colors from the first 09:35+ point and updates through 09:45.
+   Shows when the surge began and whether it is still building.
 4. Optional later: treemap of abnormal names sized by dollar volume (reuses `squarify`).
 
 ### 2.4 Sorting and filtering
@@ -182,8 +183,8 @@ a 5 s timer or on click of "Apply sort" (rows must not jump under the cursor).
 |---|---|
 | Loading | skeleton rows; snapshot query + subscription started together |
 | No watchlist yet | "Waiting for ticker-of-interest events..." (same wording as `EmptyFeed`) |
-| Pre-market / before 09:30 ET | "Market not open. Volume starts after 09:45 ET." Show yesterday's closing ratios dimmed with the date |
-| 09:30-09:45 ET | "Warming up: the first 15 minutes are not scored." |
+| Pre-market / before 09:30 ET | "Market not open. Volume starts after 09:35 ET." Show yesterday's closing ratios dimmed with the date |
+| 09:30-09:35 ET | "Warming up: the first 5 minutes are not scored." Today's first real ratio (from 09:35) ends the prior-session banner. If the detector still sends first ratios at 09:45, 09:30-09:44 null-ratio ticks stay pre-open. |
 | Open and healthy | live, header shows "as of HH:MM:SS" from the batch `status.asOf` |
 | Stale | no batch for >90 s in market hours (detector polls every 15 s): amber banner "Volume feed delayed, last update 10:41:02", rows dimmed, per-row age shown |
 | Closed / weekend / holiday | static "Closed. Final ratios as of 16:00 ET, 2026-12-10." No animation. Decide from the snapshot `sessionDate` and `status.session`, not from a hard-coded calendar |

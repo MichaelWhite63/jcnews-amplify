@@ -1,5 +1,5 @@
 // Pre-market price ticks in the UI (CLAUDE_PROMPT_PREMARKET_TICKS.md, commit 3): the prior session's volume is kept
-// when today starts with pre ticks (open tab and reload), one pre-market price rule for every view, the 09:45 handover,
+// when today starts with pre ticks (open tab and reload), one pre-market price rule for every view, the 09:35 / 09:45 handover,
 // weekends, and the views' text. Run with the CSS stub (npm run test:volume).
 ;(globalThis as any).__VITE_ENV__ = { DEV: false, VITE_VOLUME_PAGE: 'true', VITE_HEATMAP_III: 'true' }
 import { test } from 'node:test'
@@ -63,9 +63,14 @@ test('pre ticks: recognised by session or time, never by feed; a pre-open batch 
   const b = preBatch()
   assert.ok(b.alerts.every(isPreTick))
   assert.ok(isPreTick({ ...b.alerts[0], session: 'rth', minuteEt: 571 }), '09:31 "rth" tick with null ratios')
+  assert.ok(isPreTick({ ...b.alerts[0], session: 'rth', minuteEt: 575 }), '09:35 "rth" tick with null ratios stays pre-open')
+  assert.ok(isPreTick({ ...b.alerts[0], session: 'rth', minuteEt: 584 }), '09:44 "rth" tick with null ratios stays pre-open')
+  assert.ok(!isPreTick(cum('X US', iso(et(D1, 9, 35)), { minuteEt: 575, cumRatio: 1.4 })), 'a 09:35 tick with a ratio')
   assert.ok(!isPreTick(cum('X US', iso(et(D1, 9, 50)))), 'a regular tick with a ratio')
   assert.ok(isPreOpen(b.status, b.alerts))
   assert.ok(isPreOpen(st(D1, et(D1, 9, 0)), []), 'a 09:00 heartbeat')
+  assert.ok(isPreOpen(st(D1, et(D1, 9, 40)), b.alerts), '09:40 with only null-ratio ticks stays pre-open')
+  assert.ok(!isPreOpen(st(D1, et(D1, 9, 35, 10)), [cum('NVDA US', iso(et(D1, 9, 35, 5)), { minuteEt: 575, cumRatio: 1.3 })]), 'a 09:35 ratio starts the day')
   assert.ok(!isPreOpen(st(D1, et(D1, 9, 45, 10)), b.alerts), 'from 09:45 the status starts the day')
   assert.ok(!isPreOpen(b.status, [...b.alerts, spike('MEI US', iso(et(D1, 9, 40)))]), 'a spike starts the day')
 })
@@ -91,6 +96,9 @@ test('open tab: the first pre batch keeps the prior session\'s volume, flags and
   applyBatch(s, preBatch(9, 34), et(D1, 9, 34, 10))
   assert.equal(marketPhase(s, et(D1, 9, 40)), 'premarket')
   assert.equal(s.latest.get('NVDA US')!.cumRatio, 2.4)
+  applyBatch(s, preBatch(9, 40), et(D1, 9, 40, 10))
+  assert.equal(marketPhase(s, et(D1, 9, 40, 20)), 'premarket', '09:40 null-ratio ticks keep the prior session')
+  assert.equal(s.sessionDate, D0)
 })
 
 test('reload with today\'s pre session: the pre snapshot is kept apart and the prior session is loaded by date', async () => {
@@ -173,6 +181,38 @@ test('price rule 09:30-09:44: "live 9:34" (session rth); 09:45 handover gives th
   assert.equal(s.latest.get('TSLA US'), undefined)
 })
 
+test('09:35 handover: the first real ratio starts today and ends the prior-session phase', () => {
+  const s = priorState()
+  applyBatch(s, preBatch(9, 34), et(D1, 9, 34, 10))
+  const at = et(D1, 9, 35, 5)
+  applyBatch(s, { status: st(D1, at + 5000), alerts: [cum('NVDA US', iso(at), { alertId: 'r35', eventType: 'tick', cumRatio: 1.4, cumVol: 80_000, baseCumVol: 50_000, price: 121.5, pctChange: 1.9, minuteEt: 575, session: 'rth', prevClose: 119.22 })] }, at + 5000)
+  const after = at + 10000
+  assert.equal(s.sessionDate, D1)
+  assert.equal(s.latest.get('NVDA US')!.cumRatio, 1.4)
+  assert.equal(s.curves.get('NVDA US')![0].m, 575)
+  assert.equal(marketPhase(s, after), 'live')
+  assert.equal(preMarketPriceFor(feedOf(s, after), 'NVDA US', after), null)
+})
+
+test('09:40 first ratio starts today; 09:45-only fallback still starts at 09:45', () => {
+  const s40 = priorState()
+  applyBatch(s40, preBatch(9, 34), et(D1, 9, 34, 10))
+  applyBatch(s40, preBatch(9, 39), et(D1, 9, 39, 10))
+  assert.equal(s40.sessionDate, D0)
+  const at40 = et(D1, 9, 40, 5)
+  applyBatch(s40, { status: st(D1, at40 + 5000), alerts: [cum('NVDA US', iso(at40), { alertId: 'r40', eventType: 'tick', cumRatio: 1.6, cumVol: 120_000, baseCumVol: 70_000, minuteEt: 580, session: 'rth' })] }, at40 + 5000)
+  assert.equal(s40.sessionDate, D1)
+  assert.equal(marketPhase(s40, at40 + 10000), 'live')
+
+  const s45 = priorState()
+  applyBatch(s45, preBatch(9, 40), et(D1, 9, 40, 10))
+  assert.equal(s45.sessionDate, D0, '09:45-only detector: prior session stays through 09:40')
+  const at45 = et(D1, 9, 45, 5)
+  applyBatch(s45, { status: st(D1, at45 + 5000), alerts: [cum('NVDA US', iso(at45), { alertId: 'r45', eventType: 'tick', cumRatio: 1.3, minuteEt: 585, session: 'rth' })] }, at45 + 5000)
+  assert.equal(s45.sessionDate, D1)
+  assert.equal(marketPhase(s45, at45 + 10000), 'live')
+})
+
 test('price rule fallbacks: no trade today (priceAt earlier day), no pre tick, before the first pre tick, weekend', () => {
   const s = priorState()
   applyBatch(s, preBatch(), et(D1, 7, 34, 10))
@@ -213,11 +253,11 @@ test('banners and status lines: prices live pre-market, volume the prior session
   const s = priorState()
   const now = et(D1, 7, 35)
   const before = sessionBasis(feedOf(s, now), now).banner
-  assert.equal(before, 'Pre-market. Volume is scored from 9:45 AM ET; values shown are the Dec 15 close.')
+  assert.equal(before, 'Pre-market. Volume is scored from 9:35 AM ET; values shown are the Dec 15 close.')
   applyBatch(s, preBatch(), et(D1, 7, 34, 10))
-  assert.equal(sessionBasis(feedOf(s, now), now).banner, 'Pre-market. Prices are live pre-market; volume values are the Dec 15 close (scored from 9:45 AM ET).')
+  assert.equal(sessionBasis(feedOf(s, now), now).banner, 'Pre-market. Prices are live pre-market; volume values are the Dec 15 close (scored from 9:35 AM ET).')
   const feed = { ...feedOf(s, now), watch, error: null }
-  assert.equal(feedStatusLine(feed, now), 'Volume: warming up (scored from 9:45 AM ET) · prices are live pre-market')
+  assert.equal(feedStatusLine(feed, now), 'Volume: warming up (scored from 9:35 AM ET) · prices are live pre-market')
 })
 
 // ── Rendered views (the fixed news fixture's clock, 2026-12-11 10:40 ET, phase forced to premarket) ─────────────
@@ -258,7 +298,7 @@ test('Heatmap III before the open with pre ticks: pre-market price, change and b
   seedSize({ w: 1280, h: 720 })
   try {
     const html = base.renderToStaticMarkup(base.createElement(WatchlistHeatmapIII, { ...viz, volumeFeed: renderFeed(true), headlineTip: { headlineOf, sectionTip } }))
-    assert.match(html, /Pre-market\. Prices are live pre-market; volume values are the Dec 10 close \(scored from 9:45 AM ET\)\./)
+    assert.match(html, /Pre-market\. Prices are live pre-market; volume values are the Dec 10 close \(scored from 9:35 AM ET\)\./)
     const nv = labels(html).find(l => l.startsWith('NVDA'))!
     assert.match(nv, /Pre-market price \$121\.24 at 7:34 AM ET\./)
     assert.match(html, /<span class="vbp-lbl">pre-mkt 7:34<\/span>/)
@@ -269,7 +309,7 @@ test('Heatmap III before the open with pre ticks: pre-market price, change and b
     assert.ok(!/−3\.6%|-3\.6%/.test(html), 'yesterday\'s change is not shown')
     // Without pre ticks (before 07:00 / feature not live): previous close only, still no yesterday's change.
     const plain = base.renderToStaticMarkup(base.createElement(WatchlistHeatmapIII, { ...viz, volumeFeed: renderFeed(false), headlineTip: { headlineOf, sectionTip } }))
-    assert.match(plain, /Pre-market\. Volume is scored from 9:45 AM ET; values shown are the Dec 10 close\./)
+    assert.match(plain, /Pre-market\. Volume is scored from 9:35 AM ET; values shown are the Dec 10 close\./)
     assert.ok(!/−3\.6%|-3\.6%/.test(plain))
     assert.ok(!plain.includes('no pre-market trade yet'))
   } finally { seedSize(null); delete (globalThis as any).localStorage }
@@ -282,9 +322,9 @@ test('Volume page before the open with pre ticks: banner line 2 and the detail p
   const f = renderFeed(true)
   const html = renderToStaticMarkup(createElement(Banner, { phase: 'premarket', feed: f, nowMs: NOW_MS }))
   assert.match(html, /PRIOR SESSION — Thu Dec 10 closing volume/)
-  assert.match(html, /Prices are live pre-market, with the change vs Thu Dec 10 close\. Today&#x27;s volume starts after 09:45 ET\./)
+  assert.match(html, /Prices are live pre-market, with the change vs Thu Dec 10 close\. Today&#x27;s volume starts after 09:35 ET\./)
   const plain = renderToStaticMarkup(createElement(Banner, { phase: 'premarket', feed: renderFeed(false), nowMs: NOW_MS }))
-  assert.match(plain, /Market not open\. Today&#x27;s volume starts after 09:45 ET\./, 'before the first pre tick: b626990 text')
+  assert.match(plain, /Market not open\. Today&#x27;s volume starts after 09:35 ET\./, 'before the first pre tick: b626990 text')
   const props = {
     feed: f, nowMs: NOW_MS, displayTicker, interestFeed: [], renderStory: () => null, loadTickerNews: async () => [],
     onOpenNews: () => {}, focusTicker: null, onFocusHandled: () => {}, ticker: 'NVDA US', onClose: () => {}, spikesOn: true,

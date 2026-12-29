@@ -78,12 +78,12 @@ test('Detail pane: sparkline, crossing times, news link', () => {
 })
 
 test('States: warm-up, stale and closed banners', () => {
-  const warm = simulatedFeed(584) // nothing scored yet; status from the last poll is 09:44
-  warm.state.status = { ...warm.state.status!, asOf: new Date(etToUtcMs(DATE, 580)).toISOString().replace('.000', ''), session: 'open', sessionDate: DATE }
-  warm.state.lastUpdateMs = etToUtcMs(DATE, 580)
-  warm.phase = marketPhase(warm.state, etToUtcMs(DATE, 580) + 1000)
+  const warm = simulatedFeed(584) // nothing scored yet
+  warm.state.status = { ...warm.state.status!, asOf: new Date(etToUtcMs(DATE, 572)).toISOString().replace('.000', ''), session: 'open', sessionDate: DATE }
+  warm.state.lastUpdateMs = etToUtcMs(DATE, 572)
+  warm.phase = marketPhase(warm.state, etToUtcMs(DATE, 572) + 1000)
   assert.equal(warm.phase, 'warmup')
-  assert.match(renderToStaticMarkup(<VolumePage {...props(warm)} />), /Warming up: the first 15 minutes are not scored/)
+  assert.match(renderToStaticMarkup(<VolumePage {...props(warm)} />), /Warming up: the first 5 minutes are not scored/)
 
   const stale = simulatedFeed(10 * 60)
   stale.phase = marketPhase(stale.state, stale.state.lastUpdateMs! + 120_000)

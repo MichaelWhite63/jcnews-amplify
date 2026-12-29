@@ -15,7 +15,7 @@ import { MIN_NORMAL_SHARES } from './newsVolume'
 export const RECENT_SPAN_MIN = 15
 /** At least this many curve points today. */
 export const RECENT_MIN_POINTS = 4
-/** Not before 10:00 ET (the first point is about 09:45). */
+/** Not before 10:00 ET (the first point is about 09:35). */
 export const RECENT_FROM_MIN = 600
 /** The tile tag "15m 6.1x" shows from this ratio, and only when above the cumulative ratio. */
 export const RECENT_TAG_MIN = 3

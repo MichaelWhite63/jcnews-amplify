@@ -64,7 +64,7 @@ export function stripeFor(ctx: ViewCtx, ticker: string): StripeInfo {
   if (!ctx.basis.prev) return stripeInfo(feed, ticker, ctx.nowMs)
   const i = stripeInfo({ ...feed, phase: 'closed' }, ticker, ctx.nowMs)
   if (i.ratio === null) {
-    const label = 'Volume is scored from 9:45 AM ET.'
+    const label = 'Volume is scored from 9:35 AM ET.'
     return { ...i, state: 'warmup', fill: null, label, tooltip: label }
   }
   const label = `Prev close (${ctx.basis.closeLabel}): volume ${i.ratio.toFixed(1)}x normal.${i.thin ? ' Thin baseline, ratio is noisy.' : ''}`

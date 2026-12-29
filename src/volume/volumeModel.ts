@@ -5,7 +5,7 @@ import type {
   CurvePoint, VolumeAlert, VolumeBatch, VolumeSnapshot, VolumeStatus,
 } from '../../amplify/functions/volume-ingest/types'
 import {
-  addCurvePoint, CLOSE_MIN, etParts, etToUtcMs, mergeLatest, newerStatus, OPEN_MIN, SCORING_START_MIN,
+  addCurvePoint, CLOSE_MIN, etParts, etToUtcMs, mergeLatest, newerStatus, OPEN_MIN, SCORING_FALLBACK_MIN, SCORING_START_MIN,
 } from '../../amplify/functions/volume-ingest/volumeCore'
 
 export type { CurvePoint, VolumeAlert, VolumeBatch, VolumeSnapshot, VolumeStatus }
@@ -213,23 +213,24 @@ function clearPre(s: FeedState) {
 
 /**
  * A pre-market price tick (DETECTOR_PUBLISHER_INTERFACE.md section 6): a cumVolume event with no volume and no ratio,
- * from the "pre" session or before 09:45 ET (09:30-09:44 ticks say "rth" but still carry null ratios). Never keyed on
- * `feed`.
+ * from the "pre" session or before 09:45 ET (09:30-09:44 ticks say "rth" but still carry null ratios when the detector
+ * has not started scoring). A tick with a real ratio is never a pre tick, including at 09:35. Never keyed on `feed`.
  */
 export function isPreTick(a: VolumeAlert): boolean {
   if (a.alertKind !== 'cumVolume' || a.cumRatio != null || a.cumVol != null) return false
-  return a.session === 'pre' || (a.minuteEt !== null && a.minuteEt < SCORING_START_MIN)
+  return a.session === 'pre' || (a.minuteEt !== null && a.minuteEt < SCORING_FALLBACK_MIN)
 }
 
 /**
  * Pre-open data for a day: the status is from before 09:45 ET and every alert is a pre-market tick (a heartbeat with no
  * alerts counts too). Such a batch or snapshot does not start the new day in the client: the previous session's
- * volume stays on screen until 09:45 (CLAUDE_PROMPT_PREMARKET_TICKS.md 3.1). A spike or a regular tick starts it.
+ * volume stays on screen until today's first real ratio (from 09:35) or until 09:45 if ratios still start then
+ * (CLAUDE_PROMPT_PREMARKET_TICKS.md 3.1). A spike or a regular tick with a ratio starts it.
  */
 export function isPreOpen(status: VolumeStatus | null, alerts: readonly VolumeAlert[]): boolean {
   if (!status) return false
   const at = Date.parse(status.asOf)
-  if (!Number.isFinite(at) || etParts(at).minute >= SCORING_START_MIN) return false
+  if (!Number.isFinite(at) || etParts(at).minute >= SCORING_FALLBACK_MIN) return false
   return alerts.every(isPreTick)
 }
 
@@ -323,7 +324,7 @@ export function applySnapshot(s: FeedState, snap: VolumeSnapshot, receivedMs: nu
 export function applyBatch(s: FeedState, b: VolumeBatch, receivedMs: number): FeedState {
   const date = b.status.sessionDate
   if (s.sessionDate && date < s.sessionDate) return s
-  // First batches of today before 09:45 (pre-market ticks, heartbeats): keep the previous session's volume.
+  // First batches of today with only pre-market ticks or heartbeats: keep the previous session's volume.
   if (s.sessionDate !== date && isPreOpen(b.status, b.alerts)) {
     notePre(s, b.status, b.alerts, date)
     return s
@@ -373,7 +374,7 @@ export async function loadPriorSession(fetchSnap: (sessionDate: string) => Promi
   return null
 }
 
-/** Today's pre-open data is loaded but no previous session is (page load before 09:45): load the prior session. */
+/** Today's pre-open data is loaded but no previous session is (page load before today's first ratio): load the prior session. */
 export const needsPriorSession = (s: FeedState) => s.preDate !== null && s.status === null
 
 /** Drops market names outside the top MARKET_KEEP by ratio (watchlist names are always kept). */
@@ -426,8 +427,9 @@ export function marketPhase(s: FeedState, nowMs: number): Phase {
   const st = s.status
   const now = etParts(nowMs)
   const weekday = now.weekday >= 1 && now.weekday <= 5
-  // Today's pre-open data is here (pre-market ticks or heartbeats): before the open until scoring starts at 09:45.
-  const preToday = s.preDate === now.date && weekday && now.minute < SCORING_START_MIN
+  // Today's pre-open data is here (pre-market ticks or heartbeats): stay pre-market until today's first ratio
+  // (from 09:35) or until 09:45 if the detector still starts then.
+  const preToday = s.preDate === now.date && weekday && now.minute < SCORING_FALLBACK_MIN
   if (!st) return preToday ? 'premarket' : 'offline'
   if (st.sessionDate < now.date) {
     if (weekday && now.minute < OPEN_MIN) return 'premarket'
@@ -1010,8 +1012,8 @@ function curveAtMin(points: CurvePoint[], m: number): { cum: number; base: numbe
 /**
  * Standalone volume ratio of each 15-minute slice [b, b + 15): volume traded in the slice / normal volume for the
  * slice = (cum(end) - cum(b)) / (normal(end) - normal(b)), with cum/normal linearly interpolated at the slice edges.
- * - First slice (09:30): start is (0, 0) at the open. A point at 09:45 (m = 585) is inside (09:30, 09:45], so the
- *   cell colors as soon as that snapshot arrives.
+ * - First slice (09:30): start is (0, 0) at the open. A point at 09:35 or later inside (09:30, 09:45] colors the
+ *   cell as soon as that snapshot arrives; later points up to 09:45 update it.
  * - 09:45 slice: with a point at or before 09:45, start is curveAtMin(pts, 09:45). Live curves sometimes start
  *   around 09:49; with no point at or before 09:45 the 09:30 slice stays null and 09:45 starts from (0, 0), covering
  *   the open through 10:00.
@@ -1030,7 +1032,7 @@ export function ratioBuckets(points: CurvePoint[], buckets: readonly number[] = 
     let start: { cum: number; base: number } | null
     if (b === OPEN_MIN) start = { cum: 0, base: 0 }
     else if (pts[0].m > b) {
-      if (b > SCORING_START_MIN) return null
+      if (b > SCORING_FALLBACK_MIN) return null
       start = { cum: 0, base: 0 }
     } else start = curveAtMin(pts, b)
     if (!start) return null

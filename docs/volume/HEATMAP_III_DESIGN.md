@@ -82,7 +82,7 @@ points, `curveAt`):
 | Case | Result |
 |---|---|
 | story before 09:30 ET (or an earlier day) | the day's cumulative ratio: "Vol 2.4x since open (pre-open news)" |
-| story between 09:30 and the first curve point (about 09:45) | cum and base taken as 0 at 09:30, linear to the first point: "Vol ≈2.4x since 9:35 AM headline" |
+| story between 09:30 and the first curve point (about 09:35) | cum and base taken as 0 at 09:30, linear to the first point: "Vol ≈2.4x since 9:35 AM headline" |
 | less than 10 minutes of curve after the story (`NEWS_MIN_ELAPSED_MIN`) | "Vol since headline: too soon" |
 | no curve, or normal volume since the story under 10,000 shares (`MIN_NORMAL_SHARES`, half of THIN_BASE 20,000 because it covers a stretch of the day) | "Vol since headline: no baseline" |
 | story at or after 16:00 | "Vol since headline: after the close" |
@@ -169,7 +169,7 @@ the handoff flash are unchanged). Kept: the screen-reader live region and its ev
 the phase is premarket (weekends and holidays too). Then the gauge, ratio, price, day change, last 15 min and the
 side panel's ratios are the previous session's, shown in regular weight with "prev close" / "Dec 14 close", never as live;
 vol since headline has no ratio. Banner:
-"Pre-market. Volume is scored from 9:45 AM ET; values shown are the Dec 14 close." (or "Market closed today. Volume
+"Pre-market. Volume is scored from 9:35 AM ET; values shown are the Dec 14 close." (or "Market closed today. Volume
 values shown are the Dec 12 close." on a weekend). Stories keep driving size, age and NEW. The Watchlist page badges
 and the VOLUME nav count are not changed (pending the customer's decision).
 

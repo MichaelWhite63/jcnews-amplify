@@ -214,7 +214,7 @@ test('replay of the committed pre-market fixture (NPT-16): moved onto another da
   assert.equal(a.cumRatio, null)
   assert.equal(a.priceAt.slice(0, 10), '2026-12-17', 'priceAt shifted with detectedAt')
   assert.ok(!('feed' in a))
-  // Applied in the client: kept apart as pre-market ticks; no new day before 09:45.
+  // Applied in the client: kept apart as pre-market ticks; no new day before today's first ratio.
   const s = emptyFeed()
   for (const b of batches as any[]) applyBatch(s, b, Date.parse(b.status.asOf))
   assert.equal(s.sessionDate, null)

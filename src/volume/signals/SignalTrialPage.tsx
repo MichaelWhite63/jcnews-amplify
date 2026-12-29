@@ -101,7 +101,7 @@ const share = (t: Tally) => (t.alerts ? `${t.important} of ${t.alerts} (${Math.r
 
 export default function SignalTrialPage({ trial, onSelectTicker }: { trial: SignalTrial; onSelectTicker: (t: string) => void }) {
   const { doc, failed } = trial
-  if (!doc) return <p className="viz-empty">{failed ? 'Could not load the alerts. Trying again every 30 seconds.' : 'No alerts yet. The first can appear at 9:45 ET on a trading day.'}</p>
+  if (!doc) return <p className="viz-empty">{failed ? 'Could not load the alerts. Trying again every 30 seconds.' : 'No alerts yet. The first can appear at 9:35 ET on a trading day.'}</p>
   const now = rowsFor(doc, 'now')
   const list = rowsFor(doc, 'list')
   const market = marketAlerts(doc)

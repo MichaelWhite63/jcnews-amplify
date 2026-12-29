@@ -32,6 +32,18 @@ test('validate: missing alerts is an empty batch (status heartbeat)', () => {
   assert.equal(r.batch.alerts.length, 0)
 })
 
+test('validate: ratios at 09:35, 09:40 and 09:45 are accepted and kept', () => {
+  for (const [hhmmss, minuteEt] of [['14:35:05', 575], ['14:40:05', 580], ['14:45:05', 585]] as const) {
+    const r = validateBatch(batch(T(hhmmss), [cum('NVDA US', T(hhmmss), { eventType: 'tick', minuteEt, cumRatio: 1.4, cumVol: 80_000, baseCumVol: 50_000 })]))
+    assert.ok(r.ok, JSON.stringify(!r.ok && r.errors))
+    assert.equal(r.batch.alerts[0].minuteEt, minuteEt)
+    assert.equal(r.batch.alerts[0].cumRatio, 1.4)
+    const reduced = reduceBatch(r.batch, { latest: () => undefined, curve: () => undefined })
+    assert.equal(reduced.latest[0].cumRatio, 1.4)
+    assert.deepEqual(reduced.curves[0].points, [{ m: minuteEt, cum: 80_000, base: 50_000 }])
+  }
+})
+
 test('validate: rejects bad batches with a path to the problem', () => {
   const bad = (input: unknown, expect: RegExp) => {
     const r = validateBatch(input)

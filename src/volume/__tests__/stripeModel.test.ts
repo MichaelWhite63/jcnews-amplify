@@ -139,8 +139,8 @@ test('nodata: no entry, null ratio, and a name that is not tracked', () => {
 
 test('warmup, offline and loading draw no fill', () => {
   for (const [phase, state, label] of [
-    ['warmup', 'warmup', 'Volume is scored from 9:45 AM ET.'],
-    ['premarket', 'warmup', 'Volume is scored from 9:45 AM ET.'],
+    ['warmup', 'warmup', 'Volume is scored from 9:35 AM ET.'],
+    ['premarket', 'warmup', 'Volume is scored from 9:35 AM ET.'],
     ['offline', 'offline', 'Volume feed not connected.'],
     ['loading', 'offline', 'Volume feed connecting.'],
   ] as const) {
@@ -186,7 +186,7 @@ test('thin baseline is flagged in the wording', () => {
 
 test('feed status line', () => {
   assert.equal(feedStatusLine(feed([], 'live'), T0 + 1000), 'Volume: live, updated 10:41 AM ET')
-  assert.equal(feedStatusLine(feed([], 'warmup'), T0), 'Volume: warming up (scored from 9:45 AM ET)')
+  assert.equal(feedStatusLine(feed([], 'warmup'), T0), 'Volume: warming up (scored from 9:35 AM ET)')
   assert.equal(feedStatusLine(feed([], 'closed'), T0), 'Volume: market closed, final ratios')
   assert.equal(feedStatusLine(feed([], 'stale'), T0 + 200_000), 'Volume: delayed, last update 10:41 AM ET')
   assert.equal(feedStatusLine(feed([], 'offline'), T0), 'Volume feed not connected')

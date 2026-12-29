@@ -10,7 +10,7 @@
 export const DEFAULT_URL = 'http://127.0.0.1:8790/publishVolumeBatch'
 /** Baseline shares by "now" for a test name (above THIN_BASE = 20,000, so the ratio is not marked thin). */
 export const DEFAULT_BASE = 1_000_000
-export const SCORING_START_MIN = 585 // 09:45 ET
+export const SCORING_START_MIN = 575 // 09:35 ET
 const OPEN_MIN = 570
 const CLOSE_MIN = 960
 
@@ -306,11 +306,11 @@ export function buildBatch(pairs, plan, nowMs, crossed = new Set()) {
   return { status: buildStatus({ date: clk.date, atMs: clk.ms, session: plan.session, alerts }), alerts }
 }
 
-/** Before 09:45 ET the UI shows "warming up" (nothing scored yet): a hint for the console. */
+/** Before 09:35 ET the UI shows "warming up" (nothing scored yet): a hint for the console. */
 export function warmupHint(batch) {
   const m = etParts(Date.parse(batch.status.asOf)).minute
   return batch.status.session === 'open' && m < SCORING_START_MIN
-    ? `note: ${fmtEt(m)} ET is before 9:45 AM ET, so the UI shows "warming up". Add --at 10:30 to stamp a market-hours time.`
+    ? `note: ${fmtEt(m)} ET is before 9:35 AM ET, so the UI shows "warming up". Add --at 10:30 to stamp a market-hours time.`
     : null
 }
 

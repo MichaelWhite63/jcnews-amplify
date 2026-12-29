@@ -203,7 +203,7 @@ test('pre-market helper agrees with the box price rule and writes the banner', (
   }
   s.sessionDate = '2026-12-14'
   const pre = sessionBasis({ state: s, phase: 'premarket' }, et(7, 45))
-  assert.equal(pre.banner, 'Pre-market. Volume is scored from 9:45 AM ET; values shown are the Dec 14 close.')
+  assert.equal(pre.banner, 'Pre-market. Volume is scored from 9:35 AM ET; values shown are the Dec 14 close.')
   assert.equal(pre.closeLabel, 'Dec 14 close')
   s.sessionDate = '2026-12-12'
   const sunday = sessionBasis({ state: s, phase: 'closed' }, etToUtcMs('2026-12-13', 12 * 60))

@@ -49,9 +49,9 @@ export function sessionBasis(feed: { state: Pick<FeedState, 'sessionDate'> & Par
   // Today's pre-market ticks are arriving (NPT-16): prices are live, the volume is still the previous session's.
   const live = feed.state.preDate === now.date && (feed.state.pre?.size ?? 0) > 0
   const banner = live
-    ? `Pre-market. Prices are live pre-market; ${close ? `volume values are ${close}` : 'no volume values yet'} (scored from 9:45 AM ET).`
+    ? `Pre-market. Prices are live pre-market; ${close ? `volume values are ${close}` : 'no volume values yet'} (scored from 9:35 AM ET).`
     : (weekday && now.minute < OPEN_MIN) || feed.phase === 'premarket'
-    ? `Pre-market. Volume is scored from 9:45 AM ET; ${close ? `values shown are ${close}.` : 'no volume values yet.'}`
+    ? `Pre-market. Volume is scored from 9:35 AM ET; ${close ? `values shown are ${close}.` : 'no volume values yet.'}`
     : `Market closed today. ${close ? `Volume values shown are ${close}.` : 'No volume values.'}`
   return { prev, closeLabel, banner }
 }

@@ -128,14 +128,14 @@ export function Banner({ phase, feed, nowMs = Date.now() }: { phase: Phase; feed
     // Today's pre-market ticks are arriving: the volume is still the prior session's, the prices are live.
     const live = preMarketRunning(feed.state, nowMs)
     return <PriorBanner sessionDate={st.sessionDate}
-      detail={live ? `Prices are live pre-market, with the change vs ${fmtSessionDay(st.sessionDate)} close. Today's volume starts after 09:45 ET.`
-        : phase === 'offline' ? 'No volume data for today.' : "Market not open. Today's volume starts after 09:45 ET."} />
+      detail={live ? `Prices are live pre-market, with the change vs ${fmtSessionDay(st.sessionDate)} close. Today's volume starts after 09:35 ET.`
+        : phase === 'offline' ? 'No volume data for today.' : "Market not open. Today's volume starts after 09:35 ET."} />
   }
   switch (phase) {
     case 'loading': return null
     case 'offline': return <p className="vol-banner">No volume data for today.</p>
-    case 'premarket': return <p className="vol-banner">Market not open. Volume starts after 09:45 ET.</p>
-    case 'warmup': return <p className="vol-banner">Warming up: the first 15 minutes are not scored.</p>
+    case 'premarket': return <p className="vol-banner">Market not open. Volume starts after 09:35 ET.</p>
+    case 'warmup': return <p className="vol-banner">Warming up: the first 5 minutes are not scored.</p>
     case 'stale': return <p className="vol-banner vol-banner--stale" role="status">Volume feed delayed, last update {asOf} ET.</p>
     case 'closed': return <p className="vol-banner">Closed. Final ratios as of {asOf} ET, {st?.sessionDate}.</p>
     default: return null

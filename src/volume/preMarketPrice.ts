@@ -4,7 +4,7 @@
 // and its change must be today's pre-market, from NPT's pre-market ticks (FeedState.pre), never yesterday's day
 // change shown as today's:
 //   - a name with a pre-market trade today: its price, the change vs the previous close, and the trade time
-//     ("pre-mkt 7:34"; "live 9:34" from 09:30 to 09:44, when the ticks say session "rth");
+//     ("pre-mkt 7:34"; "live 9:34" from 09:30 until today's first ratio, when the ticks say session "rth");
 //   - otherwise: the previous close, no change ("prev close", plus "no pre-market trade yet" while today's pre-market
 //     ticks are arriving for other names).
 // After the open (today's regular data, isPrevSession false) the rule does not apply: preMarketPriceFor returns null
