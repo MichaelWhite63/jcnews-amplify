@@ -994,6 +994,17 @@ export const HEAT_COMPACT_AFTER = 14
 /** Bucket start minutes: 09:30, 09:45, 10:00, ... 15:45. */
 export const HEAT_BUCKETS: number[] = Array.from({ length: (CLOSE_MIN - OPEN_MIN) / HEAT_STEP }, (_, i) => OPEN_MIN + i * HEAT_STEP)
 
+/** Header label for a Ratio-by-time column: 9:30, 9:45, 10:00, 15:45. */
+export function heatBucketLabel(m: number): string {
+  return String(Math.floor(m / 60)) + ':' + String(m % 60).padStart(2, '0')
+}
+
+/** Narrow compact axis: the open and hour marks keep h:mm; :15 / :30 / :45 drop the hour. */
+export function heatBucketLabelShort(m: number): string {
+  if (m === OPEN_MIN || m % 60 === 0) return heatBucketLabel(m)
+  return ':' + String(m % 60).padStart(2, '0')
+}
+
 /** cum and normal linearly interpolated at minute m; null before the first point, the last point after the last. */
 function curveAtMin(points: CurvePoint[], m: number): { cum: number; base: number } | null {
   if (!points.length || m < points[0].m) return null

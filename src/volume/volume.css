@@ -219,7 +219,7 @@
 
 /* Ratio-by-time heatmap: Ticker, Ratio, Chg (as the rows at the top), then 26 fifteen-minute slices */
 /* Same framing as the bullet-bar list (.vol-list): bordered, rounded card; rows divided by 1px borders. */
-.vol-heat { display: flex; flex-direction: column; gap: 0; margin-bottom: 0.5rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); overflow: hidden; }
+.vol-heat { display: flex; flex-direction: column; gap: 0; margin-bottom: 0.5rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); overflow: hidden; container-type: inline-size; }
 /* Slice columns have no minimum width, so later in the day (more slices) every box shrinks and all stay visible. */
 .vol-heat-row { display: grid; grid-template-columns: 60px 64px 54px repeat(var(--heat-cols, 26), minmax(0, 1fr)) 96px; gap: 2px; align-items: center; }
 /* Past noon (more than 14 slices): tighter gaps between slices keep the narrower boxes distinct. */
@@ -232,6 +232,7 @@
 .vol-heat-row { min-height: 40px; padding: 0.25rem 0.75rem; box-sizing: border-box; }
 .vol-heat-pick + .vol-heat-pick { border-top: 1px solid var(--border); }
 .vol-heat-head { min-height: 0; padding-top: 0.4rem; padding-bottom: 0.4rem; }
+.vol-heat-compact .vol-heat-head { align-items: end; padding-top: 1.5rem; padding-bottom: 0.3rem; }
 .vol-heat-pick:hover { background: rgba(148, 163, 184, 0.26); box-shadow: inset 3px 0 0 #e2e8f0, inset 0 0 0 1px rgba(203, 213, 225, 0.55); }
 .vol-heat-pick:hover .vol-heat-tk { color: #fff; }
 .vol-heat-pick:hover .vol-heat-cell.empty { background: rgba(226, 232, 240, 0.2); }
@@ -259,10 +260,20 @@
 .vol-heat-title { margin: 0; padding: 0.4rem 0; color: var(--text-secondary); font-size: 0.875rem; font-weight: 600; }
 .vol-bars-panel { margin-top: 0.25rem; }
 .vol-heat-news { padding-left: 8px; white-space: nowrap; }
-/* The last slice's hourly label (e.g. 15:45) ends at its column so it does not run into the NEWS header. */
-.vol-heat-head .vol-heat-lbl-end { display: flex; justify-content: flex-end; }
 .vol-heat-head span { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); white-space: nowrap; }
 .vol-heat-head span:nth-child(n+4) { font-weight: 400; letter-spacing: 0; text-transform: none; font-size: 0.6875rem; }
+/* Every 15-minute column is labeled and centered over its cell. */
+.vol-heat-head .vol-heat-lbl { display: flex; justify-content: center; align-items: center; min-width: 0; overflow: visible; font-variant-numeric: tabular-nums; }
+.vol-heat-head .vol-heat-lbl span { font-size: inherit; font-weight: inherit; letter-spacing: inherit; text-transform: none; color: inherit; }
+.vol-heat-head .vol-heat-lbl-short { display: none; }
+/* Compact (after noon, up to 26 slices): smaller rotated h:mm labels so every column stays marked without overlap. */
+.vol-heat-compact .vol-heat-head .vol-heat-lbl { height: 1.9rem; align-items: flex-end; font-size: 0.5625rem; letter-spacing: -0.02em; }
+.vol-heat-compact .vol-heat-head .vol-heat-lbl-full { display: inline-block; transform: rotate(-58deg); transform-origin: center bottom; }
+/* Very narrow compact heatmap: keep a mark on every column; hour marks stay h:mm, others :15 / :30 / :45. */
+@container (max-width: 700px) {
+  .vol-heat-compact .vol-heat-lbl-full { display: none; }
+  .vol-heat-compact .vol-heat-lbl-short { display: inline-block; transform: rotate(-58deg); transform-origin: center bottom; }
+}
 .vol-heat-tk { color: var(--text-primary); font-size: 0.8125rem; font-weight: 600; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vol-heat-ratio { font-size: 0.8125rem; white-space: nowrap; }
 .vol-heat-ratio .vol-trend { margin-left: 0.2rem; }

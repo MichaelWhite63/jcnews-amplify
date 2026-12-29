@@ -10,7 +10,7 @@ import { isNewArticle } from '../newArticle'
 import { timeTicks } from '../watchlistViz'
 import { fmtTimeET } from '../WatchlistTimeline'
 import {
-  cumAt, fmtMinEt, fmtRatio, heatCellClass, HEAT_COMPACT_AFTER, HEAT_STEP, latestCurveMin, ratioBuckets, visibleHeatBuckets, sparkGeometry, SPARK_PAD_TOP, spikeLabel, SPIKE_FEED, tierOf, TIER_NAME,
+  cumAt, fmtMinEt, fmtRatio, heatBucketLabel, heatBucketLabelShort, heatCellClass, HEAT_COMPACT_AFTER, HEAT_STEP, latestCurveMin, ratioBuckets, visibleHeatBuckets, sparkGeometry, SPARK_PAD_TOP, spikeLabel, SPIKE_FEED, tierOf, TIER_NAME,
   type CurvePoint, type VolRow, type VolumeAlert,
 } from './volumeModel'
 import type { OverlayPoint } from './volumeOverlay'
@@ -333,7 +333,7 @@ export function VolumeHeatmap({ rows, curves, displayTicker, onSelect, selected,
   newsOf?: (r: VolRow) => HeatNews
 }) {
   if (!rows.length) return <p className="viz-empty">Nothing with abnormal volume right now.</p>
-  const label = (m: number) => String(Math.floor(m / 60)) + ':' + String(m % 60).padStart(2, '0')
+  const label = heatBucketLabel
   const buckets = visibleHeatBuckets(latestCurveMin(curves, rows.map(r => r.ticker)))
   const cols = { ['--heat-cols' as string]: String(buckets.length) } as CSSProperties
   return (
@@ -342,12 +342,12 @@ export function VolumeHeatmap({ rows, curves, displayTicker, onSelect, selected,
         <span>Ticker</span>
         <span>Ratio</span>
         <span className="vol-heat-chg">Chg</span>
-        {buckets.map((b, i) => {
-          // Hour marks (10:00, 11:00, ...) plus the open (09:30) and the last visible slice, so the axis stays
-          // readable now that the first column is 09:30 rather than 09:45.
-          const show = i === 0 || b % 60 === 0 || i === buckets.length - 1
-          return <span key={b} className={i > 0 && i === buckets.length - 1 ? 'vol-heat-lbl-end' : undefined}>{show ? label(b) : ''}</span>
-        })}
+        {buckets.map(b => (
+          <span key={b} className="vol-heat-lbl" title={label(b)}>
+            <span className="vol-heat-lbl-full">{label(b)}</span>
+            <span className="vol-heat-lbl-short">{heatBucketLabelShort(b)}</span>
+          </span>
+        ))}
         <span className="vol-heat-news">News</span>
       </div>
       {rows.map(r => {
