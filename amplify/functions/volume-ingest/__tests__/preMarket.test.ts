@@ -75,6 +75,20 @@ test('session switch: the first pre tick makes today the newest session; the pri
   assert.equal(none.status, null, 'a day with no data (weekend): no status, so the UI walks back further')
 })
 
+test('09:35 handover: a regular tick with a ratio replaces the pre tick as the latest state', async () => {
+  const store = new MemoryVolumeStore()
+  await ingestBatch(store, preBatch())
+  await ingestBatch(store, {
+    status: status(`${D1}T14:35:10Z`, { sessionDate: D1, session: 'open' }),
+    alerts: [cum('NVDA US', `${D1}T14:35:05Z`, { alertId: `${D1}:NVDA:cumVolume:tick:14:35:05`, eventType: 'tick', cumRatio: 1.4, cumVol: 80_000, baseCumVol: 50_000, minuteEt: 575, prevClose: 119.22, session: 'rth', priceSource: 'min' })],
+  })
+  const snap = await readSnapshot(store, { tickers: ['NVDA US'] })
+  const nvda = snap.latest.find(a => a.ticker === 'NVDA US')!
+  assert.equal(nvda.cumRatio, 1.4)
+  assert.equal(nvda.minuteEt, 575)
+  assert.deepEqual(snap.curves.find(c => c.ticker === 'NVDA US')!.points, [{ m: 575, cum: 80_000, base: 50_000 }])
+})
+
 test('09:45 handover: a regular tick replaces the pre tick as the latest state', async () => {
   const store = new MemoryVolumeStore()
   await ingestBatch(store, preBatch())

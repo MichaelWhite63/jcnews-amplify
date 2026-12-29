@@ -10,9 +10,11 @@ import {
 
 // ── ET clock ─────────────────────────────────────────────────────────────────
 
-/** 09:30 ET, 09:45 ET (scoring starts after the 15-minute warm-up), 16:00 ET, as minutes since 00:00 ET. */
+/** 09:30 ET, 09:35 ET (scoring starts after the 5-minute warm-up), 09:45 ET (legacy first-ratio time), 16:00 ET, as minutes since 00:00 ET. */
 export const OPEN_MIN = 570
-export const SCORING_START_MIN = 585
+export const SCORING_START_MIN = 575
+/** If the detector still sends its first ratios at 09:45, null-ratio 09:30-09:44 ticks stay pre-open until then. */
+export const SCORING_FALLBACK_MIN = 585
 export const CLOSE_MIN = 960
 /** 5-minute curve buckets. */
 export const CURVE_STEP_MIN = 5
@@ -22,7 +24,7 @@ export const MAX_CURVE_POINTS = 96
 export const SNAPSHOT_MARKET_LIMIT = 300
 /** Snapshot returns at most this many spikes (newest first). */
 export const SNAPSHOT_SPIKE_LIMIT = 500
-/** One batch may hold at most this many alerts (worst case ~1,300 crosses at 09:45 plus ticks). */
+/** One batch may hold at most this many alerts (worst case ~1,300 crosses at the first scored minute plus ticks). */
 export const MAX_ALERTS_PER_BATCH = 6000
 
 let etFmt: Intl.DateTimeFormat | null = null

@@ -270,7 +270,7 @@ export class DetectorSim {
 
   /**
    * One 15 s poll. cumVolume: cross at >= 1.2 (emission floor for every name), update on +0.5x or after 15 min,
-   * clear below 1.1, nothing in the first 15 minutes, a tick once a minute for watchlist names. Spikes whose
+   * clear below 1.1, nothing before 09:35, a tick once a minute for watchlist names. Spikes whose
    * time has come are released into the same batch.
    */
   poll(simMs: number, watchlist: Set<string>): VolumeBatch {
@@ -323,7 +323,7 @@ export class DetectorSim {
     return { status, alerts: [...alerts, ...spikes] }
   }
 
-  /** Share of names that reach 1.2x / 1.5x / 2.0x at some point after 09:45 (for the scale check). */
+  /** Share of names that reach 1.2x / 1.5x / 2.0x at some point after 09:35 (for the scale check). */
   crossShares(): { '1.2': number; '1.5': number; '2.0': number } {
     let a = 0, b = 0, c = 0
     for (const s of this.syms.values()) {

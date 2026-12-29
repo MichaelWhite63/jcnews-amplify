@@ -44,13 +44,13 @@ test('premarket showing the prior session: solid amber two-line banner, icon hid
   const html = banner(feedOf('premarket', CLOSE_TUE))
   assert.match(html, /^<div class="vol-banner vol-banner--prior" role="status"><svg class="vol-prior-icon"[^>]*aria-hidden="true"/)
   assert.match(html, /<p class="vol-prior-title">PRIOR SESSION — Tue Dec 15 closing volume<\/p>/)
-  assert.match(html, /<p class="vol-prior-detail">Market not open\. Today&#x27;s volume starts after 09:45 ET\.<\/p>/)
+  assert.match(html, /<p class="vol-prior-detail">Market not open\. Today&#x27;s volume starts after 09:35 ET\.<\/p>/)
   assert.ok(!html.includes('dimmed'))
 })
 
 test("premarket in the detector's own 'pre' session: not prior-day data, the existing text", () => {
   const f = feedOf('premarket', { sessionDate: '2026-12-17', asOf: '2026-12-17T12:10:00Z', session: 'pre' })
-  assert.equal(banner(f), '<p class="vol-banner">Market not open. Volume starts after 09:45 ET.</p>')
+  assert.equal(banner(f), '<p class="vol-banner">Market not open. Volume starts after 09:35 ET.</p>')
   assert.equal(showsPriorSession(f.phase, f.state.status), false)
 })
 
@@ -80,7 +80,7 @@ test('page: the banner alone says how old the data is (no "As of" line); dimmed 
   assert.match(pre, /PRIOR SESSION — Tue Dec 15 closing volume/)
   assert.match(pre, /class="viz vol vol--dim"/)
   const ownPre = renderToStaticMarkup(<VolumePage {...props(feedOf('premarket', { sessionDate: '2026-12-16', asOf: '2026-12-16T12:10:00Z', session: 'pre' }))} />)
-  assert.match(ownPre, /Market not open\. Volume starts after 09:45 ET\./)
+  assert.match(ownPre, /Market not open\. Volume starts after 09:35 ET\./)
   for (const html of [pre, ownPre]) assert.ok(!/As of|Flag: normal/.test(html))
 })
 

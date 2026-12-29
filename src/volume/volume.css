@@ -217,12 +217,12 @@
 
 
 
-/* Ratio-by-time heatmap: Ticker, Ratio, Chg (as the rows at the top), then 25 fifteen-minute slices */
+/* Ratio-by-time heatmap: Ticker, Ratio, Chg (as the rows at the top), then 26 fifteen-minute slices */
 /* Same framing as the bullet-bar list (.vol-list): bordered, rounded card; rows divided by 1px borders. */
 .vol-heat { display: flex; flex-direction: column; gap: 0; margin-bottom: 0.5rem; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); overflow: hidden; }
 /* Slice columns have no minimum width, so later in the day (more slices) every box shrinks and all stay visible. */
-.vol-heat-row { display: grid; grid-template-columns: 60px 64px 54px repeat(var(--heat-cols, 25), minmax(0, 1fr)) 96px; gap: 2px; align-items: center; }
-/* Past noon (more than 13 slices): tighter gaps between slices keep the narrower boxes distinct. */
+.vol-heat-row { display: grid; grid-template-columns: 60px 64px 54px repeat(var(--heat-cols, 26), minmax(0, 1fr)) 96px; gap: 2px; align-items: center; }
+/* Past noon (more than 14 slices): tighter gaps between slices keep the narrower boxes distinct. */
 .vol-heat-compact .vol-heat-row { column-gap: 1px; }
 /* Whole row selects the ticker (same hover / selected colours as the bullet-bar rows). */
 .vol-heat-pick { cursor: pointer; }

@@ -207,12 +207,16 @@ test('phases: loading, offline, warm-up, live, stale, closed, pre-market, yester
   const none = emptyFeed(); none.loaded = true
   assert.equal(marketPhase(none, ms('15:00:00')), 'offline')
 
-  // 09:40 ET: a heartbeat alone is pre-open data (the previous session stays until 09:45, NPT-16); a spike starts the day.
+  // 09:40 ET: a heartbeat alone is pre-open data (the previous session stays until the first ratio or 09:45); a spike starts the day.
   const hb = feed([], new Set(), '14:40:00')
   assert.equal(marketPhase(hb, ms('14:40:10')), 'premarket')
   assert.equal(hb.sessionDate, null, 'no new day from a heartbeat before 09:45')
+  const early = feed([], new Set(), '14:32:00')
+  assert.equal(marketPhase(early, ms('14:32:10')), 'premarket')
+  const warm = feed([spike('MEI US', T('14:31:30'))], new Set(), '14:32:00')
+  assert.equal(marketPhase(warm, ms('14:32:10')), 'warmup')
   const s = feed([spike('MEI US', T('14:39:30'))], new Set(), '14:40:00')
-  assert.equal(marketPhase(s, ms('14:40:10')), 'warmup')
+  assert.equal(marketPhase(s, ms('14:40:10')), 'live', 'scoring has started at 09:35')
   applyBatch(s, batch(T('15:42:15'), []), ms('15:42:15'))
   assert.equal(marketPhase(s, ms('15:43:44')), 'live', '89 s')
   assert.equal(marketPhase(s, ms('15:43:46')), 'stale', 'no batch for more than 90 s')
@@ -341,11 +345,14 @@ test('spike markers sit on the cumulative curve at the spike minute', () => {
 test('heatmap slices: each 15-minute cell is the standalone ratio of that slice, empty after the latest data', () => {
   const pts = [{ m: 590, cum: 12, base: 10 }, { m: 600, cum: 30, base: 15 }, { m: 625, cum: 60, base: 20 }]
   const b = ratioBuckets(pts)
-  assert.equal(b.length, 25)
+  assert.equal(b.length, 26)
+  assert.equal(HEAT_BUCKETS[0], 570)
+  assert.equal(HEAT_BUCKETS[HEAT_BUCKETS.length - 1], 945)
+  // 09:30 slice: first point is 09:50, after 09:45, so this slice stays empty
   // 09:45 slice: from the open (0, 0) to 10:00 -> 30 / 15 = 2
   // 10:00 slice: no point in (10:00, 10:15] -> gap, null (not the stale cumulative 2)
   // 10:15 slice (in progress, latest 10:25): start interpolated at 10:15 = (48, 18), end (60, 20) -> 12 / 2 = 6
-  assert.deepEqual(b.slice(0, 4), [2, null, 6, null])
+  assert.deepEqual(b.slice(0, 5), [null, 2, null, 6, null])
 })
 
 // Curve with a point every 5 minutes from 09:49, plus a point on every 15-minute slice edge; normal grows 1 per
@@ -361,33 +368,36 @@ function paced(sliceRatios: number[], until: number): { m: number; cum: number; 
 
 test('heatmap slices: a 5x open followed by 1.0x trading is elevated only in the first slice', () => {
   const b = ratioBuckets(paced([5, 1, 1, 1], 660))
-  assert.equal(b[0], 5)
-  assert.equal(b[1], 1)
-  assert.equal(tierOf(b[1]), tierOf(1))
-  assert.deepEqual(b.slice(2, 5), [1, 1, 1])
-  assert.ok(b.slice(5).every(v => v === null), 'future slices are empty')
+  assert.equal(b[0], null, '09:49 start leaves 09:30-09:45 empty')
+  assert.equal(b[1], 5)
+  assert.equal(b[2], 1)
+  assert.equal(tierOf(b[2]), tierOf(1))
+  assert.deepEqual(b.slice(3, 6), [1, 1, 1])
+  assert.ok(b.slice(6).every(v => v === null), 'future slices are empty')
 })
 
 test('heatmap slices: a quiet morning with a 13:00-13:15 surge lights up only that slice', () => {
   const ratios = Array.from({ length: 25 }, () => 0.8)
-  ratios[13] = 4 // 13:00 is slice index 13 (09:45 -> 0, 10:00 -> 1, ...)
+  ratios[13] = 4 // 13:00 is paced slice 13 (open..10:00 -> 0, 10:00 -> 1, ...)
   assert.equal(585 + 13 * 15, 780)
   const b = ratioBuckets(paced(ratios, 960))
-  assert.equal(b[13], 4)
-  b.forEach((v, i) => { if (i !== 13) assert.equal(v, 0.8, 'slice ' + i) })
+  assert.equal(b[0], null, '09:49 start leaves 09:30-09:45 empty')
+  assert.equal(b[14], 4) // 13:00 is heatmap index 14 (09:30 -> 0, 09:45 -> 1, ...)
+  b.forEach((v, i) => { if (i !== 0 && i !== 14) assert.equal(v, 0.8, 'slice ' + i) })
 })
 
 test('heatmap slices: live 09:49 start, 5-minute cadence, in-progress current slice', () => {
   const pts = paced([2, 1.5, 3], 609) // latest 10:09, inside 10:00-10:15
   assert.equal(pts[0].m, 589)
   const b = ratioBuckets(pts)
-  assert.equal(b[0], 2)
-  assert.equal(b[1], 1.5, 'in-progress slice uses the latest point inside it')
-  assert.ok(b.slice(2).every(v => v === null))
+  assert.equal(b[0], null, '09:30-09:45 stays empty when the curve starts at 09:49')
+  assert.equal(b[1], 2)
+  assert.equal(b[2], 1.5, 'in-progress slice uses the latest point inside it')
+  assert.ok(b.slice(3).every(v => v === null))
   // latest exactly on a slice edge: that slice is complete, the next one has no data yet
   const edge = ratioBuckets(paced([2, 1.5, 3], 615))
-  assert.equal(edge[1], 1.5)
-  assert.equal(edge[2], null)
+  assert.equal(edge[2], 1.5)
+  assert.equal(edge[3], null)
   // pure 5-minute cadence with no edge points (09:49, 09:54, ... 10:09): edges are interpolated, close to the pace
   const off = [589, 594, 599, 604, 609].map(m => ({ m, cum: 0, base: m - 570 }))
   let c = 0
@@ -397,26 +407,65 @@ test('heatmap slices: live 09:49 start, 5-minute cadence, in-progress current sl
     off[k].cum = c
   }
   const o = ratioBuckets(off)
-  assert.ok(o[0] !== null && Math.abs(o[0] - 2) < 0.1, 'first slice ' + o[0])
-  assert.ok(o[1] !== null && Math.abs(o[1] - 1.5) < 0.1, 'in-progress slice ' + o[1])
+  assert.equal(o[0], null)
+  assert.ok(o[1] !== null && Math.abs(o[1] - 2) < 0.1, '09:45 slice ' + o[1])
+  assert.ok(o[2] !== null && Math.abs(o[2] - 1.5) < 0.1, 'in-progress slice ' + o[2])
 })
 
 test('heatmap slices: sparse curves leave unmeasured gaps empty', () => {
   const pts = [{ m: 590, cum: 40, base: 20 }, { m: 690, cum: 200, base: 120 }, { m: 695, cum: 210, base: 125 }]
   const b = ratioBuckets(pts)
+  assert.equal(b[0], null, '09:30-09:45 empty: first point is 09:50')
   // 09:45 slice ends at 10:00, interpolated across 09:50 -> 11:30: (56, 30) -> 56 / 30 = 1.87
-  assert.equal(b[0], 1.87)
-  for (let i = 1; i <= 5; i++) assert.equal(b[i], null, 'gap slice ' + i)
+  assert.equal(b[1], 1.87)
+  for (let i = 2; i <= 6; i++) assert.equal(b[i], null, 'gap slice ' + i)
   // 11:15-11:30 contains 11:30: start interpolated at 11:15 between 09:50 and 11:30
   const f = (675 - 590) / (690 - 590)
   const sCum = 40 + 160 * f, sBase = 20 + 100 * f
-  assert.equal(b[6], Math.round(((200 - sCum) / (120 - sBase)) * 100) / 100)
-  assert.equal(b[7], 2, '11:30-11:45 in progress: (210-200)/(125-120)')
-  assert.ok(b.slice(8).every(v => v === null))
+  assert.equal(b[7], Math.round(((200 - sCum) / (120 - sBase)) * 100) / 100)
+  assert.equal(b[8], 2, '11:30-11:45 in progress: (210-200)/(125-120)')
+  assert.ok(b.slice(9).every(v => v === null))
   // a curve that starts after the first slice: later slices with no point at or before their start are empty
   const late = ratioBuckets([{ m: 700, cum: 100, base: 50 }, { m: 705, cum: 110, base: 55 }])
   assert.ok(late.every(v => v === null))
   assert.ok(ratioBuckets([]).every(v => v === null))
+})
+
+test('heatmap slices: a 09:45 snapshot immediately colors 09:30-09:45 and leaves 09:45-10:00 empty', () => {
+  // DJT-style: only the 09:45 cumulative snapshot, ratio 4.0x from the open.
+  const b = ratioBuckets([{ m: 585, cum: 40, base: 10 }])
+  assert.equal(b[0], 4)
+  assert.equal(b[1], null, '09:45-10:00 has no point in (09:45, 10:00]')
+  assert.ok(b.slice(2).every(v => v === null))
+})
+
+test('heatmap slices: 09:45 and 09:55 give separate 09:30-09:45 and 09:45-10:00 ratios', () => {
+  const b = ratioBuckets([{ m: 585, cum: 40, base: 10 }, { m: 595, cum: 50, base: 20 }])
+  assert.equal(b[0], 4, '09:30-09:45 from (0, 0) to the 09:45 point')
+  assert.equal(b[1], 1, '09:45-10:00 in progress: (50-40)/(20-10)')
+  assert.ok(b.slice(2).every(v => v === null))
+})
+
+test('heatmap slices: first point at 09:49 leaves 09:30-09:45 empty and starts 09:45-10:00 from (0, 0)', () => {
+  const b = ratioBuckets([{ m: 589, cum: 38, base: 19 }])
+  assert.equal(b[0], null)
+  assert.equal(b[1], 2, '09:45-10:00 from the open through the 09:49 point')
+  assert.ok(b.slice(2).every(v => v === null))
+})
+
+test('heatmap slices: a 09:35 point colors 09:30-09:45 in progress; 09:40 and 09:45 update it', () => {
+  const at35 = ratioBuckets([{ m: 575, cum: 20, base: 10 }])
+  assert.equal(at35[0], 2, '09:30-09:45 from (0, 0) to the 09:35 point')
+  assert.equal(at35[1], null, '09:45-10:00 has no point in (09:45, 10:00]')
+  const at40 = ratioBuckets([{ m: 575, cum: 20, base: 10 }, { m: 580, cum: 30, base: 12 }])
+  assert.equal(at40[0], 2.5, 'later 09:40 point updates the in-progress 09:30 slice')
+  assert.equal(at40[1], null)
+  const at45 = ratioBuckets([{ m: 575, cum: 20, base: 10 }, { m: 580, cum: 30, base: 12 }, { m: 585, cum: 40, base: 16 }])
+  assert.equal(at45[0], 2.5, '09:45 snapshot completes 09:30-09:45')
+  assert.equal(at45[1], null, '09:45-10:00 still empty until a later point')
+  const first40 = ratioBuckets([{ m: 580, cum: 24, base: 8 }])
+  assert.equal(first40[0], 3, 'first point at 09:40 colors 09:30-09:45')
+  assert.equal(first40[1], null)
 })
 
 // ── Day price change ─────────────────────────────────────────────────────────
@@ -462,24 +511,28 @@ test('day change formatting: one decimal, arrow for direction, real minus sign, 
 const hm = (h: number, m: number) => h * 60 + m
 const lastLabel = (bs: number[]) => String(Math.floor(bs[bs.length - 1] / 60)) + ':' + String(bs[bs.length - 1] % 60).padStart(2, '0')
 
-test('visibleHeatBuckets: shows 09:45 through 30 minutes after the current bucket, capped at 15:45', () => {
+test('visibleHeatBuckets: shows 09:30 through 30 minutes after the current bucket, capped at 15:45', () => {
+  const open = visibleHeatBuckets(hm(9, 45))
+  assert.equal(open[0], 570)
+  assert.deepEqual(open, [570, 585, 600, 615], '09:45 includes 09:30, the current slice, and 30 minutes ahead')
   const morning = visibleHeatBuckets(hm(10, 55))
-  assert.equal(morning[0], 585)
+  assert.equal(morning[0], 570)
   assert.equal(lastLabel(morning), '11:15')
-  assert.equal(morning.length, 7)
+  assert.equal(morning.length, 8)
   const noon = visibleHeatBuckets(hm(12, 5))
   assert.equal(lastLabel(noon), '12:30')
-  assert.equal(noon.length, 12)
+  assert.equal(noon.length, 13)
   const empty = visibleHeatBuckets(null)
-  assert.equal(lastLabel(empty), '10:15')
+  assert.equal(empty[0], 570)
+  assert.equal(lastLabel(empty), '10:00')
   assert.equal(visibleHeatBuckets(hm(9, 20)).length, empty.length)
   assert.equal(lastLabel(visibleHeatBuckets(hm(9, 50))), '10:15')
   assert.equal(lastLabel(visibleHeatBuckets(hm(10, 0))), '10:30')
   assert.equal(lastLabel(visibleHeatBuckets(hm(15, 0))), '15:30')
   const late = visibleHeatBuckets(hm(15, 20))
   assert.equal(lastLabel(late), '15:45')
-  assert.equal(late.length, 25)
-  assert.equal(visibleHeatBuckets(hm(16, 30)).length, 25)
+  assert.equal(late.length, 26)
+  assert.equal(visibleHeatBuckets(hm(16, 30)).length, 26)
   assert.deepEqual(late, HEAT_BUCKETS)
 })
 

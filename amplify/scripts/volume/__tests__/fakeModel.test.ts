@@ -65,14 +65,14 @@ test('detector emulation: valid batches, warm-up suppressed, crosses/updates/cle
   const pre = sim.poll(at(9, 20), watch)
   assert.equal(pre.status.session, 'pre')
   assert.equal(pre.alerts.length, 0)
-  const warm = sim.poll(at(9, 40), watch)
+  const warm = sim.poll(at(9, 32), watch)
   assert.equal(warm.status.session, 'open')
-  assert.equal(warm.alerts.filter(a => a.alertKind === 'cumVolume').length, 0, 'first 15 minutes not scored')
+  assert.equal(warm.alerts.filter(a => a.alertKind === 'cumVolume').length, 0, 'first 5 minutes not scored')
 
   const kinds: Record<string, number> = {}
   const ticks = new Map<string, number>()
   let maxBatch = 0
-  for (let t = at(9, 45); t <= at(16, 0); t += 15000) {
+  for (let t = at(9, 35); t <= at(16, 0); t += 15000) {
     const b = sim.poll(t, watch)
     const v = validateBatch(JSON.parse(JSON.stringify(b)))
     if (!v.ok) assert.fail(`invalid batch at ${b.status.asOf}: ${v.errors.slice(0, 3).join('; ')}`)
@@ -86,11 +86,11 @@ test('detector emulation: valid batches, warm-up suppressed, crosses/updates/cle
   assert.ok(kinds.cross > 1000, `crosses: ${kinds.cross}`)
   assert.ok(kinds.update > 1000 && kinds.clear > 10 && kinds.tick > 600, JSON.stringify(kinds))
   assert.ok(kinds.spike > 350, `spikes released: ${kinds.spike}`)
-  assert.ok(maxBatch > 500, 'the 09:45 batch carries the burst of crosses')
+  assert.ok(maxBatch > 500, 'the 09:35 batch carries the burst of crosses')
   // Each watchlist name gets an event every minute (a tick, or a cross/update/clear that minute),
   // including ZZQQ US, which is only on the watchlist file (it joins the coverage).
   for (const t of watch) {
-    for (let m = 585; m <= 959; m++) assert.ok((ticks.get(`${t}@${m}`) ?? 0) >= 1, `${t} has no event at minute ${m}`)
+    for (let m = 575; m <= 959; m++) assert.ok((ticks.get(`${t}@${m}`) ?? 0) >= 1, `${t} has no event at minute ${m}`)
   }
 })
 

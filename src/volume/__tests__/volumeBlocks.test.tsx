@@ -49,11 +49,14 @@ const heatRow = (html: string, t: string) => html.split(/<div class="vol-heat-ro
   .find(p => p.startsWith('<span class="vol-heat-tk">' + t + '</span>')) ?? ''
 
 test('slice bucketing: 15-minute ET slices, early prints in the first slice, largest print picked', () => {
-  assert.equal(sliceOf(Date.parse(at(9, 31)), 585), 585)
-  assert.equal(sliceOf(Date.parse(at(10, 2)), 585), 600)
-  assert.equal(sliceOf(Date.parse(at(10, 0)), 585), 600)
+  assert.equal(sliceOf(Date.parse(at(9, 31)), 570), 570)
+  assert.equal(sliceOf(Date.parse(at(9, 44)), 570), 570)
+  assert.equal(sliceOf(Date.parse(at(9, 45)), 570), 585)
+  assert.equal(sliceOf(Date.parse(at(9, 20)), 570), 570, 'pre-market print clamps to 09:30')
+  assert.equal(sliceOf(Date.parse(at(10, 2)), 570), 600)
+  assert.equal(sliceOf(Date.parse(at(10, 0)), 570), 600)
   const list = [block('a', 'KO US', at(10, 1), 60_000), block('b', 'KO US', at(10, 12), 240_000), block('c', 'KO US', at(11, 0), 30_000)]
-  const m = blocksBySlice(list, [585, 600, 615, 630, 645, 660])
+  const m = blocksBySlice(list, [570, 585, 600, 615, 630, 645, 660])
   assert.deepEqual([...m.keys()], [600, 660])
   assert.equal(largestBlock(m.get(600)!).tradeId, 'b')
   const grouped = blocksByTicker([...list, block('d', 'ZZZZ US', at(10, 3), 90_000), block('e', 'KO US', at(10, 4), 20_000)], watch, 50_000)
@@ -135,15 +138,51 @@ test('sliceOffsetPct: position by exact time within the slice, clamped to 8..92'
   near(sliceOffsetPct(block('p3', 'AMZN US', at(10, 7, 30), 55_000), 600), 7.5 / 15 * 100)
   assert.equal(sliceOffsetPct(block('p4', 'AMZN US', at(10, 0), 55_000), 600), 8, 'slice start clamped')
   assert.equal(sliceOffsetPct(block('p5', 'AMZN US', at(10, 14, 59), 55_000), 600), 92, 'slice end clamped')
-  assert.equal(sliceOffsetPct(block('p6', 'AMZN US', at(9, 31), 55_000), 585), 8, 'early print in the first slice clamped')
+  assert.equal(sliceOffsetPct(block('p6', 'AMZN US', at(9, 31), 55_000), 570), 8, 'early print in the first slice clamped')
+  assert.equal(sliceOffsetPct(block('p7', 'AMZN US', at(9, 20), 55_000), 570), 8, 'pre-9:30 print clamps to the first slice start')
 })
 
 test('blocksBySlice: each slice oldest first regardless of input order, ties by tradeId', () => {
   const list = [block('b', 'KO US', at(10, 13), 55_000), block('c', 'KO US', at(10, 7), 55_000), block('a', 'KO US', at(10, 7), 55_000)]
-  assert.deepEqual(blocksBySlice(list, [585, 600, 615]).get(600)!.map(b => b.tradeId), ['a', 'c', 'b'])
+  assert.deepEqual(blocksBySlice(list, [570, 585, 600, 615]).get(600)!.map(b => b.tradeId), ['a', 'c', 'b'])
+})
+
+test('blocksBySlice: 09:30-09:45 prints land in the 09:30 slice in chronological order', () => {
+  const list = [
+    block('late', 'DJT US', at(9, 42), 80_000),
+    block('early', 'DJT US', at(9, 33), 60_000),
+    block('pre', 'DJT US', at(9, 20), 55_000),
+    block('next', 'DJT US', at(9, 50), 70_000),
+  ]
+  const m = blocksBySlice(list, [570, 585, 600])
+  assert.deepEqual(m.get(570)!.map(b => b.tradeId), ['pre', 'early', 'late'])
+  assert.deepEqual(m.get(585)!.map(b => b.tradeId), ['next'])
+  const xs = m.get(570)!.map(b => sliceOffsetPct(b, 570))
+  assert.ok(xs[0] <= xs[1] && xs[1] < xs[2], 'chronological left offsets inside the 09:30 cell')
 })
 
 const lefts = (cell: string) => [...cell.matchAll(/class="vol-heat-x" style="left:([\d.]+)%"/g)].map(m => Number(m[1]))
+
+test('heatmap: 09:33 and 09:42 land in the 09:30 cell in time order', () => {
+  const feed = simulatedFeed(15 * 60)
+  const blocks = [
+    block('c', 'AAPL US', at(9, 50), 80_000),
+    block('b', 'AAPL US', at(9, 42), 60_000),
+    block('a', 'AAPL US', at(9, 33), 55_000),
+  ]
+  const html = render(<VolumePage {...props(feed, blocks)} />)
+  const row = heatRow(html, 'AAPL')
+  assert.ok(row, 'AAPL row in heatmap')
+  const cells = row.split('<span class="vol-heat-cell').slice(1)
+  const cell930 = cells.find(c => c.includes('9:33 AM') || c.includes('9:42 AM')) ?? ''
+  const xs = lefts(cell930)
+  assert.equal(xs.length, 2, 'both 09:30-09:45 prints drawn in one cell')
+  assert.ok(Math.abs(xs[0] - 20) < 0.1 && Math.abs(xs[1] - 80) < 0.1, 'placed inside the 09:30 slice, not clamped into 09:45')
+  assert.ok(cell930.indexOf('9:33 AM') < cell930.indexOf('9:42 AM'), 'oldest first in DOM')
+  const cell945 = cells.find(c => c.includes('9:50 AM')) ?? ''
+  assert.notEqual(cell945, cell930, '09:50 print is in the following slice')
+  assert.ok(lefts(cell945).length === 1)
+})
 
 test('heatmap: AAPL 10:07 and 10:13 each get their own X in the 10:00-10:15 cell, in time order', () => {
   const feed = simulatedFeed(15 * 60)

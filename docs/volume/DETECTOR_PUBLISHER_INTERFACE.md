@@ -74,7 +74,7 @@ instead of the derived numbers (the `asOf` then shows when the detector last pol
 - **The production source: every user's watchlist from the SQS queue** (`--source sqs`). Each user's ticker of
   interest (TraFix -> subscriptionServer -> SNS topic `sendTickerFromApolloServerToAmplify`) lands in an SQS queue;
   the consumer merges the **union of all users' tickers** for the ET day into the block above. The detector then
-  applies its watchlist rules to those names: 1.2x / clear 1.1 and a `tick` event every minute from 09:45 (2.0x /
+  applies its watchlist rules to those names: 1.2x / clear 1.1 and a `tick` event every minute from 09:35 (2.0x /
   clear 1.8 for everyone else), within ~15 s of the file change.
   - **Tickers only, emails never stored.** The queue messages carry the user's email; the consumer reads only the
     symbols. No email reaches the file, the state files or the log.
@@ -160,7 +160,7 @@ Lines written before this change have none of the new fields; treat missing as n
   JCNews side maps them. Extra fields do not fail validation as far as the detector side can tell; please confirm.
 - price on pre-market ticks is the latest trade, while regular ticks carry the latest minute-bar close. They can differ
   by a few cents.
-- The UI treats data before 09:45 as warm-up today; it needs to accept session: "pre" ticks from 07:30.
+- The UI treats data before 09:35 as warm-up; it needs to accept session: "pre" ticks from 07:30. Ratios at or after 09:35 (`cumRatio`, `cumVol`, `baseCumVol`, `minuteEt`, `detectedAt`, `session`) start today's volume. Null-ratio 09:30-09:44 `rth` ticks stay pre-open. If the first ratios still arrive at 09:45, the UI behaves as before.
 
 ### Start time (updated Dec 17)
 

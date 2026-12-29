@@ -87,7 +87,7 @@ export function useVolumeFeed(opts: {
         if (!alive) return
         const s = stateRef.current
         applySnapshot(s, snap, Date.now())
-        // Today holds only pre-market ticks (before 09:45): also load the previous session, whose closing volume stays
+        // Today holds only pre-market ticks (before today's first ratio): also load the previous session, whose closing volume stays
         // on screen until today's volume starts (applySnapshot keeps today's pre ticks apart).
         if (needsPriorSession(s)) {
           const prior = await loadPriorSession(d => transport.snapshot({ tickers: snapshotRequestTickers(watchRef.current), sessionDate: d }), s.preDate!)

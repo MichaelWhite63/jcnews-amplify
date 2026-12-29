@@ -108,7 +108,7 @@ test('no usable ratio: shares traded; never "0x", "0.0x" or NaN', () => {
     assert.equal(m({ cumRatio, cumVol: 0 }), null)
   }
   assert.equal(m({ cumRatio: 0.02 })?.vol, '<0.1x')
-  assert.equal(m({}, 'warmup')?.vol, '12.3M', 'no ratio before 9:45')
+  assert.equal(m({}, 'warmup')?.vol, '12.3M', 'no ratio before 9:35')
   assert.deepEqual([m({ pctChange: 0 })?.pct, m({ pctChange: 0 })?.dir], ['0.0%', 'flat'])
 })
 

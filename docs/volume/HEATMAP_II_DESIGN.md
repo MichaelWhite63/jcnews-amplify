@@ -81,7 +81,7 @@ Box areas are still decided by news counts only. Volume never changes a box's si
 
 **Legend / status line** (II only), under the existing legend: a mini gauge sample (with its bold 1x line) plus "Volume gauge (inside each box) = today's
 volume vs normal for this time of day. The bold line is 1x (normal). Half full = 1x, three quarters = 2x, full = 4x or more." and a feed status: "Volume: live, updated 10:41 AM ET" /
-"Volume: warming up (scored from 9:45 AM ET)" / "Volume: market closed, final ratios" / "Volume: delayed, last update 10:38 AM ET" / "Volume feed not connected".
+"Volume: warming up (scored from 9:35 AM ET)" / "Volume: market closed, final ratios" / "Volume: delayed, last update 10:38 AM ET" / "Volume feed not connected".
 
 ## 3. The volume gauge (was "the stripe")
 
@@ -135,7 +135,7 @@ The real number is always in the tooltip and the side panel (e.g. "34.9x"). Opti
 - **Thin baseline** (`baseCumVol < 20,000`, the model's THIN_BASE): fill is drawn but the outline is dashed and "thin, ratio is noisy" is in the tooltip.
 - **Freshness.** Watchlist names tick about once a minute. If the ticker's latest event is more than 150 s older than the feed's latest poll, or the feed phase is
   `stale`, the gauge is drawn at 55% opacity and the tooltip says "as of 10:38 AM ET (3 min ago)".
-  After the close (phase `closed`) the gauge keeps the final ratio at full opacity and the tooltip says "final". Before 9:45 AM ET: hatched, "Volume is scored from 9:45 AM ET".
+  After the close (phase `closed`) the gauge keeps the final ratio at full opacity and the tooltip says "final". Before 9:35 AM ET: hatched, "Volume is scored from 9:35 AM ET".
 - **Motion.** The fill height eases over 600 ms when a new value arrives (the one-per-second flush already limits churn). `prefers-reduced-motion`: no transition.
 
 ### 3.3 Geometry
@@ -159,7 +159,7 @@ The stripe itself is `aria-hidden` (the box is a single button). The **box's ari
 - `NVDA: 2 High, 1 Medium. Volume 1.5x normal, Elevated (watchlist flag 1.2x), first at or above 1.2x at 10:12 AM ET, as of 10:41 AM ET.`
 - `MEI: 1 High. Volume 34.9x normal, Extreme (gauge full at 4x and above), as of 12:58 PM ET.`
 - `TSLA: 1 Medium. Volume 0.6x normal.` (no alert wording below the flag level)
-- `AMD: 1 High. No volume data yet for AMD.` / `Volume is scored from 9:45 AM ET.` / `Volume feed not connected.` / `Not tracked: below 2.0x or not on the volume watchlist.`
+- `AMD: 1 High. No volume data yet for AMD.` / `Volume is scored from 9:35 AM ET.` / `Volume feed not connected.` / `Not tracked: below 2.0x or not on the volume watchlist.`
 
 Hovering the gauge shows the same volume sentence on its own (the gauge has its own `title`). Tier is also in words ("Elevated / High / Extreme"), never colour alone, and position + ruler carry the magnitude without colour.
 Contrast, checked with the existing `contrastRatio` helper (>= 3:1, non-text UI minimum): ruler lines vs fill and vs track; fill vs track; the 1x line (or its halo)
@@ -176,7 +176,7 @@ width estimated at 0.62 em per character + 6 px padding each side) stays inside 
 4 px left of the gauge's room, and, on boxes that draw counts (min(w, h) >= 70), clears by 4 px the centred count of every section it
 overlaps horizontally. Headlines are kept clear through the optional `HeatmapStripe.box` hook: sections the pill reaches are shrunk by the
 same amount top and bottom before `fitHeadline` runs, so the shared fitting code is unchanged. Boxes with no ticker badge (w <= 44 or
-h <= 28) never get a pill. **No data** (no cumVolume event today, a null ratio, warm-up before 9:45 ET, offline): nothing, no dash and no
+h <= 28) never get a pill. **No data** (no cumVolume event today, a null ratio, warm-up before 9:35 ET, offline): nothing, no dash and no
 "0.0%", as on the tiles; the box aria-label keeps "Day change +2.4%." when known, so the pill is `aria-hidden` and has no pointer events.
 Stale / closed: the last known change, not faded (as before).
 **Colours** (`src/volume/dayChange.css`, `DAY_CHANGE_COLORS`; the arrow stays, so colour is never the only signal): up `#86efac`, down
@@ -194,7 +194,7 @@ section of a split box shows its headline only. Box sizes, order, colours and th
 the count's height); the box aria-label keeps "2 High, 1 Medium" and adds "Price $123.45." / "Previous close $123.45." / "Price $123.45,
 delayed.". The price shrinks to fit left of the gauge (and right of the ticker badge when it stands alone); below 12 px it is a dash.
 Small boxes (min(w, h) < 70) still draw nothing. **Source**: the `price` of the ticker's newest cumVolume event in the App-level volume feed
-(`state.latest`; no new request): about once a minute for watchlist names that tick (from 9:45 ET), otherwise the last cross / update /
+(`state.latest`; no new request): about once a minute for watchlist names that tick (from 9:35 ET), otherwise the last cross / update /
 clear, which can be hours old. Not tied to the ratio, unlike the day change. **Dash "–"** when there is no record or the price is null /
 not > 0: names with no volume record today (never crossed 2.0x, not yet ticking) have no price anywhere in the client. **Labelling**
 (`priceFor`): the stored session is an earlier day than today (ET) or the phase is premarket (also weekends, and 9:30 until today's first
@@ -243,7 +243,7 @@ detector / fake publisher / publish-volume.mjs
 - **Value per ticker:** `state.latest.get(normTicker(ticker)).cumRatio`: the newest cumVolume event of any type (cross, update, clear or tick all carry the current ratio;
   `mergeLatest` already keeps the newest by time). `spike5m` events carry no cumRatio and are ignored by the stripe.
 - **Load and live:** snapshot on load, live batches after, exactly as the hook already does (subscribe first, buffer, snapshot, replay). Heatmap II re-renders on `feed.version` only; the stripe lookup is a Map read per visible box (at most a few dozen).
-- **Which tickers have data:** watchlist names the detector knows (data/extra_symbols.txt in production; the watchlist file or `publish-volume.mjs` locally) get a tick about once a minute from 09:45 ET.
+- **Which tickers have data:** watchlist names the detector knows (data/extra_symbols.txt in production; the watchlist file or `publish-volume.mjs` locally) get a tick about once a minute from 09:35 ET.
   Non-watchlist names only appear when they cross 2.0x. The heatmap's boxes are drawn from the viewer's watchlist news, so in practice every box has a tick source **if the detector's list includes it**.
   A watchlist name that is missing from the detector's list shows the hatched "no volume data" stripe: a deliberate, visible signal, not a bug (and the same rule the Volume page uses).
   The snapshot request already asks for every watchlist ticker (`transport.snapshot({ tickers: watch })`).

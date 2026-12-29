@@ -221,7 +221,7 @@ export function stripeInfo(feed: StripeFeed, ticker: string, nowMs: number): Str
 
   if (feed.phase === 'loading') return blank('offline', 'Volume feed connecting.')
   if (feed.phase === 'offline') return blank('offline', 'Volume feed not connected.')
-  if (WARMING.includes(feed.phase)) return blank('warmup', 'Volume is scored from 9:45 AM ET.')
+  if (WARMING.includes(feed.phase)) return blank('warmup', 'Volume is scored from 9:35 AM ET.')
   if (ratio === null) {
     if (!isWatch) return blank('nodata', `Not tracked: below ${fmtX(threshold)} or not on the volume watchlist.`)
     return blank('nodata', feed.phase === 'closed' ? `No volume data for ${shortTicker(t)} today.` : `No volume data yet for ${shortTicker(t)}.`)
@@ -257,8 +257,8 @@ export function feedStatusLine(feed: StripeFeed & { error?: string | null }, now
   const last = feed.state.lastUpdateMs
   switch (feed.phase) {
     case 'live': return last ? `Volume: live, updated ${fmtEt(Math.min(last, nowMs))}` : 'Volume: live'
-    case 'warmup': return 'Volume: warming up (scored from 9:45 AM ET)'
-    case 'premarket': return `Volume: warming up (scored from 9:45 AM ET)${preMarketRunning(feed.state, nowMs) ? ' · prices are live pre-market' : ''}`
+    case 'warmup': return 'Volume: warming up (scored from 9:35 AM ET)'
+    case 'premarket': return `Volume: warming up (scored from 9:35 AM ET)${preMarketRunning(feed.state, nowMs) ? ' · prices are live pre-market' : ''}`
     case 'closed': return 'Volume: market closed, final ratios'
     case 'stale': return last ? `Volume: delayed, last update ${fmtEt(last)}` : 'Volume: delayed'
     case 'loading': return 'Volume: connecting…'
