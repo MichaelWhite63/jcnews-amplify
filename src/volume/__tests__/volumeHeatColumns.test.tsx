@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { VolumeHeatmap } from '../volumeParts'
-import { buildRow, emptyFeed, spikesByTicker, visibleHeatBuckets, type CurvePoint, type FeedState, type VolRow, type VolumeAlert } from '../volumeModel'
+import { buildRow, emptyFeed, heatBucketLabel, heatBucketLabelShort, spikesByTicker, visibleHeatBuckets, type CurvePoint, type FeedState, type VolRow, type VolumeAlert } from '../volumeModel'
 
 const DATE = '2026-12-11'
 const T = (hhmmss: string) => DATE + 'T' + hhmmss + 'Z'
@@ -64,18 +64,16 @@ test('Ratio by time of day: TICKER, RATIO, CHG headers and values, NEWS on the r
     pctOf={t => pct[t] ?? null}
     newsOf={r => ({ thin: false, solid: r.ticker === 'UP US', news: false })} />)
   const head = html.slice(html.indexOf('vol-heat-head'), html.indexOf('vol-heat-row vol-heat-pick'))
-  const labels = [...head.matchAll(/<span[^>]*>([^<]*)<\/span>/g)].map(m => m[1])
+  const labels = [...head.matchAll(/<span(?: class="[^"]*")?>([^<]*)<\/span>/g)].map(m => m[1]).filter(t => t !== '')
   assert.deepEqual(labels.slice(0, 3), ['Ticker', 'Ratio', 'Chg'])
   assert.equal(labels[labels.length - 1], 'News')
   const buckets = visibleHeatBuckets(645)
-  assert.equal(labels.length, 3 + buckets.length + 1)
   assert.equal(buckets[0], 9 * 60 + 30)
   assert.equal(buckets[buckets.length - 1], 11 * 60 + 15)
   assert.ok(html.includes('--heat-cols:' + buckets.length), html.slice(0, 200))
-  const timeLabels = labels.slice(3, -1)
-  assert.equal(timeLabels[0], '9:30')
-  assert.ok(timeLabels.includes('10:00') && timeLabels.includes('11:00'), 'hour marks labeled')
-  assert.equal(timeLabels[timeLabels.length - 1], '11:15', 'last visible slice labeled')
+  const timeLabels = [...head.matchAll(/class="vol-heat-lbl-full">([^<]*)</g)].map(m => m[1])
+  assert.deepEqual(timeLabels, buckets.map(heatBucketLabel), 'every 15-minute column has its h:mm label')
+  assert.deepEqual(timeLabels, ['9:30', '9:45', '10:00', '10:15', '10:30', '10:45', '11:00', '11:15'])
 
   const rr = heatRows(html)
   assert.equal(rr.length, 4)
@@ -110,4 +108,63 @@ test('Ratio by time of day CSS: grid uses the visible bucket count and a NEWS co
     'flat1 { background: #cbd5e1', 'flat2 { background: #94a3b8', 'flat3 { background: #475569']) {
     assert.ok(css.includes('.vol-heat-' + c), c)
   }
+})
+
+function lateCurves(last: number): Map<string, CurvePoint[]> {
+  const pts: CurvePoint[] = []
+  for (let m = 570; m <= last; m += 5) pts.push({ m, cum: (m - 565) * 100, base: (m - 565) * 50 })
+  return new Map(names.map(n => [n, pts]))
+}
+
+test('every visible 15-minute column is labeled in the morning and in the compact afternoon layout', () => {
+  const morning = rowsAndCurves()
+  const morningHtml = renderToStaticMarkup(<VolumeHeatmap rows={morning.rows} curves={morning.curves} displayTicker={displayTicker} onSelect={() => {}} />)
+  assert.match(morningHtml, /class="vol-heat" /)
+  const morningHead = morningHtml.slice(morningHtml.indexOf('vol-heat-head'), morningHtml.indexOf('vol-heat-row vol-heat-pick'))
+  const morningBuckets = visibleHeatBuckets(645)
+  assert.deepEqual([...morningHead.matchAll(/class="vol-heat-lbl-full">([^<]*)</g)].map(m => m[1]), morningBuckets.map(heatBucketLabel))
+  assert.ok(morningBuckets.length <= 14)
+
+  const late = rowsAndCurves()
+  const lateHtml = renderToStaticMarkup(<VolumeHeatmap rows={late.rows} curves={lateCurves(15 * 60)} displayTicker={displayTicker} onSelect={() => {}} />)
+  assert.match(lateHtml, /class="vol-heat vol-heat-compact"/)
+  const lateBuckets = visibleHeatBuckets(15 * 60)
+  assert.equal(lateBuckets.length, 25)
+  const lateHead = lateHtml.slice(lateHtml.indexOf('vol-heat-head'), lateHtml.indexOf('vol-heat-row vol-heat-pick'))
+  const full = [...lateHead.matchAll(/class="vol-heat-lbl-full">([^<]*)</g)].map(m => m[1])
+  const short = [...lateHead.matchAll(/class="vol-heat-lbl-short">([^<]*)</g)].map(m => m[1])
+  assert.deepEqual(full, lateBuckets.map(heatBucketLabel))
+  assert.deepEqual(short, lateBuckets.map(heatBucketLabelShort))
+  assert.equal(full[0], '9:30')
+  assert.equal(full[full.length - 1], '15:30')
+  assert.ok(full.includes('9:45') && full.includes('10:15') && full.includes('14:45'))
+  assert.equal(short[1], ':45')
+  assert.equal(short[2], '10:00')
+  assert.equal(short[3], ':15')
+
+  const closeHtml = renderToStaticMarkup(<VolumeHeatmap rows={late.rows} curves={lateCurves(15 * 60 + 20)} displayTicker={displayTicker} onSelect={() => {}} />)
+  const closeBuckets = visibleHeatBuckets(15 * 60 + 20)
+  assert.equal(closeBuckets.length, 26)
+  const closeHead = closeHtml.slice(closeHtml.indexOf('vol-heat-head'), closeHtml.indexOf('vol-heat-row vol-heat-pick'))
+  assert.deepEqual([...closeHead.matchAll(/class="vol-heat-lbl-full">([^<]*)</g)].map(m => m[1]), closeBuckets.map(heatBucketLabel))
+  assert.equal(closeBuckets[closeBuckets.length - 1], 15 * 60 + 45)
+})
+
+test('heatmap header labels: h:mm for every slice; compact CSS centers them and narrow compact uses short marks', () => {
+  assert.equal(heatBucketLabel(9 * 60 + 30), '9:30')
+  assert.equal(heatBucketLabel(9 * 60 + 45), '9:45')
+  assert.equal(heatBucketLabel(10 * 60), '10:00')
+  assert.equal(heatBucketLabel(15 * 60 + 45), '15:45')
+  assert.equal(heatBucketLabelShort(9 * 60 + 30), '9:30')
+  assert.equal(heatBucketLabelShort(9 * 60 + 45), ':45')
+  assert.equal(heatBucketLabelShort(10 * 60), '10:00')
+  assert.equal(heatBucketLabelShort(10 * 60 + 15), ':15')
+  assert.equal(heatBucketLabelShort(10 * 60 + 30), ':30')
+  const css = readFileSync(new URL('../volume.css', import.meta.url), 'utf8')
+  assert.match(css, /\.vol-heat-head \.vol-heat-lbl \{ display: flex; justify-content: center;/)
+  assert.match(css, /\.vol-heat-compact \.vol-heat-head \.vol-heat-lbl \{ height: 1\.9rem; align-items: flex-end; font-size: 0\.5625rem;/)
+  assert.match(css, /transform: rotate\(-58deg\)/)
+  assert.match(css, /@container \(max-width: 700px\)/)
+  assert.match(css, /\.vol-heat-compact \.vol-heat-lbl-full \{ display: none; \}/)
+  assert.doesNotMatch(css, /vol-heat-lbl-end/)
 })
