@@ -322,9 +322,9 @@ test('Volume page before the open with pre ticks: banner line 2 and the detail p
   const f = renderFeed(true)
   const html = renderToStaticMarkup(createElement(Banner, { phase: 'premarket', feed: f, nowMs: NOW_MS }))
   assert.match(html, /PRIOR SESSION — Thu Dec 10 closing volume/)
-  assert.match(html, /Prices are live pre-market, with the change vs Thu Dec 10 close\. Today&#x27;s volume starts after 09:35 ET\./)
+  assert.match(html, /Prices are live pre-market, with the change vs Thu Dec 10 close\. Today&#x27;s volume starts after 09:35 ET\. Today&#x27;s block trades from 9:00 AM ET are shown\./)
   const plain = renderToStaticMarkup(createElement(Banner, { phase: 'premarket', feed: renderFeed(false), nowMs: NOW_MS }))
-  assert.match(plain, /Market not open\. Today&#x27;s volume starts after 09:35 ET\./, 'before the first pre tick: b626990 text')
+  assert.match(plain, /Market not open\. Today&#x27;s volume starts after 09:35 ET\. Today&#x27;s block trades from 9:00 AM ET are shown\./, 'NOW_MS is 10:40 ET, so the 09:00 block note is on')
   const props = {
     feed: f, nowMs: NOW_MS, displayTicker, interestFeed: [], renderStory: () => null, loadTickerNews: async () => [],
     onOpenNews: () => {}, focusTicker: null, onFocusHandled: () => {}, ticker: 'NVDA US', onClose: () => {}, spikesOn: true,

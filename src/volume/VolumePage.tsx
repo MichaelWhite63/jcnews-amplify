@@ -28,7 +28,8 @@ import './volume.css'
 import type { BlockTrade } from '../../amplify/functions/volume-ingest/blockTrades'
 import { BlockLegend, BlockX } from './timeline/BlockX'
 import { DEFAULT_MIN_BLOCK, laneKey, MIN_BLOCKS, poolWord, priceText, sharesText, sideWord, type MinBlock } from './timeline/blockModel'
-import { blockDetailLabel, blocksByTicker, tickerBlocks } from './volumeBlocks'
+import { BLOCKS_FROM_MIN, blockDetailLabel, blocksByTicker, tickerBlocks, volumePageBlocks } from './volumeBlocks'
+import { etParts } from '../../amplify/functions/volume-ingest/volumeCore'
 
 export interface VolumePageProps {
   feed: VolumeFeed
@@ -127,9 +128,10 @@ export function Banner({ phase, feed, nowMs = Date.now() }: { phase: Phase; feed
   if (st && showsPriorSession(phase, st)) {
     // Today's pre-market ticks are arriving: the volume is still the prior session's, the prices are live.
     const live = preMarketRunning(feed.state, nowMs)
+    const blocksNote = etParts(nowMs).minute >= BLOCKS_FROM_MIN ? " Today's block trades from 9:00 AM ET are shown." : ''
     return <PriorBanner sessionDate={st.sessionDate}
-      detail={live ? `Prices are live pre-market, with the change vs ${fmtSessionDay(st.sessionDate)} close. Today's volume starts after 09:35 ET.`
-        : phase === 'offline' ? 'No volume data for today.' : "Market not open. Today's volume starts after 09:35 ET."} />
+      detail={(live ? `Prices are live pre-market, with the change vs ${fmtSessionDay(st.sessionDate)} close. Today's volume starts after 09:35 ET.`
+        : phase === 'offline' ? 'No volume data for today.' : "Market not open. Today's volume starts after 09:35 ET.") + blocksNote} />
   }
   switch (phase) {
     case 'loading': return null
@@ -246,7 +248,10 @@ export default function VolumePage(p: VolumePageProps) {
   const [scope, setScope] = useSavedSetting<Scope>('volume.scope', ids(SCOPES), 'watchlist')
   // Same saved setting as the Watchlist Timeline's Min block, so both screens agree.
   const [minBlock, setMinBlock] = useSavedSetting<MinBlock>('watchlistTimelineMinBlock', MIN_BLOCKS.map(([v]) => v), DEFAULT_MIN_BLOCK)
-  const blocksByKey = useMemo(() => blocksByTicker(p.blocks, feed.watch, Number(minBlock)), [p.blocks, feed.watch, minBlock])
+  const priorVolume = showsPriorSession(feed.phase, feed.state.status) || isPrevSession(feed, nowMs)
+  // Same App-level list the Timeline uses (useBlockTrades → getBlockTrades / onBlockTrades).
+  const shownBlocks = useMemo(() => volumePageBlocks(p.blocks, { nowMs, priorSession: priorVolume }), [p.blocks, nowMs, priorVolume])
+  const blocksByKey = useMemo(() => blocksByTicker(shownBlocks, feed.watch, Number(minBlock)), [shownBlocks, feed.watch, minBlock])
   const blocksWatch = useMemo(() => new Set([...feed.watch].map(laneKey)), [feed.watch])
   const [news, setNews] = useSavedSetting<NewsFilter>('volume.news', ids(NEWS), 'any')
   const [sort, setSort] = useSavedSetting<SortKey>('volume.sort', ids(SORTS), 'ratio')
@@ -315,6 +320,25 @@ export default function VolumePage(p: VolumePageProps) {
   const rows = stableOrder(orderRef.current.order, sel.rows, false)
   // Primary Ratio by time of day table: every ticker with any abnormal volume (no top-25 cap).
   const heatRows = selectHeatmapRows(rows, sel.quiet, feed.state.curves)
+  // From 09:00, while the prior session is on screen, a watchlist name with a qualifying today block still gets a
+  // heatmap row (prior-session ratio if we have one, else '—') even when it was not abnormal yesterday.
+  const heatWithBlocks = useMemo(() => {
+    if (!priorVolume || !shownBlocks?.length) return heatRows
+    const have = new Set(heatRows.map(r => laneKey(r.ticker)))
+    const spikeMap = spikesByTicker(feed.state.spikes)
+    const extra: VolRow[] = []
+    for (const t of feed.watch) {
+      const k = laneKey(t)
+      if (have.has(k) || !(blocksByKey.get(k)?.length)) continue
+      const row = buildRow(feed.state, t, feed.watch, spikeMap, sinceMin)
+      if (news === 'with' && !(row.news || sessionNewsTickers.has(row.ticker))) continue
+      if (news === 'without' && (row.news || sessionNewsTickers.has(row.ticker))) continue
+      if (search && !row.ticker.replace(/ US$/, '').includes(search.trim().toUpperCase())) continue
+      extra.push(row)
+    }
+    extra.sort((a, b) => a.ticker.localeCompare(b.ticker))
+    return extra.length ? [...heatRows, ...extra] : heatRows
+  }, [heatRows, priorVolume, shownBlocks, blocksByKey, feed.watch, feed.state, feed.version, sinceMin, news, search, sessionNewsTickers])
   const outOfOrder = rows.some((r, i) => r.ticker !== sel.rows[i]?.ticker)
 
   // Opened from a chip: select that ticker, in the scope where it has a row.
@@ -439,8 +463,8 @@ export default function VolumePage(p: VolumePageProps) {
           {/* Ratio by time of day is the primary table: always shown, no open/close box. */}
           {phase !== 'loading' && !noWatchlist && (
             <section className="vol-heat-primary" aria-label="Ratio by time of day">
-              <h3 className="vol-heat-title">Ratio by time of day ({heatRows.length})</h3>
-              <VolumeHeatmap rows={heatRows} curves={feed.state.curves} displayTicker={displayTicker} onSelect={select} selected={selected}
+              <h3 className="vol-heat-title">Ratio by time of day ({heatWithBlocks.length})</h3>
+              <VolumeHeatmap rows={heatWithBlocks} curves={feed.state.curves} displayTicker={displayTicker} onSelect={select} selected={selected}
               pctOf={(t) => dayChangeNow(feed, t, nowMs)} trendOf={(r) => trendOf(r, feed, nowMs)}
               newsOf={(r) => {
                 const sig = newsVolSignal(r, recentNews, feed, nowMs)
@@ -488,7 +512,7 @@ export default function VolumePage(p: VolumePageProps) {
         </div>
 
         <aside className="viz-side vol-side">
-          {selected ? <Detail key={selected} ticker={selected} {...p} onClose={() => setSelected(null)} spikesOn={true} recentNews={recentNews} since={since} blocks={p.blocks} minBlock={minBlock}
+          {selected ? <Detail key={selected} ticker={selected} {...p} onClose={() => setSelected(null)} spikesOn={true} recentNews={recentNews} since={since} blocks={shownBlocks} minBlock={minBlock}
             tickerSince={tickerSince} onTickerSince={setTickerOverride}
             overlays={{ sectors, toggles: ovlToggles, onToggle: toggleOverlay, metaEnabled: !!p.fetchSecurityMeta }} />
             : <><h3>Details</h3><p className="viz-sub">Select a row for its volume curve, crossing times and news. Use the arrow keys to move between rows.</p></>}
@@ -609,9 +633,12 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
   const sinceText = sinceLabel(since, sinceMin)
   const row = buildRow(feed.state, ticker, feed.watch, spikesOn ? spikesByTicker(feed.state.spikes) : new Map(), sinceMin)
   const curve = feed.state.curves.get(ticker) ?? []
-  // Block trades: watchlist tickers only, at or above the Blocks threshold.
-  const myBlocks = blocks && feed.watch.has(ticker) ? tickerBlocks(blocks, ticker, feed.watch, Number(minBlock)) : []
-  const blocksApply = !!blocks && feed.watch.has(ticker)
+  // Block trades: watchlist tickers only, at or above the Blocks threshold. Same time window as the heatmap
+  // (from 09:00 while the prior session is on screen; pre-market prints drop once today's first ratio arrives).
+  const priorVolume = showsPriorSession(feed.phase, feed.state.status) || isPrevSession(feed, nowMs)
+  const shown = volumePageBlocks(blocks, { nowMs, priorSession: priorVolume })
+  const myBlocks = shown && feed.watch.has(ticker) ? tickerBlocks(shown, ticker, feed.watch, Number(minBlock)) : []
+  const blocksApply = shown != null && feed.watch.has(ticker)
   // The chart always draws the full day (09:30 on); a start after the open is shown as a vertical line on it.
   // The numbers below stay measured from the effective start time.
   const sig = recentNews ? newsVolSignal(row, recentNews, feed, nowMs) : null
