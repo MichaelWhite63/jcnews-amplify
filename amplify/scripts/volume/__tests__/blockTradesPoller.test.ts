@@ -24,6 +24,7 @@ import { replaySource } from '../blocks/replay'
 import { classifySide } from '../blocks/side'
 import { msToNs, parseExact, type MarketSource, type RawTrade } from '../blocks/source'
 import { parseWatchlist } from '../blocks/symbols'
+import { crossedFromAlerts, crossedFromSnapshot, unionWatchlistTexts } from '../blocks/watchlist'
 import { createVolumeDevServer } from '../devServerApp'
 import { ConfigError } from '../publisher/credentials'
 import { MemFs } from './publisherFakes'
@@ -43,6 +44,16 @@ test('watchlist: comments, blanks, case, duplicates; bare <-> "XXX US" <-> Massi
     { ticker: 'AAPL US', massive: 'AAPL' }, { ticker: 'BRK/B US', massive: 'BRK.B' },
     { ticker: 'MSFT US', massive: 'MSFT' }, { ticker: 'NVDA US', massive: 'NVDA' },
   ])
+})
+
+test('watchlist union: two files plus crossed names, cap keeps file names first', () => {
+  const names = unionWatchlistTexts(['TGB\nNGVT\n', 'FCX\nTGB\n'], parseWatchlist('NX\nIE\n'), 4)
+  assert.deepEqual(names.map(n => n.massive), ['TGB', 'NGVT', 'FCX', 'NX'])
+  assert.deepEqual(crossedFromSnapshot({
+    latest: [{ ticker: 'KWY US', cumRatio: 1.4 }, { ticker: 'LGIH US', cumRatio: 0.8 }],
+    spikes: [{ ticker: 'XPOF US' }],
+  }).map(n => n.massive).sort(), ['KWY', 'XPOF'])
+  assert.deepEqual(crossedFromAlerts('{"ticker":"CCC","eventType":"cross","cumRatio":1.3}\n{"ticker":"TE","eventType":"tick","cumRatio":0.9}\n').map(n => n.massive), ['CCC'])
 })
 
 test('size filter is shares only: 24,999 out, 25,000 in, whatever the dollars', () => {
@@ -91,6 +102,8 @@ test('nanosecond times keep every digit; 20-day average needs 20 days', () => {
 test('options: required target, replay / stop-at / interval checks', () => {
   const o = parseOptions(['--target', 'dev,appsync', '--stop-at', '16:15', '--once', '--interval', '5'])
   assert.deepEqual([o.targets, o.stopAtMin, o.once, o.from, o.intervalMs], [['dev', 'appsync'], 975, true, 'saved', 5000])
+  const many = parseOptions(['--target', 'dev', '--watchlist', 'a.txt', '--watchlist', 'b.txt', '--include-crossed', '--watchlist-cap', '400'])
+  assert.deepEqual([many.watchlists, many.includeCrossed, many.watchlistCap], [['a.txt', 'b.txt'], true, 400])
   for (const bad of [[], ['--target', 'prod'], ['--target', 'dev', '--interval', '4'], ['--target', 'dev', '--date', '17-12-2026'],
     ['--target', 'dev', '--from', 'end'], ['--target', 'dev', '--stop-at', '25:00'], ['--target', 'dev', '--nope']]) {
     assert.throws(() => parseOptions(bad), ConfigError, bad.join(' '))
@@ -268,6 +281,57 @@ test('poller: backend without publishBlockTrades: one clear line, keeps the bloc
   r.state.now += UNSUPPORTED_RETRY_MS
   await r.cycle(p)
   assert.deepEqual(aws.ids, ['1'])
+})
+
+test('poller: later cycles do not resend the same block or split; the cursor advances and state is saved', async () => {
+  const prints: RawTrade[] = []
+  for (let m = 570; m < 600; m += 2) prints.push(trade(500 + m, at(m), 100, 10))
+  for (let i = 0; i < 250; i++) prints.push(trade(1000 + i, at(600, i * 400_000_000), 100, 10))
+  prints.push(trade(1, at(603), 50_000, 10))
+  const r = rig({ NVDA: prints })
+  const t = new FakeTarget()
+  const p = r.make([t])
+  const first = await r.cycle(p)
+  assert.ok(first.read > 0)
+  const sentAfterFirst = t.sent.length
+  assert.ok(sentAfterFirst >= 2)
+  const cursor1 = r.cursor()
+  assert.ok(cursor1.tickers.NVDA.ts > at(240))
+  for (let i = 0; i < 3; i++) {
+    const c = await r.cycle(p)
+    assert.equal(c.read, 0, 'cursor advanced: later cycles see no new prints')
+  }
+  assert.equal(t.sent.length, sentAfterFirst, 'the same block and split are not sent again')
+  assert.equal(new Set(t.sent.map(b => b.tradeId)).size, sentAfterFirst)
+  assert.ok(r.fs.readText(`${STATE}/${D}.dev.json`), 'cursor file saved each successful cycle')
+  const splits = JSON.parse(r.fs.readText(`${STATE}/${D}.splits.json`)!)
+  assert.equal(splits.v, 2)
+  const book = splits.tickers.NVDA
+  assert.ok(Array.isArray(book.buckets) && Array.isArray(book.prints))
+  assert.ok(book.prints.length < prints.length, 'split state keeps recent candidate prints, not the whole day')
+})
+
+test('poller: a restart from the saved cursor does not resend; a failed cursor save still does not resend in process', async () => {
+  const trades = { NVDA: [trade(1, at(600), 30_000), trade(2, at(601), 40_000)] }
+  const r = rig(trades)
+  const first = new FakeTarget()
+  await r.cycle(r.make([first]))
+  assert.deepEqual(first.ids, ['1', '2'])
+  const again = new FakeTarget()
+  await r.cycle(r.make([again]))
+  assert.deepEqual(again.ids, [], 'saved cursor and sent ids: nothing republished')
+
+  const live = { NVDA: [trade(1, at(600), 30_000)] }
+  const r3 = rig(live)
+  const t3 = new FakeTarget()
+  const p3 = r3.make([t3])
+  await r3.cycle(p3)
+  const orig = r3.fs.writeAtomic.bind(r3.fs)
+  r3.fs.writeAtomic = (path, text) => { if (path.endsWith(`${D}.dev.json`)) throw new Error('disk full'); orig(path, text) }
+  live.NVDA.push(trade(4, at(603), 36_000))
+  await r3.cycle(p3)
+  await r3.cycle(p3)
+  assert.deepEqual(t3.ids, ['1', '4'], 'in-memory cursor and delivered ids prevent a resend loop')
 })
 
 test('poller: nothing is asked before 04:00 ET; a new ET day starts its own cursors', async () => {

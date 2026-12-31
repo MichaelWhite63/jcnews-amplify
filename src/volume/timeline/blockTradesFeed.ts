@@ -162,6 +162,7 @@ export function startBlockFeed(o: {
       const next = new Map<string, BlockTrade>()
       apply(next, valid(raw))
       apply(next, sinceLoad)
+      // A producer that re-sent the same tradeId many times still yields one mark per print.
       byId = next
       loaded = true
       retryMs = RETRY_MIN_MS

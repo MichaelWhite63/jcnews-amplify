@@ -2,7 +2,7 @@
  * Block trades against a store: shared by the AppSync handler and the local dev server, like service.ts for volume.
  */
 import type { BlockTrade, BlockTradeBatch } from './blockTrades'
-import { byBlockTime, isDateOnly } from './blockTrades'
+import { byBlockTime, isDateOnly, MAX_BLOCKS_PER_BATCH, supersedes } from './blockTrades'
 import { CHUNK_BUDGET_BYTES, jsonBytes, SNAPSHOT_BUDGET_BYTES } from './payloadLimits'
 import { normalizeTicker } from './volumeCore'
 
@@ -51,10 +51,20 @@ export async function readBlocks(store: BlockStore, args: { sessionDate?: unknow
   const tickers = [...new Set((Array.isArray(args.tickers) ? args.tickers : []).map(normalizeTicker).filter((t): t is string => !!t))]
     .slice(0, MAX_BLOCK_TICKERS)
   if (!date || !tickers.length) return { sessionDate: date, blocks: [] }
-  const live = (await store.getBlocks(date, tickers)).filter(b => b.correction !== 'cancel')
+  const live = dedupeBlocks(await store.getBlocks(date, tickers)).filter(b => b.correction !== 'cancel')
   const blocks = fitBlocks(live)
   if (blocks.length < live.length) console.warn(`[blocks] answer trimmed: ${live.length - blocks.length} smallest block(s) left out`)
   return { sessionDate: date, blocks }
+}
+
+/** One row per tradeId: a later correction or cancel wins, a repeat does not. */
+export function dedupeBlocks(blocks: BlockTrade[]): BlockTrade[] {
+  const byId = new Map<string, BlockTrade>()
+  for (const b of blocks) {
+    const prev = byId.get(b.tradeId)
+    if (!prev || supersedes(prev, b)) byId.set(b.tradeId, b)
+  }
+  return [...byId.values()]
 }
 
 /** Splits blocks so each publish (and the subscription message it causes) stays under the payload budget. */
@@ -64,7 +74,7 @@ export function chunkBlocks(blocks: BlockTrade[], budget = CHUNK_BUDGET_BYTES): 
   let size = 300
   for (const b of blocks) {
     const n = jsonBytes(b) + 1
-    if (cur.length && size + n > budget) { out.push(cur); cur = []; size = 300 }
+    if (cur.length && (size + n > budget || cur.length >= MAX_BLOCKS_PER_BATCH)) { out.push(cur); cur = []; size = 300 }
     cur.push(b)
     size += n
   }

@@ -61,8 +61,19 @@ backend has no block-trade operations, or refuses them, the Timeline hides the n
 `amplify/scripts/volume/poll-block-trades.ts`; its header lists every option. In short:
 
 - `--target dev|appsync|dev,appsync` is required. `dev` only ever sends to this machine.
-- One cycle every 15 s (`--interval`, at least 5). The watchlist file is read again each cycle and never written.
-  A name added during the day starts at 04:00 ET.
+- One cycle every 15 s (`--interval`, at least 5). Each `--watchlist` file is read again each cycle and never written.
+  Repeat `--watchlist` to union several files (the detector list and the watchlist consumer's output). A name added
+  during the day starts at 04:00 ET.
+- `--include-crossed` adds today's crossed / flagged names (cumRatio ≥ 1.2, or a cross / spike). Sources:
+  `--alerts-dir` (detector `alerts_cum`, the same files the volume publisher reads), `--snapshot` (a
+  getVolumeSnapshot JSON file), and, with `--target dev`, the local `/getVolumeSnapshot`. The production publisher
+  IAM role can only call publish mutations, so AppSync `getVolumeSnapshot` is not used. `--watchlist-cap` (default
+  400) keeps watchlist-file names first, then crossed names. `--crossed-refresh` (default 180 s) is how often those
+  extra names are re-read. Massive REST stays at 20 names in parallel, the same as before; 400 names is the
+  design budget in TIMELINE_BLOCK_TRADES_DESIGN.md.
+- `--from start` re-reads the session from 04:00 ET on that process start. Leave it off for the LaunchAgent: a
+  restart then resumes the saved cursor. Delivered tradeIds are stored in `<date>.<target>.sent.json` and are not
+  sent again unless the mark changed.
 - `--stop-at HH:MM` (ET), SIGINT and SIGTERM all stop it the same way: one last send of up to 15 s, then exit 0. Blocks
   not delivered by then are read again at the next start.
 - Exit codes: 0 done or stopped, 2 bad configuration, 1 unexpected error.
@@ -76,6 +87,11 @@ backend has no block-trade operations, or refuses them, the Timeline hides the n
 of the last print, the ids of the prints at exactly that time, and the last price and side for the tick test. It moves
 only after everything up to it was delivered. Deleting it is safe: the day is read again from 04:00 ET and the backend
 ignores what it already has.
+
+`<date>.<target>.sent.json` holds the last payload published under each tradeId, so a restart or a re-read does not
+publish the same block or split again. `<date>.splits.json` keeps, per ticker, 2-minute bucket aggregates for the
+split baseline plus only the last ~17 minutes of candidate prints (cluster cap 15 min + one 2-minute window). It is
+no longer an all-day dump of every slice print.
 
 ### What it fills in
 
@@ -128,8 +144,16 @@ export AWS_REGION=us-east-2
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE
 cd "$A" || exit 2
 exec /opt/homebrew/bin/node "$A/node_modules/tsx/dist/cli.mjs" scripts/volume/poll-block-trades.ts \
-  --target appsync --stop-at 16:15 --watchlist /Users/michaelwhite/Documents/newsTrades/live/data/extra_symbols.txt
+  --target appsync --stop-at 16:15 \
+  --watchlist /Users/michaelwhite/Documents/newsTrades/live/data/extra_symbols.txt \
+  --watchlist /Users/michaelwhite/Documents/jcnews/Amplify/local-dev/volume/watchlist/extra_symbols.txt \
+  --include-crossed --alerts-dir /Users/michaelwhite/Documents/newsTrades/live/alerts_cum \
+  --watchlist-cap 400
 ```
+
+Leave `--from start` off the wrapper. The existing `--target`, `--stop-at` and single `--watchlist` arguments still
+work unchanged. Add the second `--watchlist` (consumer union), `--include-crossed` and `--alerts-dir` so names that
+appear on the Volume page Watchlist scope, and names that crossed today, are polled.
 
 The URL file name is an example: use the one the volume publisher's wrapper already reads. The poller publishes with
 the volume publisher's AWS profile.
