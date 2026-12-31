@@ -3,10 +3,38 @@
 // the selected ticker's prints, and their tooltip / list text. Pure functions, no React.
 
 import type { BlockTrade } from '../../amplify/functions/volume-ingest/blockTrades'
-import { etParts } from '../../amplify/functions/volume-ingest/volumeCore'
+import { etParts, OPEN_MIN } from '../../amplify/functions/volume-ingest/volumeCore'
 import { fmtTimeET } from '../timelineParts'
 import { HEAT_STEP } from './volumeModel'
 import { advText, blockLabel, blockMs, laneKey, notionalText, poolWord, priceText, sharesText, sideWord } from './timeline/blockModel'
+
+/** 09:00 ET: from this minute the Volume page shows today's block trades while the prior session is still on screen. */
+export const BLOCKS_FROM_MIN = 9 * 60
+
+/**
+ * Which of today's blocks the Volume page draws. Same feed as the Timeline (`useBlockTrades` / getBlockTrades).
+ *
+ * - Prior session still on screen, before 09:00 ET: none (today's prints stay hidden; prior-session blocks are
+ *   never loaded — `useBlockTrades` is keyed to today's ET date).
+ * - Prior session from 09:00 ET: today's prints at/after 09:00, including pre-market.
+ * - Today's open-market volume is on screen: today's prints at/after 09:30. Pre-market prints drop as soon as
+ *   the first real ratio replaces the prior session (09:35, or the 09:45 fallback).
+ */
+export function volumePageBlocks(
+  blocks: readonly BlockTrade[] | null | undefined,
+  o: { nowMs: number; priorSession: boolean },
+): BlockTrade[] | null {
+  if (blocks == null) return null
+  const now = etParts(o.nowMs)
+  if (o.priorSession && now.minute < BLOCKS_FROM_MIN) return []
+  const fromMin = o.priorSession ? BLOCKS_FROM_MIN : OPEN_MIN
+  return blocks.filter(b => {
+    const ms = blockMs(b)
+    if (!Number.isFinite(ms)) return false
+    const p = etParts(ms)
+    return p.date === now.date && p.minute >= fromMin
+  })
+}
 
 /** Qualifying blocks (size >= minShares) of watchlist tickers, grouped by laneKey, each list oldest first. */
 export function blocksByTicker(blocks: readonly BlockTrade[] | null | undefined, watch: ReadonlySet<string>, minShares: number): Map<string, BlockTrade[]> {

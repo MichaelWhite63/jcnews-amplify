@@ -365,7 +365,7 @@ export function VolumeHeatmap({ rows, curves, displayTicker, onSelect, selected,
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(r.ticker) } }}>
             <span className="vol-heat-tk">{displayTicker(r.ticker)}</span>
             <span className={'vol-heat-ratio vol-ratio vol-t' + (r.flagged ? r.tier : 0)}>
-              {fmtRatio(r.ratio)}
+              {r.ratio === null ? '—' : fmtRatio(r.ratio)}
               {trend?.trend && (
                 <span className={'vol-trend trend-' + trend.trend} title={trend.text} aria-label={trend.text}>
                   <span aria-hidden="true">{TREND_ARROW[trend.trend]}</span>
