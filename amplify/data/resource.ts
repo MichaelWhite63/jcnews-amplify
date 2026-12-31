@@ -413,6 +413,12 @@ export const schema = a.schema({
     side:       a.string(),                    // 'buy' | 'sell' | 'unknown'
     sideMethod: a.string(),                    // 'nbbo' | 'tick' | 'unknown'
     correction: a.string(),                    // 'cancel' | 'correct'
+    kind:       a.string(),                    // 'block' | 'split' (absent = block)
+    windowStart: a.datetime(),                 // split cluster: first candidate print
+    windowEnd:  a.datetime(),                  // split cluster: last candidate print
+    printCount: a.integer(),                   // split cluster: candidate print count
+    commonSize: a.float(),                     // split cluster: most common print size
+    commonPct:  a.float(),                     // split cluster: % of prints at commonSize
   }),
 
   BlockTradeBatch: a.customType({

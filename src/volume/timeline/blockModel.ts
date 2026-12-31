@@ -1,7 +1,7 @@
 // Block trades on the Watchlist Timeline: what each lane, tooltip and panel shows. Pure functions, no React.
 // Timing only: nothing here says that a headline and a block are connected.
 
-import type { BlockTrade } from '../../../amplify/functions/volume-ingest/blockTrades'
+import { isSplit, type BlockTrade } from '../../../amplify/functions/volume-ingest/blockTrades'
 import { etParts, normalizeTicker } from '../../../amplify/functions/volume-ingest/volumeCore'
 import type { NewsArticle } from '../../djStory'
 import { buildLanes, levelOf, shownMs, type Lane, type LaneDot, type Level, type LevelFilter } from '../../watchlistViz'
@@ -23,6 +23,9 @@ export const DEFAULT_ROWS: Rows = 'show'
 export const laneKey = (ticker: string): string => (normalizeTicker(ticker) ?? ticker.trim().toUpperCase()).replace(/[/-]/g, '.')
 
 export const blockMs = (b: BlockTrade): number => Date.parse(b.timestamp)
+
+/** The Blocks size dropdown filters X marks only. Split-order S marks stay visible at every setting. */
+export const passesMinBlock = (b: BlockTrade, minShares: number): boolean => isSplit(b) || b.size >= minShares
 
 /** Width of the X in px, by shares. */
 export const xSize = (shares: number): 11 | 14 | 17 | 20 =>
@@ -54,7 +57,7 @@ export function buildTimelineLanes(feed: NewsArticle[], blocks: BlockTrade[], o:
   const shown = new Map<string, BlockTrade[]>()
   if (o.layers !== 'news') {
     for (const b of blocks) {
-      if (b.size < o.minShares || !(blockMs(b) >= o.startMs)) continue
+      if (!passesMinBlock(b, o.minShares) || !(blockMs(b) >= o.startMs)) continue
       const k = laneKey(b.ticker)
       const list = shown.get(k)
       if (list) list.push(b)
@@ -93,7 +96,7 @@ export function buildTimelineLanes(feed: NewsArticle[], blocks: BlockTrade[], o:
 export function firstMarkMs(feed: NewsArticle[], blocks: BlockTrade[], layers: Layers, minShares: number): number {
   const times = [
     ...(layers === 'blocks' ? [] : feed.map(shownMs).filter(Number.isFinite)),
-    ...(layers === 'news' ? [] : blocks.filter(b => b.size >= minShares).map(blockMs)),
+    ...(layers === 'news' ? [] : blocks.filter(b => passesMinBlock(b, minShares)).map(blockMs)),
   ]
   return times.reduce((a, b) => Math.min(a, b), Infinity)
 }
@@ -128,7 +131,7 @@ export function streamOf(key: string, feed: NewsArticle[], blocks: BlockTrade[],
     if (laneKey(row.ticker) === key) out.push({ kind: 'news', key: newsKey(row.id), ms: shownMs(row), level: levelOf(row.importance), row })
   }
   for (const block of blocks) {
-    if (laneKey(block.ticker) === key && block.size >= minShares) out.push({ kind: 'block', key: blockKey(block.tradeId), ms: blockMs(block), block })
+    if (laneKey(block.ticker) === key && passesMinBlock(block, minShares)) out.push({ kind: 'block', key: blockKey(block.tradeId), ms: blockMs(block), block })
   }
   return out.sort((a, b) => b.ms - a.ms)
 }
@@ -184,6 +187,24 @@ export function notionalText(b: BlockTrade): string {
 export const advText = (b: BlockTrade) =>
   (b.pctAdv == null ? 'Not available' : `${b.pctAdv < 0.1 ? b.pctAdv.toFixed(3) : b.pctAdv.toFixed(1)}%`)
 
+const et12 = (ms: number) => {
+  const { minute } = etParts(ms)
+  const h = Math.floor(minute / 60)
+  return ((h + 11) % 12 + 1) + ':' + String(minute % 60).padStart(2, '0') + (h < 12 ? ' AM' : ' PM')
+}
+
+/** Split tooltip: window start–end (ET), print count, total shares, common print size, % of prints at that size, side. */
+export function splitTip(b: BlockTrade): string {
+  const start = b.windowStart ? et12(Date.parse(b.windowStart)) : '?'
+  const end = b.windowEnd ? et12(Date.parse(b.windowEnd)) : '?'
+  const n = b.printCount ?? 0
+  const common = b.commonSize ?? 0
+  const pct = b.commonPct == null ? '?' : `${b.commonPct % 1 ? b.commonPct.toFixed(1) : b.commonPct.toFixed(0)}%`
+  return `${start}–${end} ET, ${n} print${n === 1 ? '' : 's'}, ${sharesText(b.size)}, common size ${common.toLocaleString('en-US')} (${pct} of prints), ${sideWord(b)}`
+}
+
 /** "NVDA, 10:42 AM ET, buy block, 120,000 shares at $180.40, dark pool" */
 export const blockLabel = (b: BlockTrade, ticker: string, time: string) =>
-  `${ticker}, ${time} ET, ${b.side === 'unknown' ? 'block, side unknown' : `${b.side} block`}, ${sharesText(b.size)} at ${priceText(b.price)}, ${poolWord(b)}`
+  isSplit(b)
+    ? `${ticker}, ${time} ET, split order, ${splitTip(b)}`
+    : `${ticker}, ${time} ET, ${b.side === 'unknown' ? 'block, side unknown' : `${b.side} block`}, ${sharesText(b.size)} at ${priceText(b.price)}, ${poolWord(b)}`

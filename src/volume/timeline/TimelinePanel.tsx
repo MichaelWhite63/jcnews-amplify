@@ -3,8 +3,9 @@ import type { BlockTrade } from '../../../amplify/functions/volume-ingest/blockT
 import { fmtTimeET, LEVEL_CLASS, type WatchlistVizProps } from '../../timelineParts'
 import { groupStories, type StoryGroup } from '../../watchlistGroups'
 import type { NewsArticle } from '../../djStory'
-import { BlockX } from './BlockX'
-import { MIN_BLOCKS, newsKey, poolWord, sharesText, sideWord, streamOf, type MinBlock } from './blockModel'
+import { isSplit } from '../../../amplify/functions/volume-ingest/blockTrades'
+import { BlockMark } from './BlockX'
+import { MIN_BLOCKS, newsKey, poolWord, sharesText, sideWord, splitTip, streamOf, type MinBlock } from './blockModel'
 import { BlockFacts } from './MarkDetails'
 
 /** Story group of each news mark, by newsKey(row.id). */
@@ -58,7 +59,7 @@ export function TimelinePanel({ panel, feed, blocks, minBlock, displayTicker, re
       )}
       {selected?.kind === 'block' && (
         <div className={`tlb-open tlb-rule tlb-${selected.block.side}`}>
-          <p className="tlb-tip-h"><BlockX block={selected.block} /><b>Block</b> {fmtTimeET(selected.ms)} ET</p>
+          <p className="tlb-tip-h"><BlockMark block={selected.block} /><b>{isSplit(selected.block) ? 'Split order' : 'Block'}</b> {fmtTimeET(selected.ms)} ET</p>
           <BlockFacts block={selected.block} feed={feed} />
         </div>
       )}
@@ -71,7 +72,7 @@ export function TimelinePanel({ panel, feed, blocks, minBlock, displayTicker, re
               <small>{fmtTimeET(m.ms)} ET</small>
               {m.kind === 'news'
                 ? <span><i className={`viz-dot ${LEVEL_CLASS[m.level]}`} /><span className={`lvl-${LEVEL_CLASS[m.level]}`}>{m.row.headline}</span></span>
-                : <span><BlockX block={m.block} /><span>{sideWord(m.block)}, {sharesText(m.block.size)}, {poolWord(m.block)}</span></span>}
+                : <span><BlockMark block={m.block} /><span>{isSplit(m.block) ? splitTip(m.block) : `${sideWord(m.block)}, ${sharesText(m.block.size)}, ${poolWord(m.block)}`}</span></span>}
             </button>
           </li>
         ))}

@@ -10,6 +10,7 @@ export function block(seq: number | string, extra: Partial<BlockTrade> = {}): Bl
   return {
     tradeId: `${BLOCK_DATE}:${ticker}:4:${seq}`, ticker, timestamp: `${BLOCK_DATE}T15:42:00Z`, size, price, notional: size * price,
     exchange: 4, isDarkPool: true, conditions: [12], pctAdv: 0.06, source: 'massive-rest', session: 'rth',
-    side: 'buy', sideMethod: 'nbbo', correction: null, ...extra,
+    side: 'buy', sideMethod: 'nbbo', correction: null,
+    kind: null, windowStart: null, windowEnd: null, printCount: null, commonSize: null, commonPct: null, ...extra,
   }
 }

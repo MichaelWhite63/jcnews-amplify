@@ -9,34 +9,22 @@ import { EmptyFeed, FILTERS, fmtTimeET, LEVEL_CLASS, Segmented, useSavedWindow, 
 import { shownMs, timeTicks, type LevelFilter } from '../../watchlistViz'
 import { useSavedSetting } from '../useSavedSetting'
 import type { VolumeFeed } from '../useVolumeFeed'
-import { BlockLegend, BlockX } from './BlockX'
+import { BlockLegend, BlockMark } from './BlockX'
 import {
-  blockKey, blockLabel, blockMs, buildTimelineLanes, clusterOf, DEFAULT_LAYERS, DEFAULT_MIN_BLOCK, firstMarkMs, LAYERS,
+  blockKey, blockLabel, blockMs, buildTimelineLanes, clusterOf, DEFAULT_LAYERS, DEFAULT_MIN_BLOCK, firstMarkMs, LAYERS, passesMinBlock,
   MIN_BLOCKS, newsKey, type TimelineLane,
 } from './blockModel'
 import { LaneMetrics } from './LaneMetrics'
 import { hasBlocksForDay } from './metricsModel'
-import { TipEntry } from './MarkDetails'
+import { BlockHoverCard, tipPlace, TIP_CLOSE_MS } from './MarkDetails'
 import { buildGroupOf, TimelinePanel, type PanelState } from './TimelinePanel'
 import './timelineBlocks.css'
 
 const values = <T extends string>(options: [T, string][]) => options.map(([v]) => v)
-const TIP_W = 340
-/** Long enough to move the pointer from a mark into its tooltip. */
-const TIP_CLOSE_MS = 200
 /** After a click the lanes may change width and slide another mark under a pointer that did not move: no tooltip then. */
 const QUIET_MS = 400
 
 interface Tip { lane: string; mark: string; left: number; top?: number; bottom?: number; maxHeight: number }
-
-/** Beside the mark, inside the window: below it, or above when there is more room there. */
-function tipPlace(r: DOMRect): Pick<Tip, 'left' | 'top' | 'bottom' | 'maxHeight'> {
-  const left = Math.max(8, Math.min(r.left + r.width / 2 - TIP_W / 2, window.innerWidth - TIP_W - 8))
-  const below = window.innerHeight - r.bottom
-  return below >= 300 || below >= r.top
-    ? { left, top: r.bottom + 4, maxHeight: below - 12 }
-    : { left, bottom: window.innerHeight - r.top + 4, maxHeight: r.top - 12 }
-}
 
 export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTicker, renderStory, volumeFeed }: WatchlistVizProps & { blocks: BlockTrade[]; volumeFeed?: VolumeFeed }) {
   const [win, setWin] = useSavedWindow('watchlistTimelineWindow')
@@ -70,7 +58,7 @@ export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTi
 
   const minShares = Number(minBlock)
   const firstMs = firstMarkMs(feed, blocks, layers, minShares)
-  const latestMs = Math.max(nowMs, ...feed.map(shownMs).filter(Number.isFinite), ...(layers === 'news' ? [] : blocks.filter(b => b.size >= minShares).map(blockMs)))
+  const latestMs = Math.max(nowMs, ...feed.map(shownMs).filter(Number.isFinite), ...(layers === 'news' ? [] : blocks.filter(b => passesMinBlock(b, minShares)).map(blockMs)))
   const rawStart = win !== 'session' ? windowStartMs(win, nowMs) : Number.isFinite(firstMs) ? firstMs : nowMs - 30 * 60000
   const startMs = win === 'session' ? Math.min(rawStart - Math.max((latestMs - rawStart) * 0.03, 60000), latestMs - 30 * 60000) : rawStart
   const endMs = latestMs
@@ -100,13 +88,8 @@ export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTi
     onBlur: closeTipSoon,
   })
   const tipOf = (lane: TimelineLane, mark: string) => tip?.lane === lane.key && tip.mark === mark && (
-    <div className="tlb-tip" role="group" aria-label={`${displayTicker(lane.ticker)}: events around this time`}
-      style={{ left: tip.left, top: tip.top, bottom: tip.bottom, maxHeight: tip.maxHeight, width: TIP_W }}
-      onMouseEnter={keepTip} onMouseLeave={closeTipSoon} onFocus={keepTip} onBlur={closeTipSoon}>
-      {clusterOf(lane, mark).map(m => (
-        <TipEntry key={m.key} mark={m} ticker={displayTicker(lane.ticker)} feed={feed} onSelect={() => select(lane.key, m.key)} />
-      ))}
-    </div>
+    <BlockHoverCard ticker={displayTicker(lane.ticker)} marks={clusterOf(lane, mark)} feed={feed} place={tip}
+      onKeep={keepTip} onLeave={closeTipSoon} onSelect={(key) => select(lane.key, key)} />
   )
 
   return (
@@ -173,7 +156,7 @@ export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTi
                       return [
                         <button key={key} className={`viz-dot-btn tlb-btn${raised ? ' tlb-raised' : ''}`} style={{ left: xOf(ms) }} {...hover(lane, key)}
                           aria-label={blockLabel(block, displayTicker(lane.ticker), fmtTimeET(ms))} onClick={() => select(lane.key, key)}>
-                          <i className={panel?.mark === key ? 'tlb-sel viz-ring' : undefined}><BlockX block={block} /></i>
+                          <i className={panel?.mark === key ? 'tlb-sel viz-ring' : undefined}><BlockMark block={block} /></i>
                         </button>,
                         <TipSlot key={`${key}-tip`}>{tipOf(lane, key)}</TipSlot>,
                       ]

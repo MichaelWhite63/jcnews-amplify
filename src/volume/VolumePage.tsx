@@ -26,7 +26,7 @@ import { TREND_ARROW, TREND_NAME, trendMinute, volumeTrend, type VolumeTrend } f
 import '../watchlistViz.css'
 import './volume.css'
 import type { BlockTrade } from '../../amplify/functions/volume-ingest/blockTrades'
-import { BlockLegend, BlockX } from './timeline/BlockX'
+import { BlockLegend, BlockMark } from './timeline/BlockX'
 import { DEFAULT_MIN_BLOCK, laneKey, MIN_BLOCKS, poolWord, priceText, sharesText, sideWord, type MinBlock } from './timeline/blockModel'
 import { BLOCKS_FROM_MIN, blockDetailLabel, blocksByTicker, tickerBlocks, volumePageBlocks } from './volumeBlocks'
 import { etParts } from '../../amplify/functions/volume-ingest/volumeCore'
@@ -470,7 +470,7 @@ export default function VolumePage(p: VolumePageProps) {
                 const sig = newsVolSignal(r, recentNews, feed, nowMs)
                 const ses = sessionNewsSignal(r.ticker, sessionNews, feed, nowMs, r.ratio)
                 return { thin: r.thin, solid: !!sig || r.signal === 'newsvol', solidTitle: sig?.title, news: r.news, headline: r.alert?.newsHeadline ?? undefined, level: ses?.level ?? null, levelTitle: ses?.title }
-              }} blocksByKey={p.blocks ? blocksByKey : undefined} blocksWatch={blocksWatch} />
+              }} blocksByKey={p.blocks ? blocksByKey : undefined} blocksWatch={blocksWatch} blockFeed={p.interestFeed} />
               {p.blocks && (
                 <div className="viz-legend vol-block-legend tlb" aria-label="Block trade marks">
                   <BlockLegend />
@@ -695,11 +695,11 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
         const ov = buildDetailOverlays(ticker, feed, overlays.sectors, overlays.toggles, overlays.metaEnabled, sinceMin)
         return <>
           <VolumeSparkline points={curve} spikes={row.spikes} sessionDate={feed.state.sessionDate} ticker={displayTicker(ticker)} startMin={sinceMin}
-            overlays={ov.lines} overlayLegend={ov.legend} split splitOverlays={ov.splitLines} blocks={myBlocks} blockTicker={displayTicker(ticker)} />
+            overlays={ov.lines} overlayLegend={ov.legend} split splitOverlays={ov.splitLines} blocks={myBlocks} blockTicker={displayTicker(ticker)} blockFeed={interestFeed} />
           <OverlayChips toggles={overlays.toggles} onToggle={overlays.onToggle} />
         </>
       })()}
-      {!overlays && <VolumeSparkline points={curve} spikes={row.spikes} sessionDate={feed.state.sessionDate} ticker={displayTicker(ticker)} startMin={sinceMin} blocks={myBlocks} blockTicker={displayTicker(ticker)} />}
+      {!overlays && <VolumeSparkline points={curve} spikes={row.spikes} sessionDate={feed.state.sessionDate} ticker={displayTicker(ticker)} startMin={sinceMin} blocks={myBlocks} blockTicker={displayTicker(ticker)} blockFeed={interestFeed} />}
       {blocksApply && (
         <div className="vol-blocks-today tlb">
           <h4>Blocks today{myBlocks.length ? ' (' + myBlocks.length + ')' : ''}</h4>
@@ -709,7 +709,7 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
             <ul className="vol-blocks-list">
               {myBlocks.map(b => (
                 <li key={b.tradeId} title={blockDetailLabel(b, displayTicker(ticker))}>
-                  <BlockX block={b} contrast />
+                  <BlockMark block={b} contrast />
                   <span>{fmtTimeET(Date.parse(b.timestamp))} ET</span>
                   <span>{sharesText(b.size)}</span>
                   <span>{priceText(b.price)}</span>

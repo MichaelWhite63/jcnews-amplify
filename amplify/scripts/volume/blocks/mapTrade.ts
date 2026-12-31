@@ -44,5 +44,6 @@ export function toBlock(t: RawTrade, o: {
     notional: Math.round(t.size * t.price * 100) / 100, exchange: t.exchange ?? null, isDarkPool: trfOf(t) !== null,
     conditions: t.conditions ?? [], pctAdv: o.adv ? Math.round((t.size / o.adv) * 1e6) / 1e4 : null,
     source: SOURCE, session: blockSession(ms), side: o.side, sideMethod: o.sideMethod, correction: correctionOf(t),
+    kind: null, windowStart: null, windowEnd: null, printCount: null, commonSize: null, commonPct: null,
   }
 }

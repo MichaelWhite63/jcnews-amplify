@@ -11,6 +11,8 @@ export type BlockSide = 'buy' | 'sell' | 'unknown'
 export type BlockSideMethod = 'nbbo' | 'tick' | 'unknown'
 export type BlockSession = 'pre' | 'rth' | 'post'
 export type BlockCorrection = 'cancel' | 'correct'
+/** Absent / null / 'block' = a single large print (X). 'split' = a cluster of small prints from an order splitter (S). */
+export type BlockKind = 'block' | 'split'
 
 export interface BlockTrade {
   /** "<sessionDate>:<ticker>:<exchange>:<sequence or source trade id>" (blockTradeId); the dedupe key. */
@@ -36,7 +38,21 @@ export interface BlockTrade {
   side: BlockSide
   sideMethod: BlockSideMethod | null
   correction: BlockCorrection | null
+  /** 'split' for an order-splitter cluster; omitted or 'block' for a true block. Additive, so old producers stay valid. */
+  kind?: BlockKind | null
+  /** Split cluster: first candidate print, UTC ISO. */
+  windowStart?: string | null
+  /** Split cluster: last candidate print, UTC ISO. */
+  windowEnd?: string | null
+  /** Split cluster: number of candidate prints. */
+  printCount?: number | null
+  /** Split cluster: most common candidate print size (shares). */
+  commonSize?: number | null
+  /** Split cluster: percent of candidate prints at `commonSize` (0–100). */
+  commonPct?: number | null
 }
+
+export const isSplit = (b: { kind?: BlockKind | null }): boolean => b.kind === 'split'
 
 export interface BlockTradeBatch { sessionDate: string | null; blocks: BlockTrade[] }
 
@@ -44,12 +60,15 @@ export interface BlockTradeBatch { sessionDate: string | null; blocks: BlockTrad
 export const BLOCK_FIELDS = [
   'tradeId', 'ticker', 'timestamp', 'size', 'price', 'notional', 'exchange', 'isDarkPool', 'conditions', 'pctAdv',
   'source', 'session', 'side', 'sideMethod', 'correction',
+  'kind', 'windowStart', 'windowEnd', 'printCount', 'commonSize', 'commonPct',
 ] as const satisfies readonly (keyof BlockTrade)[]
 const complete: Exclude<keyof BlockTrade, typeof BLOCK_FIELDS[number]> extends never ? true : never = true
 void complete
 
-/** Smaller prints are never stored (shares). The UI's own default filter is 50,000. */
+/** Smaller true-block prints are never stored (shares). The UI's own default filter is 50,000. */
 export const MIN_STORED_SHARES = 25_000
+/** Split clusters may be smaller than a block; the detector's absolute floor is 10,000 shares. */
+export const MIN_SPLIT_SHARES = 10_000
 export const MAX_BLOCKS_PER_BATCH = 2000
 
 export const blockTradeId = (sessionDate: string, ticker: string, exchange: number | null, sequence: string | number) =>
@@ -71,7 +90,7 @@ const blank = (v: unknown) => v === undefined || v === null || v === ''
 /** Why a block was dropped. Names the field only, never a value. */
 export type DropReason =
   'not an object' | 'tradeId' | 'ticker' | 'timestamp' | 'session date' | 'size' | 'price' | 'side' | 'session' | 'correction' |
-  'below minimum size'
+  'kind' | 'below minimum size'
 
 export function validateBlock(v: unknown, sessionDate: string): { ok: true; block: BlockTrade } | { ok: false; reason: DropReason } {
   const no = (reason: DropReason) => ({ ok: false as const, reason })
@@ -96,12 +115,24 @@ export function validateBlock(v: unknown, sessionDate: string): { ok: true; bloc
     if (b.correction !== 'cancel' && b.correction !== 'correct') return no('correction')
     correction = b.correction
   }
-  if (b.size < MIN_STORED_SHARES) {
+  let kind: BlockKind | null = null
+  if (!blank(b.kind)) {
+    if (b.kind !== 'block' && b.kind !== 'split') return no('kind')
+    kind = b.kind
+  }
+  const floor = kind === 'split' ? MIN_SPLIT_SHARES : MIN_STORED_SHARES
+  if (b.size < floor) {
     if (correction === null) return no('below minimum size')
     // A print corrected to under the minimum is no longer a block: the stored one goes away.
     correction = 'cancel'
   }
+  const iso = (v: unknown): string | null => {
+    if (typeof v !== 'string') return null
+    const t = v.trim().replace(/(\.\d+)?(Z|\+00:00)$/, 'Z')
+    return ISO_UTC.test(t) && Number.isFinite(Date.parse(t)) ? t : null
+  }
   const method = b.sideMethod
+  const split = kind === 'split'
   return {
     ok: true,
     block: {
@@ -115,6 +146,12 @@ export function validateBlock(v: unknown, sessionDate: string): { ok: true; bloc
       session, side,
       sideMethod: method === 'nbbo' || method === 'tick' || method === 'unknown' ? method : null,
       correction,
+      kind,
+      windowStart: split ? iso(b.windowStart) : null,
+      windowEnd: split ? iso(b.windowEnd) : null,
+      printCount: split && Number.isInteger(b.printCount) && (b.printCount as number) > 0 ? b.printCount as number : null,
+      commonSize: split && finite(b.commonSize) && b.commonSize > 0 ? b.commonSize : null,
+      commonPct: split && finite(b.commonPct) && b.commonPct >= 0 && b.commonPct <= 100 ? b.commonPct : null,
     },
   }
 }

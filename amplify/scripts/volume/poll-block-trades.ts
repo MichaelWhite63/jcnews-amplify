@@ -1,6 +1,7 @@
 /**
  * Block-trade producer for the Watchlist Timeline: polls Massive REST /v3/trades for the watchlist names and publishes
- * prints of 25,000 shares or more as BlockTrade events. See docs/volume/BLOCK_TRADES_LOCAL_RUN.md.
+ * prints of 25,000 shares or more as BlockTrade events, plus split-order clusters (kind "split") detected from the
+ * same prints. See docs/volume/BLOCK_TRADES_LOCAL_RUN.md.
  *
  * PHASE 1 (Option B, Michael, Dec 18). THE MASSIVE REST POLL MAY NEED TO BE REPLACED LATER WITH SUB-SECOND REAL-TIME
  * BLOCKS, such as TradeFlow Alert's tfa-live T.* WebSocket stream forwarded through SQS / AppSync. The BlockTrade
@@ -58,6 +59,10 @@ function setup() {
   const poller = new BlockPoller({
     source, targets, readWatchlist: () => nodeFs.readText(watchlist), fs: nodeFs,
     stateDir: resolve(o.stateDir ?? join(REPO, 'local-dev/volume/block-trades-state')), date: o.date, from: o.from,
+    split: {
+      windowMs: o.splitWindowMs, minPrints: o.splitMinPrints, minTotalShares: o.splitMinShares,
+      uniformShare: o.splitUniform, minPrintSize: o.splitMinSize, maxPrintSize: o.splitMaxSize,
+    },
   })
   console.log(`[block-poll] target ${o.targets.join(',')}, ${o.replay ? 'replay' : 'Massive REST'}, from ${o.from}, every ${o.intervalMs / 1000} s${o.date ? `, date ${o.date}` : ''}`)
   return { o, poller }

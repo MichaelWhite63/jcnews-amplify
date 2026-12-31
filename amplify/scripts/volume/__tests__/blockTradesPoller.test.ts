@@ -57,6 +57,7 @@ test('mapping: tradeId, dark pool from trf_id, conditions, notional, % of ADV, s
     tradeId: `${D}:NVDA US:11:71`, ticker: 'NVDA US', timestamp: `${D}T15:00:00Z`, size: 25_000, price: 2, notional: 50_000,
     exchange: 11, isDarkPool: false, conditions: [2, 37], pctAdv: 2.5, source: 'massive-rest', session: 'rth',
     side: 'buy', sideMethod: 'nbbo', correction: null,
+    kind: null, windowStart: null, windowEnd: null, printCount: null, commonSize: null, commonPct: null,
   })
   const dark = toBlock(trade(71, at(420), 25_000, 2, { exchange: 4, trf_id: 202 }), { ...o, adv: null })
   assert.deepEqual([dark.tradeId, dark.isDarkPool, dark.pctAdv, dark.session], [`${D}:NVDA US:4:202-71`, true, null, 'pre'])
@@ -208,6 +209,26 @@ test('poller: names added during the day start at 04:00 ET; a failing name does 
   await r.cycle(p)
   assert.deepEqual(t.ids, ['1', '9', '2'])
   assert.ok(!r.logs.join().includes(KEY))
+})
+
+test('poller: uniform 100-share prints become one split cluster; a true block in the same window stays an X', async () => {
+  const prints: RawTrade[] = []
+  // Quiet history from 09:30 so the relative-activity baseline has at least 5 buckets.
+  for (let m = 570; m < 600; m += 2) prints.push(trade(500 + m, at(m), 100, 10))
+  for (let i = 0; i < 250; i++) prints.push(trade(1000 + i, at(600, i * 400_000_000), 100, 10))
+  prints.push(trade(1, at(603), 50_000, 10))
+  const r = rig({ NVDA: prints })
+  const t = new FakeTarget()
+  await r.cycle(r.make([t]))
+  const splits = t.sent.filter(b => b.kind === 'split')
+  const blocks = t.sent.filter(b => b.kind !== 'split')
+  assert.equal(blocks.length, 1)
+  assert.equal(blocks[0].size, 50_000)
+  assert.equal(splits.length, 1)
+  assert.equal(splits[0].size, 25_000)
+  assert.equal(splits[0].printCount, 250)
+  assert.equal(splits[0].commonSize, 100)
+  assert.ok(splits[0].tradeId.includes(':split-'))
 })
 
 test('poller: a correction and a cancellation reuse the original tradeId', async () => {
