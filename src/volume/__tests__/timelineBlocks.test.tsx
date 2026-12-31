@@ -107,6 +107,12 @@ test('tooltip entries: every field of a headline and of a block', () => {
   assert.equal(text({ kind: 'news', key: 'n1', ms: Date.parse(at('15:30')), level: 'High', row: FEED[0] }), 'NVDA 10:30 AM ET · High Nvidia wins order Dow Jones')
   assert.equal(text({ kind: 'block', key: 'b2', ms: Date.parse(at('15:33')), block: BLOCKS[1] }),
     'NVDA 10:33 AM ET · Block Side: Sell (at or below the bid) Size: 60,000 shares at $180.40 Notional: $10.8M Venue: Nasdaq, lit Conditions: 12, 37 % of ADV: 0.060% Timing: +3m after High headline')
+  const split = block('s1', 'NVDA US', '15:32', 62_000, {
+    kind: 'split', isDarkPool: false, exchange: null, windowStart: at('15:30'), windowEnd: at('15:34'),
+    printCount: 420, commonSize: 100, commonPct: 71, side: 'sell',
+  })
+  assert.equal(text({ kind: 'block', key: 'bs', ms: Date.parse(at('15:32')), block: split }),
+    'S S NVDA 10:32 AM ET · Split order Window: 10:30 AM–10:34 AM ET Prints: 420 Total shares: 62,000 shares Common size: 100 shares % at that size: 71% Side: Sell (at or below the bid) Notional: $11.2M % of ADV: 0.060% Timing: +2m after High headline')
 })
 
 test('panel: the ticker\'s headlines and blocks newest first; a story or a block opens on top', () => {

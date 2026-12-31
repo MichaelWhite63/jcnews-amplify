@@ -1,8 +1,10 @@
 // Hand-built SVG/CSS pieces of the Volume page: sparkline, ratio-by-time heatmap, spike feed (sections 2.3, 2.10).
 import type { CSSProperties } from 'react'
 import type { BlockTrade } from '../../amplify/functions/volume-ingest/blockTrades'
+import type { NewsArticle } from '../djStory'
 import { BlockMark } from './timeline/BlockX'
 import { blockMs, laneKey, xSize } from './timeline/blockModel'
+import { VolumeMarkTip } from './timeline/MarkDetails'
 import { blockDetailLabel, blockMinute, blocksBySlice, sliceOffsetPct } from './volumeBlocks'
 import './timeline/timelineBlocks.css'
 import { CLOSE_MIN, etParts, etToUtcMs, OPEN_MIN } from '../../amplify/functions/volume-ingest/volumeCore'
@@ -38,10 +40,10 @@ export interface SparkNews { flags: SparkFlag[]; bandFrom: number | null }
  * Split detail chart (Volume page only): left of the start line, volume traded before the start (dimmed); right of it,
  * volume traded after the start, both curves restarting at 0. One shared Y scale.
  */
-function SplitSpark({ points, spikes, sessionDate, ticker, start, overlays, overlayLegend, splitOverlays, blocks, blockTicker }: {
+function SplitSpark({ points, spikes, sessionDate, ticker, start, overlays, overlayLegend, splitOverlays, blocks, blockTicker, blockFeed }: {
   points: CurvePoint[]; spikes: VolumeAlert[]; sessionDate: string | null; ticker: string; start: number
   overlays?: SparkOverlay[]; overlayLegend?: SparkLegendItem[]; splitOverlays?: SplitOverlay[]
-  blocks?: readonly BlockTrade[]; blockTicker?: string
+  blocks?: readonly BlockTrade[]; blockTicker?: string; blockFeed?: NewsArticle[]
 }) {
   const split = splitCurveAtStart(points, start)!
   const drawn = (overlays ?? []).filter(o => o.points.length >= 2)
@@ -138,7 +140,7 @@ function SplitSpark({ points, spikes, sessionDate, ticker, start, overlays, over
           if (m < OPEN_MIN || m > CLOSE_MIN) return []
           const y = m < start ? interp(split.left, Math.max(m, split.left[0]?.m ?? m)) : interp(split.right, m)
           return [{ b, x: xOf(m), y: yOf(y), label: blockDetailLabel(b, blockTicker ?? ticker) }]
-        })} />
+        })} peers={blocks ?? []} ticker={blockTicker ?? ticker} feed={blockFeed ?? []} />
         {leftW >= 16 && <text className="vol-spark-zero-label" x={2} y={(y0 - 2.5).toFixed(1)}>0</text>}
         {callout && (
           <g className="vol-spark-callout" aria-hidden="true">
@@ -182,23 +184,25 @@ function sparkBlockMarks(blocks: readonly BlockTrade[] | undefined, ticker: stri
   })
 }
 
-/** Block trade X marks on the detail chart: nested <svg> centred on (x, y), with the contrast halo and a hover title. */
-function SparkBlocks({ marks }: { marks: { b: BlockTrade; x: number; y: number; label: string }[] }) {
+/** Block trade marks on the detail chart: nested <svg> centred on (x, y), with the Timeline hover card. */
+function SparkBlocks({ marks, peers, ticker, feed }: {
+  marks: { b: BlockTrade; x: number; y: number; label: string }[]
+  peers: readonly BlockTrade[]; ticker: string; feed: NewsArticle[]
+}) {
   return <>
     {marks.map(({ b, x, y, label }) => {
       const size = xSize(b.size)
       return (
-        <svg key={b.tradeId} className="vol-spark-block" x={(x - size / 2).toFixed(1)} y={(y - size / 2).toFixed(1)} width={size} height={size}
-          viewBox={`0 0 ${size} ${size}`} overflow="visible" role="img" aria-label={label}>
-          <title>{label}</title>
+        <VolumeMarkTip key={b.tradeId} block={b} ticker={ticker} peers={peers} feed={feed} label={label}
+          className="vol-spark-block" svg={{ x, y, size }}>
           <BlockMark block={b} size={size} contrast />
-        </svg>
+        </VolumeMarkTip>
       )
     })}
   </>
 }
 
-export function VolumeSparkline({ points, spikes, sessionDate, ticker, news, startMin = null, overlays, overlayLegend, split = false, splitOverlays, blocks, blockTicker }: {
+export function VolumeSparkline({ points, spikes, sessionDate, ticker, news, startMin = null, overlays, overlayLegend, split = false, splitOverlays, blocks, blockTicker, blockFeed }: {
   points: CurvePoint[]; spikes: VolumeAlert[]; sessionDate: string | null; ticker: string; news?: SparkNews
   /** Volume page detail: the row's effective start time (minute ET) when it is after the open. Draws a vertical
    *  start line with its time, and dims the part of the day before it. null / open: no marker. */
@@ -214,12 +218,14 @@ export function VolumeSparkline({ points, spikes, sessionDate, ticker, news, sta
   /** Block trades of this ticker (already filtered by the Blocks threshold), plotted at their print time. */
   blocks?: readonly BlockTrade[]
   blockTicker?: string
+  /** Headlines used for the hover card's Timing row, same as the Watchlist Timeline. */
+  blockFeed?: NewsArticle[]
 }) {
   if (points.length < 2) return <p className="viz-sub">Not enough data yet for a volume curve.</p>
   const start0 = startMin !== null && startMin > OPEN_MIN && startMin < CLOSE_MIN ? startMin : null
   if (split && start0 !== null && canSplitChart(points, start0)) {
     return <SplitSpark points={points} spikes={spikes} sessionDate={sessionDate} ticker={ticker} start={start0}
-      overlays={overlays} overlayLegend={overlayLegend} splitOverlays={splitOverlays} blocks={blocks} blockTicker={blockTicker} />
+      overlays={overlays} overlayLegend={overlayLegend} splitOverlays={splitOverlays} blocks={blocks} blockTicker={blockTicker} blockFeed={blockFeed} />
   }
   if (points.length < 2) return <p className="viz-sub">Not enough data yet for a volume curve.</p>
   const drawn = (overlays ?? []).filter(o => o.points.length >= 2)
@@ -261,7 +267,8 @@ export function VolumeSparkline({ points, spikes, sessionDate, ticker, news, sta
             <title>{spikeLabel(m.spike)}</title>
           </g>
         ))}
-        <SparkBlocks marks={sparkBlockMarks(blocks, blockTicker ?? ticker, points, m => g.xOf(m), v => g.yOf(v))} />
+        <SparkBlocks marks={sparkBlockMarks(blocks, blockTicker ?? ticker, points, m => g.xOf(m), v => g.yOf(v))}
+          peers={blocks ?? []} ticker={blockTicker ?? ticker} feed={blockFeed ?? []} />
         {news?.flags.map(f => {
           const x = g.xOf(f.m).toFixed(1)
           return (
@@ -317,7 +324,7 @@ export function NewsBadges({ thin, level, levelTitle, solid, solidTitle, news }:
  *  Columns: TICKER, RATIO and CHG (same values, format and colors as the rows at the top of the page), the slices up to
  *  30 minutes after the current bucket (visibleHeatBuckets), then NEWS on the right (same badges as the top rows).
  *  Spike cells (>= 1.2x) are green / red by the stock's day change (CHG), lighter for smaller spikes, darker for larger. */
-export function VolumeHeatmap({ rows, curves, displayTicker, onSelect, selected, pctOf, trendOf, newsOf, blocksByKey, blocksWatch }: {
+export function VolumeHeatmap({ rows, curves, displayTicker, onSelect, selected, pctOf, trendOf, newsOf, blocksByKey, blocksWatch, blockFeed }: {
   /** Block trades (watchlist tickers only) by laneKey, oldest first: a slice with blocks gets an X for its largest print. */
   blocksByKey?: ReadonlyMap<string, BlockTrade[]>
   /** Watchlist tickers (laneKey): only these rows get block marks. */
@@ -331,6 +338,8 @@ export function VolumeHeatmap({ rows, curves, displayTicker, onSelect, selected,
   trendOf?: (r: VolRow) => VolumeTrend | null
   /** NEWS column content, as the top rows. Absent: the NEWS column stays empty. */
   newsOf?: (r: VolRow) => HeatNews
+  /** Headlines for the block hover card Timing row. */
+  blockFeed?: NewsArticle[]
 }) {
   if (!rows.length) return <p className="viz-empty">Nothing with abnormal volume right now.</p>
   const label = heatBucketLabel
@@ -384,10 +393,12 @@ export function VolumeHeatmap({ rows, curves, displayTicker, onSelect, selected,
               return (
                 <span key={buckets[i]} className={'vol-heat-cell vol-heat-block ' + heatCellClass(v, pct)} title={base}>
                   {inSlice.map(b => (
-                    <span key={b.tradeId} className="vol-heat-x" style={{ left: sliceOffsetPct(b, buckets[i]) + '%' }}
-                      title={blockDetailLabel(b, displayTicker(r.ticker))}>
+                    <VolumeMarkTip key={b.tradeId} block={b} ticker={displayTicker(r.ticker)} peers={mine ?? inSlice}
+                      feed={blockFeed ?? []} label={blockDetailLabel(b, displayTicker(r.ticker))}
+                      className="vol-heat-x" style={{ left: sliceOffsetPct(b, buckets[i]) + '%' }}
+                      onSelect={() => onSelect(r.ticker)}>
                       <BlockMark block={b} contrast />
-                    </span>
+                    </VolumeMarkTip>
                   ))}
                 </span>
               )
