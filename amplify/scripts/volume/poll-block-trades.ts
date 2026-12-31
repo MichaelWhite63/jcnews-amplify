@@ -60,7 +60,7 @@ function setup() {
     source, targets, readWatchlist: () => nodeFs.readText(watchlist), fs: nodeFs,
     stateDir: resolve(o.stateDir ?? join(REPO, 'local-dev/volume/block-trades-state')), date: o.date, from: o.from,
     split: {
-      windowMs: o.splitWindowMs, minPrints: o.splitMinPrints, minTotalShares: o.splitMinShares,
+      windowMs: o.splitWindowMs, minPrints: o.splitMinPrints, minClusterShares: o.splitMinShares,
       uniformShare: o.splitUniform, minPrintSize: o.splitMinSize, maxPrintSize: o.splitMaxSize,
     },
   })
