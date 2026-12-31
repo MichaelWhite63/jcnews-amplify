@@ -27,7 +27,9 @@ function feedOf(phase: Phase, status: { sessionDate: string; asOf: string; sessi
 }
 
 const CLOSE_TUE = { sessionDate: '2026-12-15', asOf: '2026-12-15T21:29:50Z', session: 'closed' as const }
-const banner = (f: VolumeFeed) => renderToStaticMarkup(<Banner phase={f.phase} feed={f} />)
+/** 07:13 ET on Wed Dec 16: before 09:00, so the prior-session banner keeps its original line 2. */
+const PRE_BLOCKS_MS = Date.parse('2026-12-16T12:13:00Z')
+const banner = (f: VolumeFeed, nowMs = PRE_BLOCKS_MS) => renderToStaticMarkup(<Banner phase={f.phase} feed={f} nowMs={nowMs} />)
 
 test('session day: an ET weekday, month and day; Monday morning shows Friday', () => {
   assert.equal(fmtSessionDay('2026-12-15'), 'Tue Dec 15')
@@ -63,6 +65,12 @@ test('offline with an earlier status: prior banner, "No volume data for today."'
 
 test('offline without a status: the plain banner', () => {
   assert.equal(banner(feedOf('offline', null)), '<p class="vol-banner">No volume data for today.</p>')
+})
+
+test('from 09:00 ET the prior banner says today block trades are shown', () => {
+  const html = banner(feedOf('premarket', CLOSE_TUE), Date.parse('2026-12-16T14:05:00Z'))
+  assert.match(html, /PRIOR SESSION — Tue Dec 15 closing volume/)
+  assert.match(html, /Today&#x27;s block trades from 9:00 AM ET are shown/)
 })
 
 test('other phases never get the prior banner', () => {
