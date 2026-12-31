@@ -9,7 +9,7 @@ import { EmptyFeed, FILTERS, fmtTimeET, LEVEL_CLASS, Segmented, useSavedWindow, 
 import { shownMs, timeTicks, type LevelFilter } from '../../watchlistViz'
 import { useSavedSetting } from '../useSavedSetting'
 import type { VolumeFeed } from '../useVolumeFeed'
-import { BlockLegend, BlockX } from './BlockX'
+import { BlockLegend, BlockMark } from './BlockX'
 import {
   blockKey, blockLabel, blockMs, buildTimelineLanes, clusterOf, DEFAULT_LAYERS, DEFAULT_MIN_BLOCK, firstMarkMs, LAYERS,
   MIN_BLOCKS, newsKey, type TimelineLane,
@@ -173,7 +173,7 @@ export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTi
                       return [
                         <button key={key} className={`viz-dot-btn tlb-btn${raised ? ' tlb-raised' : ''}`} style={{ left: xOf(ms) }} {...hover(lane, key)}
                           aria-label={blockLabel(block, displayTicker(lane.ticker), fmtTimeET(ms))} onClick={() => select(lane.key, key)}>
-                          <i className={panel?.mark === key ? 'tlb-sel viz-ring' : undefined}><BlockX block={block} /></i>
+                          <i className={panel?.mark === key ? 'tlb-sel viz-ring' : undefined}><BlockMark block={block} /></i>
                         </button>,
                         <TipSlot key={`${key}-tip`}>{tipOf(lane, key)}</TipSlot>,
                       ]

@@ -17,6 +17,12 @@ export interface Options {
   /** Minutes since 00:00 ET. */
   stopAtMin: number | null
   replay?: string
+  splitWindowMs?: number
+  splitMinPrints?: number
+  splitMinShares?: number
+  splitUniform?: number
+  splitMinSize?: number
+  splitMaxSize?: number
 }
 
 export function parseOptions(args: string[]): Options {
@@ -29,6 +35,8 @@ export function parseOptions(args: string[]): Options {
         url: { type: 'string', default: 'http://127.0.0.1:8790' }, profile: { type: 'string', default: 'jcnews-volume-publisher' },
         interval: { type: 'string', default: '15' }, 'state-dir': { type: 'string' }, once: { type: 'boolean', default: false },
         'stop-at': { type: 'string' }, replay: { type: 'string' },
+        'split-window': { type: 'string' }, 'split-min-prints': { type: 'string' }, 'split-min-shares': { type: 'string' },
+        'split-uniform': { type: 'string' }, 'split-min-size': { type: 'string' }, 'split-max-size': { type: 'string' },
       },
     }).values
   } catch (e) { throw new ConfigError(e instanceof Error ? e.message : String(e)) }
@@ -43,8 +51,20 @@ export function parseOptions(args: string[]): Options {
     if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) throw new ConfigError('--stop-at must be HH:MM (ET)')
     stopAtMin = Number(m[1]) * 60 + Number(m[2])
   }
+  const num = (flag: string, raw: string | undefined, min: number) => {
+    if (raw === undefined) return undefined
+    const n = Number(raw)
+    if (!Number.isFinite(n) || n < min) throw new ConfigError(`--${flag} must be a number >= ${min}`)
+    return n
+  }
   return {
     targets, watchlist: o.watchlist, date: o.date, from: o.from, url: o.url!, profile: o.profile!, intervalMs: secs * 1000,
     stateDir: o['state-dir'], once: !!o.once, stopAtMin, replay: o.replay,
+    splitWindowMs: num('split-window', o['split-window'], 1) !== undefined ? num('split-window', o['split-window'], 1)! * 1000 : undefined,
+    splitMinPrints: num('split-min-prints', o['split-min-prints'], 1),
+    splitMinShares: num('split-min-shares', o['split-min-shares'], 1),
+    splitUniform: num('split-uniform', o['split-uniform'], 0),
+    splitMinSize: num('split-min-size', o['split-min-size'], 1),
+    splitMaxSize: num('split-max-size', o['split-max-size'], 1),
   }
 }

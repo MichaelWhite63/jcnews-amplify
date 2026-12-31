@@ -91,6 +91,7 @@ test('block trades: argument shapes, input type name and fields', () => {
       tradeId: 'String!', ticker: 'String!', timestamp: 'AWSDateTime!', size: 'Float!', price: 'Float!', notional: 'Float',
       exchange: 'Int', isDarkPool: 'Boolean', conditions: '[Int]', pctAdv: 'Float', source: 'String', session: 'String',
       side: 'String', sideMethod: 'String', correction: 'String',
+      kind: 'String', windowStart: 'AWSDateTime', windowEnd: 'AWSDateTime', printCount: 'Int', commonSize: 'Float', commonPct: 'Float',
     })
   }
 })

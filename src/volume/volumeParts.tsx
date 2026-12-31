@@ -1,7 +1,7 @@
 // Hand-built SVG/CSS pieces of the Volume page: sparkline, ratio-by-time heatmap, spike feed (sections 2.3, 2.10).
 import type { CSSProperties } from 'react'
 import type { BlockTrade } from '../../amplify/functions/volume-ingest/blockTrades'
-import { BlockX } from './timeline/BlockX'
+import { BlockMark } from './timeline/BlockX'
 import { blockMs, laneKey, xSize } from './timeline/blockModel'
 import { blockDetailLabel, blockMinute, blocksBySlice, sliceOffsetPct } from './volumeBlocks'
 import './timeline/timelineBlocks.css'
@@ -191,7 +191,7 @@ function SparkBlocks({ marks }: { marks: { b: BlockTrade; x: number; y: number; 
         <svg key={b.tradeId} className="vol-spark-block" x={(x - size / 2).toFixed(1)} y={(y - size / 2).toFixed(1)} width={size} height={size}
           viewBox={`0 0 ${size} ${size}`} overflow="visible" role="img" aria-label={label}>
           <title>{label}</title>
-          <BlockX block={b} size={size} contrast />
+          <BlockMark block={b} size={size} contrast />
         </svg>
       )
     })}
@@ -386,7 +386,7 @@ export function VolumeHeatmap({ rows, curves, displayTicker, onSelect, selected,
                   {inSlice.map(b => (
                     <span key={b.tradeId} className="vol-heat-x" style={{ left: sliceOffsetPct(b, buckets[i]) + '%' }}
                       title={blockDetailLabel(b, displayTicker(r.ticker))}>
-                      <BlockX block={b} contrast />
+                      <BlockMark block={b} contrast />
                     </span>
                   ))}
                 </span>

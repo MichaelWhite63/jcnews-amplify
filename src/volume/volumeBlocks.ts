@@ -6,7 +6,7 @@ import type { BlockTrade } from '../../amplify/functions/volume-ingest/blockTrad
 import { etParts } from '../../amplify/functions/volume-ingest/volumeCore'
 import { fmtTimeET } from '../timelineParts'
 import { HEAT_STEP } from './volumeModel'
-import { advText, blockLabel, blockMs, laneKey, notionalText, poolWord, priceText, sharesText, sideWord } from './timeline/blockModel'
+import { advText, blockLabel, blockMs, laneKey, notionalText, poolWord, priceText, sharesText, sideWord, splitTip } from './timeline/blockModel'
 
 /** Qualifying blocks (size >= minShares) of watchlist tickers, grouped by laneKey, each list oldest first. */
 export function blocksByTicker(blocks: readonly BlockTrade[] | null | undefined, watch: ReadonlySet<string>, minShares: number): Map<string, BlockTrade[]> {
@@ -70,12 +70,16 @@ const et12 = (m: number) => { const h = Math.floor(m / 60); return ((h + 11) % 1
 
 /** "10:42 AM ET, Buy, dark pool, 120,000 shares at $180.40" */
 export function blockLine(b: BlockTrade): string {
+  if (b.kind === 'split') return fmtTimeET(blockMs(b)) + ' ET, split order, ' + splitTip(b)
   return fmtTimeET(blockMs(b)) + ' ET, ' + sideWord(b) + ', ' + poolWord(b) + ', ' + sharesText(b.size) + ' at ' + priceText(b.price)
 }
 /** Slice tooltip: the volume ratio line, then every block in the slice (oldest first). */
 export function sliceTitle(base: string | undefined, ticker: string, slice: number, list: readonly BlockTrade[]): string {
   const head = base ?? (ticker + ' ' + et12(slice) + '\u2013' + et12(slice + 15) + ' ET')
-  return head + '\n' + list.length + ' block' + (list.length === 1 ? '' : 's') + ':\n' + list.map(b => '\u2022 ' + blockLine(b)).join('\n')
+  const nSplit = list.filter(b => b.kind === 'split').length
+  const nBlock = list.length - nSplit
+  const bits = [nBlock ? nBlock + ' block' + (nBlock === 1 ? '' : 's') : '', nSplit ? nSplit + ' split order' + (nSplit === 1 ? '' : 's') : ''].filter(Boolean)
+  return head + '\n' + bits.join(', ') + ':\n' + list.map(b => '\u2022 ' + blockLine(b)).join('\n')
 }
 
 /** Detail chart / list label: blockLabel plus notional and % ADV when present. */

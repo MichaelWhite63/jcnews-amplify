@@ -395,10 +395,10 @@ html:not(.dark) .vol-spark-ovl--sector, :root:not(.dark) .vol-key.ovl-sector { }
 
 /* Block trades (watchlist tickers only) */
 .vol-heat-cell.vol-heat-block { position: relative; display: flex; align-items: center; justify-content: center; overflow: visible; }
-.vol-heat-block .tlb-x { max-width: 100%; max-height: 16px; }
+.vol-heat-block .tlb-x, .vol-heat-block .tlb-s { max-width: 100%; max-height: 16px; }
 /* Each print sits at its own time within the slice (left = % of the 15 minutes), centred on that point. */
 .vol-heat-x { position: absolute; top: 50%; transform: translate(-50%, -50%); display: flex; align-items: center; justify-content: center; line-height: 0; }
-.vol-heat-x .tlb-x { display: block; max-height: 16px; }
+.vol-heat-x .tlb-x, .vol-heat-x .tlb-s { display: block; max-height: 16px; }
 .vol-block-legend { --tlb-lane: var(--bg-card); display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.9rem; margin: 0.4rem 0.25rem 0; font-size: 0.75rem; color: var(--text-secondary); }
 .vol-block-legend > span { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; }
 .vol-blocks-today { --tlb-lane: var(--bg-card); margin-top: 0.5rem; }

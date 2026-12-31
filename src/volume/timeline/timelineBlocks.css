@@ -16,8 +16,16 @@
 .tlb .viz-lane:not(.viz-lane-head):hover { --tlb-lane: var(--bg-hover); }
 /* The colour of --accent-dim over the card, as a solid colour. */
 .tlb .viz-lane.has-sel, .tlb .viz-lane.has-sel:hover { --tlb-lane: color-mix(in srgb, var(--accent) 12%, var(--bg-card)); }
-.tlb-x { display: block; flex: none; overflow: visible; }
+.tlb-x, .tlb-s { display: block; flex: none; overflow: visible; }
 .tlb-x path { fill: none; }
+.tlb-s text { font-family: ui-sans-serif, system-ui, sans-serif; }
+.tlb-s-halo { fill: none; stroke: var(--tlb-lane); stroke-width: 3.5; paint-order: stroke; }
+.tlb-s-halo-contrast { fill: none; stroke: rgba(2, 6, 23, 0.92); stroke-width: 5.5; paint-order: stroke; }
+:root.light .tlb-s-halo-contrast { stroke: rgba(255, 255, 255, 0.95); }
+@media (prefers-color-scheme: light) {
+  :root:not(.dark) .tlb-s-halo-contrast { stroke: rgba(255, 255, 255, 0.95); }
+}
+.tlb-s-fill { fill: var(--tlb-side); stroke: none; }
 .tlb-halo { stroke: var(--tlb-lane); stroke-width: 6; stroke-linecap: round; }
 /* Volume page contrast halo: a wide dark outline with a light edge, legible on green / red cells in both themes. */
 .tlb-halo-contrast { stroke: rgba(2, 6, 23, 0.92); stroke-width: 8.5; stroke-linecap: round; paint-order: stroke; }

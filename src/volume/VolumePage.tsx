@@ -26,7 +26,7 @@ import { TREND_ARROW, TREND_NAME, trendMinute, volumeTrend, type VolumeTrend } f
 import '../watchlistViz.css'
 import './volume.css'
 import type { BlockTrade } from '../../amplify/functions/volume-ingest/blockTrades'
-import { BlockLegend, BlockX } from './timeline/BlockX'
+import { BlockLegend, BlockMark } from './timeline/BlockX'
 import { DEFAULT_MIN_BLOCK, laneKey, MIN_BLOCKS, poolWord, priceText, sharesText, sideWord, type MinBlock } from './timeline/blockModel'
 import { blockDetailLabel, blocksByTicker, tickerBlocks } from './volumeBlocks'
 
@@ -682,7 +682,7 @@ export function Detail({ ticker, feed, nowMs, displayTicker, interestFeed, rende
             <ul className="vol-blocks-list">
               {myBlocks.map(b => (
                 <li key={b.tradeId} title={blockDetailLabel(b, displayTicker(ticker))}>
-                  <BlockX block={b} contrast />
+                  <BlockMark block={b} contrast />
                   <span>{fmtTimeET(Date.parse(b.timestamp))} ET</span>
                   <span>{sharesText(b.size)}</span>
                   <span>{priceText(b.price)}</span>

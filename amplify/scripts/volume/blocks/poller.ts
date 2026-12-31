@@ -12,6 +12,9 @@ import { correctionOf, isKept, toBlock, tradeIdOf } from './mapTrade'
 import { MassiveError } from './massiveClient'
 import { classifySide, tickSide } from './side'
 import { addNs, msToNs, type MarketSource, type RawQuote } from './source'
+import {
+  candidateOf, clusterToBlock, detectSplitClusters, mergeSplitParams, type SplitParams, type SplitPrint,
+} from './splitDetect'
 import { parseWatchlist, type WatchName } from './symbols'
 
 /** Pre-market trading starts at 04:00 ET: where a name without a cursor begins. */
@@ -37,6 +40,8 @@ export interface PollerOptions {
   sleep?: (ms: number) => Promise<void>
   random?: () => number
   log?: (line: string) => void
+  /** Split-order detection; omitted fields keep DEFAULT_SPLIT_PARAMS. */
+  split?: Partial<SplitParams>
 }
 
 class Lane {
@@ -50,6 +55,8 @@ class Lane {
   /** Blocks were dropped from a full queue: the cursor file stays put, so a restart reads them again. */
   overflowed = false
   sent = 0
+  /** Last split cluster published under each tradeId, so a growing cluster is sent as a correction. */
+  splitsSent = new Map<string, BlockTrade>()
   constructor(readonly target: BlockTarget) {}
 }
 
@@ -67,6 +74,9 @@ export class BlockPoller {
   private cursors: Cursors = new Map()
   private adv = new Map<string, number | null>()
   private from: 'start' | 'saved'
+  private readonly split: SplitParams
+  /** Candidate prints of the session, per Massive symbol: needed because the trade cursor does not rewind. */
+  private splitPrints = new Map<string, SplitPrint[]>()
 
   constructor(private o: PollerOptions) {
     this.now = o.now ?? Date.now
@@ -75,16 +85,60 @@ export class BlockPoller {
     this.log = o.log ?? ((l) => console.log(l))
     this.lanes = o.targets.map(t => new Lane(t))
     this.from = o.from ?? 'saved'
+    this.split = mergeSplitParams(o.split)
   }
 
   get totals() { return this.lanes.map(l => ({ target: l.target.kind, sent: l.sent, queued: l.queue.length })) }
+
+  private splitFile(date: string) { return `${this.o.stateDir}/${date}.splits.json` }
+  private splitSentFile(date: string, target: string) { return `${this.o.stateDir}/${date}.${target}.splits-sent.json` }
+
+  private loadSplitPrints(date: string) {
+    this.splitPrints = new Map()
+    if (this.from !== 'saved') return
+    try {
+      const j = JSON.parse(this.o.fs.readText(this.splitFile(date)) ?? 'null')
+      if (j?.date !== date || typeof j.tickers !== 'object' || !j.tickers) return
+      for (const [sym, rows] of Object.entries<any>(j.tickers)) {
+        if (!Array.isArray(rows)) continue
+        this.splitPrints.set(sym, rows.filter((p: any) => p && typeof p.tradeId === 'string' && typeof p.sip === 'string'
+          && typeof p.ms === 'number' && typeof p.size === 'number' && typeof p.price === 'number'))
+      }
+    } catch { /* damaged: rebuilt from prints still ahead of the cursor */ }
+  }
+
+  private saveSplitPrints(date: string) {
+    const tickers: Record<string, SplitPrint[]> = {}
+    for (const [sym, rows] of this.splitPrints) tickers[sym] = rows
+    try { this.o.fs.writeAtomic(this.splitFile(date), JSON.stringify({ date, tickers })) } catch {
+      this.log('[block-poll] could not save split-order prints')
+    }
+  }
+
+  private loadSplitsSent(date: string, l: Lane) {
+    l.splitsSent = new Map()
+    if (this.from !== 'saved') return
+    try {
+      const j = JSON.parse(this.o.fs.readText(this.splitSentFile(date, l.target.kind)) ?? 'null')
+      if (j?.date !== date || !Array.isArray(j.blocks)) return
+      for (const b of j.blocks) if (b?.tradeId) l.splitsSent.set(b.tradeId, b)
+    } catch { /* next cycle republishes current clusters */ }
+  }
+
+  private saveSplitsSent(date: string, l: Lane) {
+    try {
+      this.o.fs.writeAtomic(this.splitSentFile(date, l.target.kind), JSON.stringify({ date, blocks: [...l.splitsSent.values()] }))
+    } catch { this.log(`[block-poll] ${l.target.kind}: could not save split-order marks`) }
+  }
 
   private open(date: string) {
     this.date = date
     this.cursors = new Map()
     this.adv = new Map()
+    this.loadSplitPrints(date)
     for (const l of this.lanes) {
       l.start = this.from === 'saved' ? loadCursors(this.o.fs, this.o.stateDir, date, l.target.kind) : new Map()
+      this.loadSplitsSent(date, l)
     }
     this.from = 'saved'
   }
@@ -131,6 +185,7 @@ export class BlockPoller {
         const mark = correctionOf(t) ? `${id}#${t.correction}` : id
         if (isSeen(next, t.sip_timestamp, mark)) continue
         n.read++
+        this.noteSplitPrint(name.massive, t, id)
         if (isKept(t)) {
           const at = t.sip_timestamp
           if (!quotes.has(at)) {
@@ -158,7 +213,56 @@ export class BlockPoller {
       }
       n.kept += found.length
     }
+    const drafts = await this.splitDrafts(name, date, signal)
+    n.kept += drafts.length
+    for (const l of this.lanes) {
+      const live = new Set(drafts.map(b => b.tradeId))
+      for (const d of drafts) {
+        const prev = l.splitsSent.get(d.tradeId)
+        if (prev && prev.size === d.size && prev.timestamp === d.timestamp && prev.printCount === d.printCount
+          && prev.side === d.side && prev.windowEnd === d.windowEnd) continue
+        l.queue.push({ date, block: prev ? { ...d, correction: 'correct' } : d })
+      }
+      for (const [id, prev] of l.splitsSent) {
+        if (!live.has(id)) l.queue.push({ date, block: { ...prev, correction: 'cancel' } })
+      }
+    }
     return n
+  }
+
+  /** Remember or drop a candidate print. Block-sized prints never enter the split buffer. */
+  private noteSplitPrint(symbol: string, t: { size: number; price: number; exchange?: number; trf_id?: number; sip_timestamp: string; correction?: number }, tradeId: string) {
+    const list = this.splitPrints.get(symbol) ?? []
+    const corr = correctionOf(t as any)
+    if (corr === 'cancel') {
+      this.splitPrints.set(symbol, list.filter(p => p.tradeId !== tradeId))
+      return
+    }
+    const cand = candidateOf(t as any, tradeId, this.split)
+    if (!cand) {
+      if (corr === 'correct') this.splitPrints.set(symbol, list.filter(p => p.tradeId !== tradeId))
+      return
+    }
+    const i = list.findIndex(p => p.tradeId === tradeId)
+    if (i >= 0) list[i] = cand
+    else list.push(cand)
+    this.splitPrints.set(symbol, list)
+  }
+
+  /** Current split clusters of one name, as BlockTrade rows (correction filled in per target). */
+  private async splitDrafts(name: WatchName, date: string, signal?: AbortSignal): Promise<BlockTrade[]> {
+    const prints = this.splitPrints.get(name.massive) ?? []
+    const clusters = detectSplitClusters(prints, date, name.ticker, this.split)
+    const out: BlockTrade[] = []
+    const tick = this.cursors.get(name.massive)?.tick ?? null
+    for (const c of clusters) {
+      const at = msToNs(Math.round(c.weightedMs))
+      const quote = await this.o.source.quote(name.massive, at, signal).catch(() => { signal?.throwIfAborted(); return null })
+      const s = classifySide(c.price, at, quote, tick)
+      const adv = await this.advOf(name.massive, date, signal)
+      out.push(clusterToBlock(c, { ticker: name.ticker, sessionDate: date, adv, ...s, correction: null }))
+    }
+    return out
   }
 
   /**
@@ -195,6 +299,7 @@ export class BlockPoller {
     if (r.kept || r.failed || why) {
       this.log(`[block-poll] ${date}: ${r.names} name(s), ${r.read} new print(s), ${r.kept} kept${r.failed ? `, ${r.failed} name(s) failed` : ''}${why ? ` (${why})` : ''}`)
     }
+    if (this.date) this.saveSplitPrints(this.date)
     if (!signal?.aborted) this.flush()
     return r
   }
@@ -225,7 +330,14 @@ export class BlockPoller {
         last = await this.sendWithRetry(l, day, chunk, signal)
         if (last.kind === 'retry' || last.kind === 'unsupported') break
         i += chunk.length
-        if (last.kind === 'ok') sent += chunk.length
+        if (last.kind === 'ok') {
+          sent += chunk.length
+          for (const b of chunk) if (b.kind === 'split') {
+            if (b.correction === 'cancel') l.splitsSent.delete(b.tradeId)
+            else l.splitsSent.set(b.tradeId, { ...b, correction: null })
+          }
+          this.saveSplitsSent(date, l)
+        }
         else this.log(`[block-poll] ${l.target.kind}: ${chunk.length} block(s) refused, dropped (${last.reason})`)
       }
       if (last.kind === 'retry' || last.kind === 'unsupported') break

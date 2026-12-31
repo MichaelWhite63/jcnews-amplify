@@ -23,6 +23,17 @@ test('validation: a good block passes unchanged; unknown fields are ignored', ()
   assert.equal(r.droppedCount, 0)
 })
 
+test('validation: a split cluster keeps additive fields; a bad kind is dropped', () => {
+  const split = block(1, {
+    tradeId: `${D}:NVDA US:0:split-1`, kind: 'split', size: 50_000, windowStart: `${D}T15:00:00Z`, windowEnd: `${D}T15:02:00Z`,
+    printCount: 25, commonSize: 100, commonPct: 80, exchange: null, isDarkPool: false,
+  })
+  assert.deepEqual(valid(split).blocks[0], split)
+  const r = valid(block(2, { kind: 'algo' as any }))
+  assert.equal(r.dropped.kind, 1)
+  assert.equal(r.blocks.length, 0)
+})
+
 test('validation: normalises ticker and time, fills notional, session and side', () => {
   const { notional, session, side, sideMethod, ...rest } = block(1, { size: 30_000, price: 10.005 })
   const b = valid({ ...rest, ticker: ' nvda  us ', timestamp: `${D}T14:29:59.123456789+00:00` }).blocks[0]

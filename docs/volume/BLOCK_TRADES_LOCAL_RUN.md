@@ -3,6 +3,12 @@
 Blocks are prints of 25,000 shares or more on watchlist names. The Timeline shows 50,000 and up by default. The
 threshold is always a share count, never a dollar amount.
 
+The same poller also sees every smaller print on those names (Massive REST `/v3/trades` already returns the full tape).
+It detects split-order clusters (kind `split`) from 100–500 share non-retail prints and publishes them on the same
+BlockTrade pipeline. The UI draws those clusters as **S** marks. No extra Massive endpoint is required: the poller
+already pages every trade. Split detection parameters are optional CLI flags (`--split-window` seconds, default 120;
+`--split-min-prints` 20; `--split-min-shares` 25000; `--split-uniform` 0.5; `--split-min-size` 100; `--split-max-size` 500).
+
 ```
 Massive REST -> poll-block-trades.ts -> dev server (8790)  or  AppSync publishBlockTrades -> Watchlist Timeline
 ```
