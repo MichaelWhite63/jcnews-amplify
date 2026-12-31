@@ -14,8 +14,13 @@
  *
  * Options:
  *   --target LIST        dev, appsync or dev,appsync; required (no default, so nothing is sent by accident)
- *   --watchlist PATH     bare symbols, one per line; only ever read, again every cycle
- *                        (default local-dev/volume/watchlist/extra_symbols.txt)
+ *   --watchlist PATH     bare symbols, one per line; only ever read, again every cycle. Repeat the flag to union
+ *                        several files (default local-dev/volume/watchlist/extra_symbols.txt)
+ *   --include-crossed    also poll today's crossed / flagged names (see --alerts-dir / --snapshot)
+ *   --alerts-dir DIR     detector alerts_cum folder; reads D.jsonl and D_spike5m.jsonl (never written)
+ *   --snapshot PATH      getVolumeSnapshot JSON file, re-read on the crossed refresh
+ *   --watchlist-cap N    max names after the union (default 400, 0 = no cap). Watchlist files are kept first
+ *   --crossed-refresh S  seconds between crossed/flagged refreshes (default 180, min 15)
  *   --date YYYY-MM-DD    fixed session date; default today in ET
  *   --from start|saved   start = 04:00 ET again; saved (default) = the saved cursor, or 04:00 ET without one
  *   --url URL            dev target (default http://127.0.0.1:8790; this machine only)
@@ -37,12 +42,36 @@ import { massiveClient } from './blocks/massiveClient'
 import { parseOptions } from './blocks/options'
 import { BlockPoller } from './blocks/poller'
 import { replaySource } from './blocks/replay'
+import {
+  crossedFromAlerts, crossedFromSnapshot, namesToWatchlistText, unionWatchlistTexts,
+} from './blocks/watchlist'
+import type { WatchName } from './blocks/symbols'
 import { ConfigError, resolveCredentials } from './publisher/credentials'
 import { nodeFs } from './publisher/nodeFs'
 
 const REPO = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..')
 /** launchd kills a job 20 s after SIGTERM; what is not delivered by then is read again at the next start. */
 const FINISH_MS = 15_000
+
+function readAlertTexts(dir: string, date: string): string {
+  const parts: string[] = []
+  for (const name of [`${date}.jsonl`, `${date}_spike5m.jsonl`]) {
+    const text = nodeFs.readText(join(dir, name))
+    if (text) parts.push(text)
+  }
+  return parts.join('\n')
+}
+
+async function snapshotFromDev(url: string, date: string): Promise<unknown> {
+  const base = url.replace(/\/$/, '')
+  const res = await fetch(`${base}/getVolumeSnapshot`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sessionDate: date, scope: null, tickers: [] }),
+    signal: AbortSignal.timeout(10_000),
+  })
+  if (!res.ok) throw new Error(`snapshot HTTP ${res.status}`)
+  return res.json()
+}
 
 function setup() {
   const o = parseOptions(process.argv.slice(2))
@@ -55,17 +84,45 @@ function setup() {
     console.log(`[block-poll] appsync target, credentials from ${from === 'env' ? 'the environment' : `profile ${o.profile}`}`)
     return appsyncBlockTarget({ url: process.env.VOLUME_APPSYNC_URL, region: process.env.AWS_REGION || 'us-east-2', creds: () => creds })
   })
-  const watchlist = resolve(o.watchlist ?? join(REPO, 'local-dev/volume/watchlist/extra_symbols.txt'))
+  const watchlists = (o.watchlists.length ? o.watchlists : [join(REPO, 'local-dev/volume/watchlist/extra_symbols.txt')]).map(p => resolve(p))
+  let crossed: WatchName[] = []
+  let crossedAt = 0
+  const refreshCrossed = async (date: string) => {
+    if (!o.includeCrossed) return
+    if (crossedAt && Date.now() - crossedAt < o.crossedRefreshMs) return
+    const extra: WatchName[] = []
+    if (o.alertsDir) extra.push(...crossedFromAlerts(readAlertTexts(resolve(o.alertsDir), date)))
+    if (o.snapshot) {
+      try { extra.push(...crossedFromSnapshot(JSON.parse(nodeFs.readText(resolve(o.snapshot)) ?? 'null'))) } catch { /* missing or damaged snapshot */ }
+    }
+    if (o.targets.includes('dev')) {
+      try { extra.push(...crossedFromSnapshot(await snapshotFromDev(o.url, date))) } catch { /* dev server snapshot optional */ }
+    }
+    crossed = extra
+    crossedAt = Date.now()
+  }
+  const readWatchlist = () => {
+    const texts = watchlists.map(p => {
+      try { return nodeFs.readText(p) } catch { return null }
+    })
+    if (texts.every(t => t === null) && !crossed.length) return null
+    const names = unionWatchlistTexts(texts, crossed, o.watchlistCap)
+    return namesToWatchlistText(names)
+  }
   const poller = new BlockPoller({
-    source, targets, readWatchlist: () => nodeFs.readText(watchlist), fs: nodeFs,
+    source, targets, readWatchlist, fs: nodeFs,
     stateDir: resolve(o.stateDir ?? join(REPO, 'local-dev/volume/block-trades-state')), date: o.date, from: o.from,
     split: {
       windowMs: o.splitWindowMs, minPrints: o.splitMinPrints, minClusterShares: o.splitMinShares,
       uniformShare: o.splitUniform, minPrintSize: o.splitMinSize, maxPrintSize: o.splitMaxSize,
     },
   })
-  console.log(`[block-poll] target ${o.targets.join(',')}, ${o.replay ? 'replay' : 'Massive REST'}, from ${o.from}, every ${o.intervalMs / 1000} s${o.date ? `, date ${o.date}` : ''}`)
-  return { o, poller }
+  const dateOf = () => o.date ?? etParts(Date.now()).date
+  console.log(`[block-poll] target ${o.targets.join(',')}, ${o.replay ? 'replay' : 'Massive REST'}, from ${o.from}, every ${o.intervalMs / 1000} s${o.date ? `, date ${o.date}` : ''}, watchlist ${watchlists.length} file(s), cap ${o.watchlistCap || 'none'}${o.includeCrossed ? ', including crossed/flagged' : ''}`)
+  if (o.includeCrossed && !o.alertsDir && !o.snapshot && !o.targets.includes('dev')) {
+    console.log('[block-poll] --include-crossed needs --alerts-dir or --snapshot for the appsync target (the publisher role cannot call getVolumeSnapshot)')
+  }
+  return { o, poller, refreshCrossed, dateOf }
 }
 
 let s: ReturnType<typeof setup>
@@ -73,7 +130,7 @@ try { s = setup() } catch (e) {
   console.error(`[block-poll] configuration error: ${e instanceof ConfigError ? e.message : e instanceof Error ? e.name : 'error'}`)
   process.exit(e instanceof ConfigError ? 2 : 1)
 }
-const { o, poller } = s!
+const { o, poller, refreshCrossed, dateOf } = s!
 
 const stop = new AbortController()
 const onSignal = () => { if (!stop.signal.aborted) { console.log('[block-poll] stopping'); stop.abort() } }
@@ -86,6 +143,7 @@ if (pastStop()) onSignal()
 try {
   while (!stop.signal.aborted) {
     const started = Date.now()
+    await refreshCrossed(dateOf())
     await poller.cycle(stop.signal)
     if (o.once) break
     const wait = Math.max(0, o.intervalMs - (Date.now() - started))

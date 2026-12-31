@@ -51,6 +51,24 @@ export interface SplitPrint {
   dark: boolean
 }
 
+/** Completed 2-minute bucket of candidate prints, used for the relative-activity baseline. */
+export interface SplitBucket {
+  count: number
+  shares: number
+}
+
+/**
+ * Per-ticker split detector state that is cheap to keep and to save: 2-minute bucket aggregates for the
+ * session baseline, plus only the candidate prints still inside the live cluster window.
+ */
+export interface SplitBook {
+  buckets: SplitBucket[]
+  prints: SplitPrint[]
+}
+
+/** Prints older than this are dropped; a cluster cannot last longer than maxClusterMs, and a window is windowMs. */
+export const splitRetainMs = (p: SplitParams = DEFAULT_SPLIT_PARAMS) => p.maxClusterMs + p.windowMs
+
 export interface SplitCluster {
   tradeId: string
   prints: SplitPrint[]
@@ -130,24 +148,114 @@ function median(values: number[]): number {
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2
 }
 
+const emptyBucket = (): SplitBucket => ({ count: 0, shares: 0 })
+
+/** Bucket index from 09:30 ET, or -1 before the open. */
+export function splitBucketIndex(ms: number, sessionDate: string, p: SplitParams = DEFAULT_SPLIT_PARAMS): number {
+  const open = etToUtcMs(sessionDate, OPEN_MIN)
+  if (ms < open) return -1
+  return Math.floor((ms - open) / p.windowMs)
+}
+
+/** Fold candidate prints into 2-minute buckets from 09:30 ET up to (not including) `untilMs`. */
+export function bucketsFromPrints(
+  prints: readonly SplitPrint[], sessionDate: string, untilMs: number, p: SplitParams = DEFAULT_SPLIT_PARAMS,
+): SplitBucket[] {
+  const open = etToUtcMs(sessionDate, OPEN_MIN)
+  const n = Math.max(0, Math.floor((untilMs - open) / p.windowMs))
+  const buckets = Array.from({ length: n }, emptyBucket)
+  for (const pr of prints) {
+    if (pr.ms < open || pr.ms >= untilMs) continue
+    const i = Math.floor((pr.ms - open) / p.windowMs)
+    if (i < 0 || i >= n) continue
+    buckets[i].count++
+    buckets[i].shares += pr.size
+  }
+  return buckets
+}
+
+/**
+ * Median slice-print count and slice shares over completed 2-minute buckets from 09:30 ET up to `beforeMs`.
+ * Quiet buckets count as zero. Null when fewer than `minHistoryBuckets` have completed.
+ */
+export function sliceBaselineFromBuckets(
+  buckets: readonly SplitBucket[], sessionDate: string, beforeMs: number, p: SplitParams,
+): { count: number; shares: number; buckets: number } | null {
+  const open = etToUtcMs(sessionDate, OPEN_MIN)
+  const n = Math.floor((beforeMs - open) / p.windowMs)
+  if (n < p.minHistoryBuckets) return null
+  const counts = Array(n).fill(0)
+  const shares = Array(n).fill(0)
+  for (let i = 0; i < n; i++) {
+    counts[i] = buckets[i]?.count ?? 0
+    shares[i] = buckets[i]?.shares ?? 0
+  }
+  return { count: median(counts), shares: median(shares), buckets: n }
+}
+
 /**
  * Median slice-print count and slice shares over completed 2-minute buckets from 09:30 ET up to `beforeMs`.
  * Quiet buckets count as zero. Null when fewer than `minHistoryBuckets` have completed.
  */
 export function sliceBaseline(prints: readonly SplitPrint[], sessionDate: string, beforeMs: number, p: SplitParams): { count: number; shares: number; buckets: number } | null {
-  const open = etToUtcMs(sessionDate, OPEN_MIN)
-  const buckets = Math.floor((beforeMs - open) / p.windowMs)
-  if (buckets < p.minHistoryBuckets) return null
-  const counts = Array(buckets).fill(0)
-  const shares = Array(buckets).fill(0)
-  for (const pr of prints) {
-    if (pr.ms < open || pr.ms >= beforeMs) continue
-    const i = Math.floor((pr.ms - open) / p.windowMs)
-    if (i < 0 || i >= buckets) continue
-    counts[i]++
-    shares[i] += pr.size
+  return sliceBaselineFromBuckets(bucketsFromPrints(prints, sessionDate, beforeMs, p), sessionDate, beforeMs, p)
+}
+
+export function emptySplitBook(): SplitBook {
+  return { buckets: [], prints: [] }
+}
+
+function ensureBuckets(book: SplitBook, index: number) {
+  while (book.buckets.length <= index) book.buckets.push(emptyBucket())
+}
+
+/** Record or replace a candidate print and keep the book bounded. */
+export function noteSplitBook(book: SplitBook, print: SplitPrint, sessionDate: string, p: SplitParams, nowMs: number): void {
+  const i = book.prints.findIndex(x => x.tradeId === print.tradeId)
+  if (i >= 0) {
+    const prev = book.prints[i]
+    const b = splitBucketIndex(prev.ms, sessionDate, p)
+    if (b >= 0) {
+      ensureBuckets(book, b)
+      book.buckets[b].count = Math.max(0, book.buckets[b].count - 1)
+      book.buckets[b].shares = Math.max(0, book.buckets[b].shares - prev.size)
+    }
+    book.prints[i] = print
+  } else book.prints.push(print)
+  const b = splitBucketIndex(print.ms, sessionDate, p)
+  if (b >= 0) {
+    ensureBuckets(book, b)
+    book.buckets[b].count++
+    book.buckets[b].shares += print.size
   }
-  return { count: median(counts), shares: median(shares), buckets }
+  pruneSplitBook(book, nowMs, p)
+}
+
+export function dropSplitPrint(book: SplitBook, tradeId: string, sessionDate: string, p: SplitParams): void {
+  const i = book.prints.findIndex(x => x.tradeId === tradeId)
+  if (i < 0) return
+  const prev = book.prints[i]
+  book.prints.splice(i, 1)
+  const b = splitBucketIndex(prev.ms, sessionDate, p)
+  if (b >= 0 && book.buckets[b]) {
+    book.buckets[b].count = Math.max(0, book.buckets[b].count - 1)
+    book.buckets[b].shares = Math.max(0, book.buckets[b].shares - prev.size)
+  }
+}
+
+/** Drop candidate prints that can no longer start or extend a live cluster. Buckets stay. */
+export function pruneSplitBook(book: SplitBook, nowMs: number, p: SplitParams = DEFAULT_SPLIT_PARAMS): void {
+  const cut = nowMs - splitRetainMs(p)
+  if (book.prints.some(pr => pr.ms < cut)) book.prints = book.prints.filter(pr => pr.ms >= cut)
+}
+
+/** Rebuild a book from a legacy all-day print list (the pre-incident state file). */
+export function bookFromPrints(prints: readonly SplitPrint[], sessionDate: string, nowMs: number, p: SplitParams = DEFAULT_SPLIT_PARAMS): SplitBook {
+  const book = emptySplitBook()
+  const until = Math.max(nowMs, ...prints.map(pr => pr.ms), etToUtcMs(sessionDate, OPEN_MIN))
+  book.buckets = bucketsFromPrints(prints, sessionDate, until + p.windowMs, p)
+  book.prints = prints.filter(pr => pr.ms >= nowMs - splitRetainMs(p))
+  return book
 }
 
 function relativeOk(count: number, shares: number, base: { count: number; shares: number }, p: SplitParams): boolean {
@@ -155,20 +263,20 @@ function relativeOk(count: number, shares: number, base: { count: number; shares
 }
 
 /** A 2-minute window qualifies on print count, uniform sizing, history, and relative activity vs the ticker's own median. */
-function windowQualifies(prints: readonly SplitPrint[], sessionDate: string, all: readonly SplitPrint[], p: SplitParams): boolean {
+function windowQualifies(prints: readonly SplitPrint[], sessionDate: string, buckets: readonly SplitBucket[], p: SplitParams): boolean {
   if (prints.length < p.minPrints) return false
   const s = statsOf(prints)
   if (s.commonCount / s.printCount < p.uniformShare) return false
-  const base = sliceBaseline(all, sessionDate, prints[0].ms, p)
+  const base = sliceBaselineFromBuckets(buckets, sessionDate, prints[0].ms, p)
   return !!base && relativeOk(s.printCount, s.size, base, p)
 }
 
-function clusterQualifies(prints: readonly SplitPrint[], sessionDate: string, all: readonly SplitPrint[], p: SplitParams): boolean {
+function clusterQualifies(prints: readonly SplitPrint[], sessionDate: string, buckets: readonly SplitBucket[], p: SplitParams): boolean {
   if (prints.length < p.minPrints) return false
   const s = statsOf(prints)
   if (s.commonCount / s.printCount < p.uniformShare) return false
   if (prints[prints.length - 1].ms - prints[0].ms > p.maxClusterMs) return false
-  const base = sliceBaseline(all, sessionDate, prints[0].ms, p)
+  const base = sliceBaselineFromBuckets(buckets, sessionDate, prints[0].ms, p)
   if (!base) return false
   const floor = Math.max(p.minClusterShares, p.relativeMultiple * base.shares)
   return s.size >= floor && relativeOk(s.printCount, s.size, base, p)
@@ -204,16 +312,18 @@ export function detectSplitClusters(
   sessionDate: string,
   ticker: string,
   p: SplitParams = DEFAULT_SPLIT_PARAMS,
+  buckets?: readonly SplitBucket[],
 ): SplitCluster[] {
   const list = [...prints].sort((a, b) => a.ms - b.ms || (a.sip < b.sip ? -1 : a.sip > b.sip ? 1 : 0))
   if (list.length < p.minPrints) return []
+  const hist = buckets ?? bucketsFromPrints(list, sessionDate, (list[list.length - 1]?.ms ?? 0) + p.windowMs, p)
 
   const windows: { i: number; j: number }[] = []
   let j = 0
   for (let i = 0; i < list.length; i++) {
     if (j < i) j = i
     while (j < list.length && list[j].ms - list[i].ms <= p.windowMs) j++
-    if (windowQualifies(list.slice(i, j), sessionDate, list, p)) windows.push({ i, j })
+    if (windowQualifies(list.slice(i, j), sessionDate, hist, p)) windows.push({ i, j })
   }
   if (!windows.length) return []
 
@@ -232,11 +342,11 @@ export function detectSplitClusters(
   const out: SplitCluster[] = []
   for (const m of merged) {
     const slice = list.slice(m.i, m.j)
-    if (clusterQualifies(slice, sessionDate, list, p)) out.push(clusterOf(sessionDate, ticker, slice))
+    if (clusterQualifies(slice, sessionDate, hist, p)) out.push(clusterOf(sessionDate, ticker, slice))
     else {
       // Merge broke uniformity: keep the original qualifying windows that still stand alone and meet the share floor.
       for (const w of windows) {
-        if (w.i >= m.i && w.j <= m.j && clusterQualifies(list.slice(w.i, w.j), sessionDate, list, p)) {
+        if (w.i >= m.i && w.j <= m.j && clusterQualifies(list.slice(w.i, w.j), sessionDate, hist, p)) {
           const c = clusterOf(sessionDate, ticker, list.slice(w.i, w.j))
           if (!out.some(x => x.tradeId === c.tradeId)) out.push(c)
         }

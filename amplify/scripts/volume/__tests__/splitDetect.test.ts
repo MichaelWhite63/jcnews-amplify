@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { etToUtcMs } from '../../../functions/volume-ingest/volumeCore'
 import {
-  DEFAULT_SPLIT_PARAMS, detectSplitClusters, isRetailPrint, isSplitCandidate, sliceBaseline, type SplitPrint,
+  bookFromPrints, DEFAULT_SPLIT_PARAMS, detectSplitClusters, emptySplitBook, isRetailPrint, isSplitCandidate,
+  noteSplitBook, pruneSplitBook, sliceBaseline, splitRetainMs, type SplitPrint,
 } from '../blocks/splitDetect'
 
 const D = '2026-12-31'
@@ -85,6 +86,36 @@ test('too few prints and non-uniform sizes still do not qualify', () => {
     ...Array.from({ length: 50 }, (_, i) => print(100 + i, start + 20_000 + i * 500, 200 + (i % 5) * 50)),
   ]
   assert.equal(detectSplitClusters(mixed, D, 'FRAF US').length, 0)
+})
+
+test('bounded retention: buckets keep the baseline after old candidate prints are dropped', () => {
+  const start = ms(15, 1, 14)
+  const prints = quiet(start - 180_000)
+  const sizes = Array.from({ length: 91 }, (_, i) => (i < 50 ? 100 : i < 70 ? 200 : 283))
+  sizes[90] += 8
+  const span = ms(15, 3, 40) - start
+  for (let i = 0; i < 91; i++) prints.push(print(i + 1, start + Math.round((i / 90) * span), sizes[i], 4.25))
+  const book = emptySplitBook()
+  for (const p of prints) noteSplitBook(book, p, D, DEFAULT_SPLIT_PARAMS, p.ms)
+  const later = start + splitRetainMs() + 60_000
+  pruneSplitBook(book, later)
+  assert.ok(book.prints.length < prints.length)
+  assert.ok(book.buckets.length >= 5)
+  const live = detectSplitClusters(prints, D, 'FRAF US')
+  const bounded = detectSplitClusters(book.prints, D, 'FRAF US', DEFAULT_SPLIT_PARAMS, book.buckets)
+  // The FRAF cluster itself is older than the retain window, so it is gone; the baseline buckets remain.
+  assert.equal(live.length, 1)
+  assert.equal(bounded.length, 0)
+  const rebuilt = bookFromPrints(prints, D, later)
+  assert.ok(rebuilt.prints.every(p => p.ms >= later - splitRetainMs()))
+  assert.ok(rebuilt.buckets.some(b => b.count > 0))
+
+  const liveBook = emptySplitBook()
+  for (const p of prints) noteSplitBook(liveBook, p, D, DEFAULT_SPLIT_PARAMS, p.ms)
+  pruneSplitBook(liveBook, prints[prints.length - 1].ms)
+  const still = detectSplitClusters(liveBook.prints, D, 'FRAF US', DEFAULT_SPLIT_PARAMS, liveBook.buckets)
+  assert.equal(still.length, 1)
+  assert.equal(still[0].printCount, 91)
 })
 
 test('retail and true-block prints do not count toward an S', () => {

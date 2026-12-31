@@ -124,6 +124,14 @@ function feedRig(load: () => Promise<unknown[]>) {
 }
 const tick = () => new Promise<void>(r => setImmediate(r))
 
+test('feed: a load that repeats the same tradeId still shows one mark', async () => {
+  const one = block('a', 'NVDA US', '10:00')
+  const r = feedRig(async () => [one, one, { ...one, price: 11, correction: 'correct' }, one])
+  await tick()
+  assert.deepEqual(r.changes, [['a@11']])
+  r.feed.stop()
+})
+
 test('feed: loads, adds live blocks of the watchlist only, applies corrections by tradeId', async () => {
   const r = feedRig(async () => [block('a', 'NVDA US', '10:00')])
   r.h().onBlocks(D, [block('early', 'NVDA US', '10:01')]) // before the load answered

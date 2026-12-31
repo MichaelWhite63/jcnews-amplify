@@ -1,7 +1,7 @@
 /** Block trades: validation, dedupe and corrections (memory and DynamoDB stores), reads, and who may call what. */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chunkBlocks, fitBlocks, ingestBlocks, readBlocks } from '../blockService'
+import { chunkBlocks, dedupeBlocks, fitBlocks, ingestBlocks, readBlocks } from '../blockService'
 import { blockSession, blockTradeId, BLOCK_FIELDS, supersedes, validateBlockBatch } from '../blockTrades'
 import { DynamoError, type DynamoApi } from '../dynamoHttp'
 import { DynamoVolumeStore } from '../dynamoStore'
@@ -168,6 +168,18 @@ test('dynamo items: own partition, key without a time, 3-day TTL', async () => {
   await new DynamoVolumeStore(f.api, 't', () => 1_000_000_000).putBlocks(D, [block(1)])
   const item = f.items.get(`BLK#${D}|BLK#NVDA US#${D}:NVDA US:4:1`)
   assert.equal(item.ttl.N, String(1_000_000 + 3 * 86400))
+})
+
+test('readBlocks: duplicate tradeIds collapse to one row so a re-send flood still returns the day', async () => {
+  const a = block(1), b = block(2)
+  const store = {
+    putBlocks: async () => [],
+    getBlocks: async () => [a, a, b, { ...a, price: 181, correction: 'correct' as const }, a],
+    latestBlockDate: async () => D,
+  }
+  const r = await readBlocks(store, { sessionDate: D, tickers: ['NVDA US'] })
+  assert.deepEqual(r.blocks.map(x => [x.tradeId, x.price]), [[a.tradeId, 181], [b.tradeId, 180.5]])
+  assert.equal(dedupeBlocks([a, a, b]).length, 2)
 })
 
 test('payload budgets: chunks stay under the subscription budget; an oversized read drops the smallest blocks', () => {
