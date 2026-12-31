@@ -65,8 +65,10 @@ export const BLOCK_FIELDS = [
 const complete: Exclude<keyof BlockTrade, typeof BLOCK_FIELDS[number]> extends never ? true : never = true
 void complete
 
-/** Smaller prints are never stored (shares). The UI's own default filter is 50,000. */
+/** Smaller true-block prints are never stored (shares). The UI's own default filter is 50,000. */
 export const MIN_STORED_SHARES = 25_000
+/** Split clusters may be smaller than a block; the detector's absolute floor is 10,000 shares. */
+export const MIN_SPLIT_SHARES = 10_000
 export const MAX_BLOCKS_PER_BATCH = 2000
 
 export const blockTradeId = (sessionDate: string, ticker: string, exchange: number | null, sequence: string | number) =>
@@ -118,7 +120,8 @@ export function validateBlock(v: unknown, sessionDate: string): { ok: true; bloc
     if (b.kind !== 'block' && b.kind !== 'split') return no('kind')
     kind = b.kind
   }
-  if (b.size < MIN_STORED_SHARES) {
+  const floor = kind === 'split' ? MIN_SPLIT_SHARES : MIN_STORED_SHARES
+  if (b.size < floor) {
     if (correction === null) return no('below minimum size')
     // A print corrected to under the minimum is no longer a block: the stored one goes away.
     correction = 'cancel'

@@ -11,7 +11,7 @@ import { useSavedSetting } from '../useSavedSetting'
 import type { VolumeFeed } from '../useVolumeFeed'
 import { BlockLegend, BlockMark } from './BlockX'
 import {
-  blockKey, blockLabel, blockMs, buildTimelineLanes, clusterOf, DEFAULT_LAYERS, DEFAULT_MIN_BLOCK, firstMarkMs, LAYERS,
+  blockKey, blockLabel, blockMs, buildTimelineLanes, clusterOf, DEFAULT_LAYERS, DEFAULT_MIN_BLOCK, firstMarkMs, LAYERS, passesMinBlock,
   MIN_BLOCKS, newsKey, type TimelineLane,
 } from './blockModel'
 import { LaneMetrics } from './LaneMetrics'
@@ -58,7 +58,7 @@ export default function BlockTimeline({ feed, blocks, nowMs, watching, displayTi
 
   const minShares = Number(minBlock)
   const firstMs = firstMarkMs(feed, blocks, layers, minShares)
-  const latestMs = Math.max(nowMs, ...feed.map(shownMs).filter(Number.isFinite), ...(layers === 'news' ? [] : blocks.filter(b => b.size >= minShares).map(blockMs)))
+  const latestMs = Math.max(nowMs, ...feed.map(shownMs).filter(Number.isFinite), ...(layers === 'news' ? [] : blocks.filter(b => passesMinBlock(b, minShares)).map(blockMs)))
   const rawStart = win !== 'session' ? windowStartMs(win, nowMs) : Number.isFinite(firstMs) ? firstMs : nowMs - 30 * 60000
   const startMs = win === 'session' ? Math.min(rawStart - Math.max((latestMs - rawStart) * 0.03, 60000), latestMs - 30 * 60000) : rawStart
   const endMs = latestMs

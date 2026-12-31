@@ -24,6 +24,9 @@ export const laneKey = (ticker: string): string => (normalizeTicker(ticker) ?? t
 
 export const blockMs = (b: BlockTrade): number => Date.parse(b.timestamp)
 
+/** The Blocks size dropdown filters X marks only. Split-order S marks stay visible at every setting. */
+export const passesMinBlock = (b: BlockTrade, minShares: number): boolean => isSplit(b) || b.size >= minShares
+
 /** Width of the X in px, by shares. */
 export const xSize = (shares: number): 11 | 14 | 17 | 20 =>
   shares >= 250_000 ? 20 : shares >= 100_000 ? 17 : shares >= 50_000 ? 14 : 11
@@ -54,7 +57,7 @@ export function buildTimelineLanes(feed: NewsArticle[], blocks: BlockTrade[], o:
   const shown = new Map<string, BlockTrade[]>()
   if (o.layers !== 'news') {
     for (const b of blocks) {
-      if (b.size < o.minShares || !(blockMs(b) >= o.startMs)) continue
+      if (!passesMinBlock(b, o.minShares) || !(blockMs(b) >= o.startMs)) continue
       const k = laneKey(b.ticker)
       const list = shown.get(k)
       if (list) list.push(b)
@@ -93,7 +96,7 @@ export function buildTimelineLanes(feed: NewsArticle[], blocks: BlockTrade[], o:
 export function firstMarkMs(feed: NewsArticle[], blocks: BlockTrade[], layers: Layers, minShares: number): number {
   const times = [
     ...(layers === 'blocks' ? [] : feed.map(shownMs).filter(Number.isFinite)),
-    ...(layers === 'news' ? [] : blocks.filter(b => b.size >= minShares).map(blockMs)),
+    ...(layers === 'news' ? [] : blocks.filter(b => passesMinBlock(b, minShares)).map(blockMs)),
   ]
   return times.reduce((a, b) => Math.min(a, b), Infinity)
 }
@@ -128,7 +131,7 @@ export function streamOf(key: string, feed: NewsArticle[], blocks: BlockTrade[],
     if (laneKey(row.ticker) === key) out.push({ kind: 'news', key: newsKey(row.id), ms: shownMs(row), level: levelOf(row.importance), row })
   }
   for (const block of blocks) {
-    if (laneKey(block.ticker) === key && block.size >= minShares) out.push({ kind: 'block', key: blockKey(block.tradeId), ms: blockMs(block), block })
+    if (laneKey(block.ticker) === key && passesMinBlock(block, minShares)) out.push({ kind: 'block', key: blockKey(block.tradeId), ms: blockMs(block), block })
   }
   return out.sort((a, b) => b.ms - a.ms)
 }

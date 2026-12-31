@@ -213,6 +213,8 @@ test('poller: names added during the day start at 04:00 ET; a failing name does 
 
 test('poller: uniform 100-share prints become one split cluster; a true block in the same window stays an X', async () => {
   const prints: RawTrade[] = []
+  // Quiet history from 09:30 so the relative-activity baseline has at least 5 buckets.
+  for (let m = 570; m < 600; m += 2) prints.push(trade(500 + m, at(m), 100, 10))
   for (let i = 0; i < 250; i++) prints.push(trade(1000 + i, at(600, i * 400_000_000), 100, 10))
   prints.push(trade(1, at(603), 50_000, 10))
   const r = rig({ NVDA: prints })

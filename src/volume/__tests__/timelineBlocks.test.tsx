@@ -68,7 +68,7 @@ test('controls: defaults, options and saved choices', () => {
   assert.ok(!/aria-label="NVDA, [^"]*High: /.test(saved), 'no dots with Blocks only')
 })
 
-test('S marks: split clusters use S, sized by total shares, coloured by side, and follow Min block', () => {
+test('S marks: split clusters use S, sized by total shares, coloured by side, and ignore Min block', () => {
   const split = block('s1', 'NVDA US', '15:32', 80_000, {
     kind: 'split', isDarkPool: false, exchange: null, windowStart: at('15:30'), windowEnd: at('15:34'),
     printCount: 40, commonSize: 100, commonPct: 75, side: 'sell',
@@ -77,13 +77,13 @@ test('S marks: split clusters use S, sized by total shares, coloured by side, an
   assert.match(html, /tlb-s tlb-sell/)
   assert.match(html, /split order/)
   assert.ok(html.includes('S = split order'))
-  const hidden = render({ watchlistTimelineMinBlock: '100000' }, { blocks: [split] })
-  assert.ok(!hidden.includes('tlb-s tlb-sell'), '80k S hidden at 100k')
+  const still = render({ watchlistTimelineMinBlock: '100000' }, { blocks: [split] })
+  assert.ok(still.includes('tlb-s tlb-sell'), '80k S stays visible at 100k')
 })
 
 test('legend names every mark', () => {
   const legend = render().match(/<div class="viz-legend">.*?<\/div>/s)![0]
-  for (const t of ['Buy, lit', 'Buy, dark pool', 'Sell (dashed = dark pool)', 'Midpoint / unknown side', 'X size = shares', 'S = split order']) assert.ok(legend.includes(t), t)
+  for (const t of ['Buy, lit', 'Buy, dark pool', 'Sell (dashed = dark pool)', 'Midpoint / unknown side', 'X size = shares', 'S = split order (any size)']) assert.ok(legend.includes(t), t)
 })
 
 test('block-only lane: always shown with its label and no Block-only rows toggle', () => {

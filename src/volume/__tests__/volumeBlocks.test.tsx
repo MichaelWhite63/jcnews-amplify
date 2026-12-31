@@ -91,7 +91,7 @@ test('heatmap: X on slices with blocks (largest print, contrast halo), all block
   assert.match(withX[0], /10:00\u201310:15 ET: [\d.]+x/, 'existing ratio info kept')
   const legendAt = html.indexOf('vol-block-legend')
   assert.ok(legendAt > html.indexOf('Ratio by time of day'), 'legend after the heatmap')
-  for (const s of ['Buy, lit', 'Buy, dark pool', 'Sell (dashed = dark pool)', 'Midpoint / unknown side', 'X size = shares', 'S = split order']) assert.ok(html.slice(legendAt).includes(s), s)
+  for (const s of ['Buy, lit', 'Buy, dark pool', 'Sell (dashed = dark pool)', 'Midpoint / unknown side', 'X size = shares', 'S = split order (any size)']) assert.ok(html.slice(legendAt).includes(s), s)
   const none = render(<VolumePage {...props(feed, null)} />)
   assert.ok(!none.includes('tlb-x') && !none.includes('vol-block-legend'), 'no block data: no marks, no legend')
 })
@@ -221,7 +221,7 @@ test('heatmap: X marks still drawn in an uncolored (no volume yet) slice', () =>
   assert.ok(lefts(late)[0] < lefts(late)[1])
 })
 
-test('heatmap, detail and Blocks today: S marks for split clusters, filtered by the same share threshold as X', () => {
+test('heatmap, detail and Blocks today: S marks for split clusters stay visible when the Blocks dropdown hides small X marks', () => {
   const feed = simulatedFeed(15 * 60)
   const split = (id: string, ticker: string, iso: string, size: number, o: Partial<BlockTrade> = {}): BlockTrade =>
     block(id, ticker, iso, size, {
@@ -238,18 +238,19 @@ test('heatmap, detail and Blocks today: S marks for split clusters, filtered by 
   assert.ok(row.includes('tlb-x'), 'true block still an X')
   assert.ok(row.includes('tlb-s'), 'split cluster drawn as S')
   assert.ok(row.includes('split order'), 'S titled as a split order')
-  assert.ok(!row.includes('30,000 shares'), '30k split hidden at 50k')
+  assert.ok(row.includes('30,000 shares'), '30k split stays visible at the 50k Blocks setting')
   const cells = row.split('<span class="vol-heat-cell').slice(1)
   const withS = cells.filter(c => c.includes('tlb-s tlb-'))
-  assert.equal(withS.length, 1, '30k S hidden at the 50k default')
-  assert.match(withS[0], /tlb-s tlb-sell/)
+  assert.equal(withS.length, 2, 'both split clusters drawn; Blocks size filters X only')
+  assert.match(withS.find(c => c.includes('tlb-sell')) ?? '', /tlb-s tlb-sell/)
   const detail = render(<Detail {...props(feed, blocks)} ticker="AAPL US" onClose={() => {}} spikesOn />)
   assert.match(detail, /class="vol-spark-block"[^>]*aria-label="AAPL,[^"]*split order/)
   const list = detail.slice(detail.indexOf('Blocks today'))
-  assert.match(detail, /Blocks today \(2\)/)
-  assert.ok(list.includes('tlb-s') && list.includes('62,000 shares'))
-  const low = render(<VolumePage {...props(feed, blocks)} />, new Map([['watchlistTimelineMinBlock', '25000']]))
-  assert.equal((heatRow(low, 'AAPL').match(/tlb-s tlb-/g) ?? []).length, 2, '25k filter shows the 30k split')
+  assert.match(detail, /Blocks today \(3\)/)
+  assert.ok(list.includes('tlb-s') && list.includes('62,000 shares') && list.includes('30,000 shares'))
+  const high = render(<VolumePage {...props(feed, blocks)} />, new Map([['watchlistTimelineMinBlock', '100000']]))
+  assert.ok(heatRow(high, 'AAPL').includes('tlb-s'), 'S marks ignore the Blocks size dropdown')
+  assert.ok(!heatRow(high, 'AAPL').includes('tlb-x'), '60k X hidden at 100k')
 })
 
 test('detail chart: marks rendered oldest first so newer prints layer on top', () => {

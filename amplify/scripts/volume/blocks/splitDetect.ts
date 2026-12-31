@@ -6,20 +6,27 @@
  * True blocks (size >= MIN_STORED_SHARES) never count toward a cluster.
  */
 import {
-  blockSession, blockTradeId, MIN_STORED_SHARES, type BlockSide, type BlockSideMethod, type BlockTrade,
+  blockSession, blockTradeId, MIN_SPLIT_SHARES, MIN_STORED_SHARES, type BlockSide, type BlockSideMethod, type BlockTrade,
 } from '../../../functions/volume-ingest/blockTrades'
+import { etToUtcMs, OPEN_MIN } from '../../../functions/volume-ingest/volumeCore'
 import { nsToMs, type RawTrade } from './source'
 
 export interface SplitParams {
-  /** Rolling window length. Default 2 minutes. */
+  /** Rolling window length. Default 2 minutes. Also the baseline bucket length. */
   windowMs: number
   minPrintSize: number
   maxPrintSize: number
   minPrints: number
   /** Most common print size must be at least this fraction of the prints. Default 0.5. */
   uniformShare: number
-  /** Cluster total shares to publish. Default MIN_STORED_SHARES so the UI 25k/50k/… filter can hide S marks. */
-  minTotalShares: number
+  /** Absolute cluster share floor. Default 10,000. The live floor is max(this, relativeMultiple × median bucket shares). */
+  minClusterShares: number
+  /** Window count and shares, and the cluster share floor, are this many times the ticker's median 2-minute bucket. */
+  relativeMultiple: number
+  /** Completed 2-minute buckets since 09:30 ET required before any S can fire. */
+  minHistoryBuckets: number
+  /** A merged cluster is closed once it would last longer than this. Default 15 minutes. */
+  maxClusterMs: number
 }
 
 export const DEFAULT_SPLIT_PARAMS: SplitParams = {
@@ -28,7 +35,10 @@ export const DEFAULT_SPLIT_PARAMS: SplitParams = {
   maxPrintSize: 500,
   minPrints: 20,
   uniformShare: 0.5,
-  minTotalShares: MIN_STORED_SHARES,
+  minClusterShares: MIN_SPLIT_SHARES,
+  relativeMultiple: 3,
+  minHistoryBuckets: 5,
+  maxClusterMs: 15 * 60_000,
 }
 
 export interface SplitPrint {
@@ -113,15 +123,55 @@ function statsOf(prints: readonly SplitPrint[]): WindowStats {
   return { printCount, size, commonSize, commonCount, commonPct: printCount ? (commonCount / printCount) * 100 : 0 }
 }
 
-/** A 2-minute window qualifies on print count and uniform sizing. The share floor is applied to the merged cluster. */
-function windowQualifies(prints: readonly SplitPrint[], p: SplitParams): boolean {
-  if (prints.length < p.minPrints) return false
-  const s = statsOf(prints)
-  return s.commonCount / s.printCount >= p.uniformShare
+function median(values: number[]): number {
+  if (!values.length) return 0
+  const s = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(s.length / 2)
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2
 }
 
-function clusterQualifies(prints: readonly SplitPrint[], p: SplitParams): boolean {
-  return windowQualifies(prints, p) && statsOf(prints).size >= p.minTotalShares
+/**
+ * Median slice-print count and slice shares over completed 2-minute buckets from 09:30 ET up to `beforeMs`.
+ * Quiet buckets count as zero. Null when fewer than `minHistoryBuckets` have completed.
+ */
+export function sliceBaseline(prints: readonly SplitPrint[], sessionDate: string, beforeMs: number, p: SplitParams): { count: number; shares: number; buckets: number } | null {
+  const open = etToUtcMs(sessionDate, OPEN_MIN)
+  const buckets = Math.floor((beforeMs - open) / p.windowMs)
+  if (buckets < p.minHistoryBuckets) return null
+  const counts = Array(buckets).fill(0)
+  const shares = Array(buckets).fill(0)
+  for (const pr of prints) {
+    if (pr.ms < open || pr.ms >= beforeMs) continue
+    const i = Math.floor((pr.ms - open) / p.windowMs)
+    if (i < 0 || i >= buckets) continue
+    counts[i]++
+    shares[i] += pr.size
+  }
+  return { count: median(counts), shares: median(shares), buckets }
+}
+
+function relativeOk(count: number, shares: number, base: { count: number; shares: number }, p: SplitParams): boolean {
+  return count >= p.relativeMultiple * base.count && shares >= p.relativeMultiple * base.shares
+}
+
+/** A 2-minute window qualifies on print count, uniform sizing, history, and relative activity vs the ticker's own median. */
+function windowQualifies(prints: readonly SplitPrint[], sessionDate: string, all: readonly SplitPrint[], p: SplitParams): boolean {
+  if (prints.length < p.minPrints) return false
+  const s = statsOf(prints)
+  if (s.commonCount / s.printCount < p.uniformShare) return false
+  const base = sliceBaseline(all, sessionDate, prints[0].ms, p)
+  return !!base && relativeOk(s.printCount, s.size, base, p)
+}
+
+function clusterQualifies(prints: readonly SplitPrint[], sessionDate: string, all: readonly SplitPrint[], p: SplitParams): boolean {
+  if (prints.length < p.minPrints) return false
+  const s = statsOf(prints)
+  if (s.commonCount / s.printCount < p.uniformShare) return false
+  if (prints[prints.length - 1].ms - prints[0].ms > p.maxClusterMs) return false
+  const base = sliceBaseline(all, sessionDate, prints[0].ms, p)
+  if (!base) return false
+  const floor = Math.max(p.minClusterShares, p.relativeMultiple * base.shares)
+  return s.size >= floor && relativeOk(s.printCount, s.size, base, p)
 }
 
 function clusterOf(sessionDate: string, ticker: string, prints: SplitPrint[]): SplitCluster {
@@ -163,7 +213,7 @@ export function detectSplitClusters(
   for (let i = 0; i < list.length; i++) {
     if (j < i) j = i
     while (j < list.length && list[j].ms - list[i].ms <= p.windowMs) j++
-    if (windowQualifies(list.slice(i, j), p)) windows.push({ i, j })
+    if (windowQualifies(list.slice(i, j), sessionDate, list, p)) windows.push({ i, j })
   }
   if (!windows.length) return []
 
@@ -171,18 +221,22 @@ export function detectSplitClusters(
   for (const w of windows) {
     const last = merged[merged.length - 1]
     // Overlap or touch: next window starts at or before the previous window's last print.
-    if (last && list[w.i].ms <= list[last.j - 1].ms) last.j = Math.max(last.j, w.j)
-    else merged.push({ ...w })
+    if (last && list[w.i].ms <= list[last.j - 1].ms) {
+      const end = list[Math.max(last.j, w.j) - 1].ms
+      // Cap duration: close this cluster and start another once the merge would run past maxClusterMs.
+      if (end - list[last.i].ms <= p.maxClusterMs) last.j = Math.max(last.j, w.j)
+      else merged.push({ ...w })
+    } else merged.push({ ...w })
   }
 
   const out: SplitCluster[] = []
   for (const m of merged) {
     const slice = list.slice(m.i, m.j)
-    if (clusterQualifies(slice, p)) out.push(clusterOf(sessionDate, ticker, slice))
+    if (clusterQualifies(slice, sessionDate, list, p)) out.push(clusterOf(sessionDate, ticker, slice))
     else {
       // Merge broke uniformity: keep the original qualifying windows that still stand alone and meet the share floor.
       for (const w of windows) {
-        if (w.i >= m.i && w.j <= m.j && clusterQualifies(list.slice(w.i, w.j), p)) {
+        if (w.i >= m.i && w.j <= m.j && clusterQualifies(list.slice(w.i, w.j), sessionDate, list, p)) {
           const c = clusterOf(sessionDate, ticker, list.slice(w.i, w.j))
           if (!out.some(x => x.tradeId === c.tradeId)) out.push(c)
         }

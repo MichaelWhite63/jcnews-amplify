@@ -48,7 +48,7 @@ export function BlockLegend() {
       <span><BlockX block={{ side: 'sell', isDarkPool: false, size: 50_000 }} />Sell (dashed = dark pool)</span>
       <span><BlockX block={{ side: 'unknown', isDarkPool: false, size: 50_000 }} />Midpoint / unknown side</span>
       <span>X size = shares</span>
-      <span><BlockS block={{ side: 'unknown', size: 50_000 }} />S = split order</span>
+      <span><BlockS block={{ side: 'unknown', size: 50_000 }} />S = split order (any size)</span>
     </>
   )
 }

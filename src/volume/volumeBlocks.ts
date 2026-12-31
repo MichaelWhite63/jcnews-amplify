@@ -6,7 +6,7 @@ import type { BlockTrade } from '../../amplify/functions/volume-ingest/blockTrad
 import { etParts, OPEN_MIN } from '../../amplify/functions/volume-ingest/volumeCore'
 import { fmtTimeET } from '../timelineParts'
 import { HEAT_STEP } from './volumeModel'
-import { advText, blockLabel, blockMs, laneKey, notionalText, poolWord, priceText, sharesText, sideWord, splitTip } from './timeline/blockModel'
+import { advText, blockLabel, blockMs, laneKey, notionalText, passesMinBlock, poolWord, priceText, sharesText, sideWord, splitTip } from './timeline/blockModel'
 
 /** 09:00 ET: from this minute the Volume page shows today's block trades while the prior session is still on screen. */
 export const BLOCKS_FROM_MIN = 9 * 60
@@ -41,7 +41,7 @@ export function blocksByTicker(blocks: readonly BlockTrade[] | null | undefined,
   const keys = new Set([...watch].map(laneKey))
   const out = new Map<string, BlockTrade[]>()
   for (const b of blocks ?? []) {
-    if (!(b.size >= minShares)) continue
+    if (!passesMinBlock(b, minShares)) continue
     const k = laneKey(b.ticker)
     if (!keys.has(k) || !Number.isFinite(blockMs(b))) continue
     const list = out.get(k)

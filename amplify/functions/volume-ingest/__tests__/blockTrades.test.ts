@@ -23,6 +23,15 @@ test('validation: a good block passes unchanged; unknown fields are ignored', ()
   assert.equal(r.droppedCount, 0)
 })
 
+test('validation: a split cluster may be under the 25k block floor, down to 10,000 shares', () => {
+  const split = block(1, {
+    tradeId: `${D}:FRAF US:0:split-1`, ticker: 'FRAF US', kind: 'split', size: 14_951,
+    windowStart: `${D}T20:01:14Z`, windowEnd: `${D}T20:03:40Z`, printCount: 91, commonSize: 100, commonPct: 55,
+  })
+  assert.equal(valid(split).blocks[0].size, 14_951)
+  assert.equal(valid(block(2, { kind: 'split', size: 9_999 })).dropped['below minimum size'], 1)
+})
+
 test('validation: a split cluster keeps additive fields; a bad kind is dropped', () => {
   const split = block(1, {
     tradeId: `${D}:NVDA US:0:split-1`, kind: 'split', size: 50_000, windowStart: `${D}T15:00:00Z`, windowEnd: `${D}T15:02:00Z`,
